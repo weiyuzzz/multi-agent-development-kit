@@ -16,7 +16,8 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - project bootstrap and validation CLI commands;
 - JSON Schemas for project configuration, events, Assignment Packets, and Handoff Reports;
 - separate Leader and Worker Skill drafts;
-- protocol documentation and a sample `.madk/` project.
+- a reusable README Design Skill for concise, product-first GitHub documentation;
+- protocol documentation and a sample \`.madk/\` project.
 
 The Web dashboard, GitHub App integration, cross-repository synchronization, platform-specific quota readers, and automatic session wake-up are deliberately not claimed as implemented yet. They are planned after the core protocol is validated.
 
@@ -36,39 +37,85 @@ The Web dashboard, GitHub App integration, cross-repository synchronization, pla
 
 ## Repository layout
 
-```text
+\`\`\`text
 .
-├── docs/                 # Protocols, architecture, decisions
-├── examples/project/     # Example Project MADK Repository structure
-├── schemas/              # Versioned JSON Schemas
-├── skills/leader/        # Leader Skill
-├── skills/worker/        # Worker Skill
-├── src/madk_core/        # Python reference engine and CLI
-└── tests/                # Protocol and storage tests
-```
+├── docs/                         # Protocols, architecture, decisions
+├── examples/project/             # Example Project MADK Repository structure
+├── schemas/                      # Versioned JSON Schemas
+├── scripts/                      # Cross-platform Skill installers
+├── skills/
+│   ├── leader/                   # Leader Skill
+│   ├── worker/                   # Worker Skill
+│   └── readme-design/            # Reusable README Design Skill
+├── src/madk_core/                # Python reference engine and CLI
+├── templates/                    # Reusable project instruction snippets
+└── tests/                        # Protocol and storage tests
+\`\`\`
+
+## Reusable README Design Skill
+
+The \`readme-design\` Skill gives compatible coding agents a shared standard for creating and improving repository READMEs. It emphasizes concise product positioning, authentic screenshots, verified setup instructions, minimal diagrams, accurate badges, privacy-aware image handling, and links to detailed docs.
+
+- [Skill instructions](skills/readme-design/SKILL.md)
+- [Style reference and examples](skills/readme-design/references/README-STYLE.md)
+- [Project AGENTS.md snippet](templates/README-DESIGN-AGENTS-SNIPPET.md)
+
+### Install globally
+
+The installers copy the canonical Skill into the standard personal Skill directories for Codex and Claude Code. Run from a MADK checkout.
+
+**Windows PowerShell**
+
+\`\`\`powershell
+.\\scripts\\install-readme-design-skill.ps1
+\`\`\`
+
+**macOS / Linux**
+
+\`\`\`bash
+bash scripts/install-readme-design-skill.sh
+\`\`\`
+
+### Install into a project as well
+
+Pass an existing project directory as the first argument. The installer adds the Skill under both \`.agents/skills/\` (Codex) and \`.claude/skills/\` (Claude Code), while retaining the global copies.
+
+**Windows PowerShell**
+
+\`\`\`powershell
+.\\scripts\\install-readme-design-skill.ps1 -ProjectPath "C:\\path\\to\\project"
+\`\`\`
+
+**macOS / Linux**
+
+\`\`\`bash
+bash scripts/install-readme-design-skill.sh /path/to/project
+\`\`\`
+
+The source of truth remains \`skills/readme-design/\` in this repository. Re-run the installer after pulling MADK updates. Other agents can use the same Skill by placing this canonical folder in their documented Skill directory or by following its instructions from project-level agent guidance.
 
 ## Quick start
 
 Python 3.11 or newer is required.
 
-```bash
+\`\`\`bash
 python -m venv .venv
 # Windows PowerShell: .venv\\Scripts\\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 pip install -e .[dev,yaml]
 
-madk init ./my-project \
-  --project-id my-project \
-  --name "My Project" \
-  --leader-agent-id codex-leader \
+madk init ./my-project \\
+  --project-id my-project \\
+  --name "My Project" \\
+  --leader-agent-id codex-leader \\
   --repository owner/business-repository
 
 madk validate-project ./my-project/.madk/project.yml
 madk validate-events ./my-project/.madk/events/events.jsonl
 pytest
-```
+\`\`\`
 
-PowerShell users can put the `madk init` arguments on one line.
+PowerShell users can put the \`madk init\` arguments on one line.
 
 ## Core protocol documents
 
@@ -83,17 +130,17 @@ PowerShell users can put the `madk init` arguments on one line.
 ## Important limitations in V0.1
 
 - The Python engine is an in-memory reference implementation, not a hosted coordinator.
-- `JsonlEventStore` serializes writers in one working copy. GitHub remains the distributed authority; separate checkouts must use optimistic Git updates and reconcile non-fast-forward conflicts.
-- The sample CLI writes a local `.madk/` structure (YAML when the optional YAML dependency is installed, otherwise JSON). It does not create GitHub repositories or push commits.
+- \`JsonlEventStore\` serializes writers in one working copy. GitHub remains the distributed authority; separate checkouts must use optimistic Git updates and reconcile non-fast-forward conflicts.
+- The sample CLI writes a local \`.madk/\` structure (YAML when the optional YAML dependency is installed, otherwise JSON). It does not create GitHub repositories or push commits.
 - The engine does not send messages into Codex/Claude/Gemini sessions. A user must manually resume a session after it has returned to waiting-for-input.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.
 
 ## Development
 
-```bash
+\`\`\`bash
 pip install -e .[dev,yaml]
 pytest -q
-```
+\`\`\`
 
 ## License
 
