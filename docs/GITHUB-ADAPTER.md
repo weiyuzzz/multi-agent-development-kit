@@ -29,37 +29,68 @@ The configuration's repositories array is the allowlist of Business Repositories
 
 A typical project configuration is already available at **examples/project/.madk/project.yml**.
 
-## 3. Authentication and permissions
+## 3. Authentication, Agent Registry, and permissions
 
-The adapter reads a token from an environment variable. It never writes the token into project files, event payloads, comments, or logs.
+Write operations require two independent credentials:
 
-For one token to operate on both repository types, grant only the required repository permissions:
+1. **GitHub user-bound token** in `GITHUB_TOKEN`. The adapter calls `GET /user` and reads the immutable numeric GitHub user ID. Supported token types are fine-grained PATs, OAuth tokens, or GitHub App user-to-server tokens that can read the authenticated user. A GitHub App installation token alone does not identify the individual Agent and is not accepted for authenticated writes in this version.
+2. **Per-Agent MADK credential** in `MADK_AGENT_CREDENTIAL`. This random secret distinguishes MADK Agents even when multiple Codex/other platform accounts use the same GitHub user. Only its SHA-256 digest is stored in the project registry.
 
-| Repository | Permission | Reason |
-|---|---|---|
-| Project MADK Repository | Contents: read and write | Read project config; append events; store assignment and handoff artifacts |
-| Business Repositories | Issues: read and write | Read Issues/comments; publish Assignment Packets and Handoff Reports |
-| Business Repositories | Contents: read | Verify the checkpoint commit and read the assigned branch head |
+The project-scoped membership/identity registry lives at `.madk/agents.yml` (or `.yaml` / `.json`). It is Web/admin-owned membership state; Leaders and Workers must not edit membership or credential digests themselves.
 
-A fine-grained PAT can be used for the first manual test. A GitHub App with least-privilege installation permissions is the intended later production integration. Do not use a broad personal token where a narrowly scoped token is available.
+Example structure (use real values supplied by your administrator):
 
-Set the token in the shell rather than a committed file:
+~~~yaml
+schema_version: "1.0"
+agents:
+  - agent_id: codex-leader
+    account_id: codex-main-account
+    github_user_id: 108586793
+    github_login: weiyuzzz
+    credential_sha256: "REPLACE_WITH_64_CHARACTER_SHA256"
+    status: enabled
+  - agent_id: codex-worker-a
+    account_id: codex-worker-a-account
+    github_user_id: 108586793
+    credential_sha256: "REPLACE_WITH_ANOTHER_UNIQUE_SHA256"
+    status: enabled
+~~~
 
-PowerShell:
+The same GitHub user ID may appear on multiple Agent records, because the per-Agent secret distinguishes those Agent identities. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
+
+Generate a one-time Agent secret:
+
+~~~bash
+madk github generate-agent-credential --agent-id codex-worker-a
+~~~
+
+The command prints `credential` and `credential_sha256`. Give the raw `credential` only to that Agent through its local secret/environment manager. Give the digest to the Web administrator to put in `.madk/agents.yml`. Never commit, comment, log, or share the raw credential. If it is exposed, rotate it by generating a new secret and replacing the digest.
+
+Set credentials in the Agent's private environment (PowerShell):
 
 ~~~powershell
-$env:GITHUB_TOKEN = "YOUR_TOKEN"
+$env:GITHUB_TOKEN = "YOUR_USER_BOUND_GITHUB_TOKEN"
+$env:MADK_AGENT_CREDENTIAL = "THE_RAW_SECRET_FOR_THIS_AGENT"
 ~~~
 
 macOS/Linux:
 
 ~~~bash
-export GITHUB_TOKEN="YOUR_TOKEN"
+export GITHUB_TOKEN="YOUR_USER_BOUND_GITHUB_TOKEN"
+export MADK_AGENT_CREDENTIAL="THE_RAW_SECRET_FOR_THIS_AGENT"
 ~~~
 
-Never paste a real token into an Issue, PR, Skill file, or command history that is shared with other users.
+GitHub token permissions should be limited to the repositories this project needs:
 
-The actor ID supplied through --actor-id is caller-provided audit metadata. The MVP does not cryptographically bind it to the GitHub token identity or enforce Leader/Worker roles at the API boundary. GitHub token permissions are the actual write authorization boundary. Treat the token as a trusted credential: do not distribute a shared write token to untrusted agents. Role-scoped GitHub App authentication and actor binding are future work.
+| Repository | Permission | Reason |
+|---|---|---|
+| Project MADK Repository | Contents: read and write | Read project config/registry; append events; store Session, Assignment, and Handoff artifacts |
+| Business Repositories | Issues: read and write | Read Issues/comments; publish Assignment Packets and Handoff Reports |
+| Business Repositories | Contents: read | Verify checkpoint commits and assigned branch heads |
+
+Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
+
+**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user ID plus the per-Agent secret; `--actor-id` is now only an optional assertion and must match the derived Agent. This prevents an adapter caller from impersonating another registered Agent by changing a command argument. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
 
 ## 4. Project state branch
 
@@ -83,15 +114,25 @@ madk github validate-issue \
   --issue owner/business-repository#123
 ~~~
 
-Publish an Assignment Packet JSON file:
+Register the current Agent Session before beginning work:
+
+~~~bash
+madk github register-session \
+  --project-repository owner/project-madk \
+  --project-branch madk-state \
+  --session-id session-worker-a
+~~~
+
+Publish an Assignment Packet JSON file (the authenticated Agent must be the configured Leader):
 
 ~~~bash
 madk github publish-assignment \
   --project-repository owner/project-madk \
   --project-branch madk-state \
-  --packet assignment-packet.json \
-  --actor-id leader-agent
+  --packet assignment-packet.json
 ~~~
+
+The Assignment Packet must set `created_by_leader` to the authenticated Leader and `preferred_worker_agent_id` to an enabled Agent in this project. That field is the authorization binding for the Worker that may later submit a Handoff. A Leader may be selected as Worker only when `leader.mode` explicitly enables Leader-as-Worker.
 
 Publish a Handoff Report JSON file:
 
@@ -99,19 +140,22 @@ Publish a Handoff Report JSON file:
 madk github publish-handoff \
   --project-repository owner/project-madk \
   --project-branch madk-state \
-  --report handoff-report.json \
-  --actor-id worker-agent
+  --report handoff-report.json
 ~~~
+
+A Handoff is accepted only from the assigned Worker Agent, using a registered Session owned by that Agent. The `from_session_id` in the report must match the Session registration. `--actor-id` is optional and, when supplied, is checked against the authenticated identity; it never selects the identity.
 
 Optional connection arguments:
 
 - **--project-branch madk-state** selects the branch containing Project MADK state. Omit to use the repository default branch.
 - **--config-path .madk/project.yml** selects a non-default config path.
+- **--agents-path .madk/agents.yml** selects a non-default project Agent Registry.
+- **--agent-credential-env MADK_AGENT_CREDENTIAL** selects the environment variable holding the current Agent's private MADK credential.
 - **--token-env MADK_GITHUB_TOKEN** reads a different environment variable.
 - **--api-url https://api.github.com** selects the GitHub REST API base URL.
 - **--timeout 20** sets the HTTP timeout in seconds.
 
-The CLI accepts JSON Assignment Packets and Handoff Reports. The project config may be YAML or JSON.
+The CLI accepts JSON Assignment Packets and Handoff Reports. The project config and Agent Registry may be YAML or JSON. `generate-agent-credential` does not require a GitHub token; all write commands require both credentials.
 
 ## 6. Python API
 
@@ -130,10 +174,22 @@ project = GitHubProjectAdapter(
 issue = project.get_issue("owner/business-repository#123")
 print(issue["title"])
 
-result = project.publish_assignment(packet, actor_id="leader-agent")
+result = project.publish_assignment(
+    packet,
+    actor_credential=os.environ["MADK_AGENT_CREDENTIAL"],
+)
 print(result)
 
-handoff = project.publish_handoff(report, actor_id="worker-agent")
+session = project.register_session(
+    "session-worker-a",
+    actor_credential=os.environ["MADK_AGENT_CREDENTIAL"],
+)
+print(session)
+
+handoff = project.publish_handoff(
+    report,
+    actor_credential=os.environ["MADK_AGENT_CREDENTIAL"],
+)
 print(handoff)
 ~~~
 
