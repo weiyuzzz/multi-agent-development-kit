@@ -205,9 +205,51 @@ The adapter posts an Issue comment with a stable HTML marker and a JSON payload.
 ~~~
 ~~~~
 
-Workers can retrieve a specific packet by calling get_assignment_packet(issue_ref, assignment_id). The marker is stable across retries, so sequential retries find the existing comment instead of posting another one.
+The immutable artifact in the Project MADK Repository is the canonical packet payload. The get_assignment_packet(issue_ref, assignment_id) method reads that artifact, verifies the corresponding assignment.created Ownership Event, and checks the Issue marker projection. A missing comment does not hide a successfully recorded artifact after a partial publication failure. Duplicate or conflicting marker comments cause reads to fail closed and direct the caller to reconciliation.
 
-## 8. Ownership Event writes and concurrency
+The same rule applies to Handoff Reports: get_handoff_report(handoff_id) reads the immutable artifact, verifies the corresponding assignment.handed_off event, and checks the marker comments on the referenced Issue.
+
+## 8. Issue comment publication and reconciliation
+
+### Authority and write order
+
+Assignment/Handoff publication writes three resources in this order:
+
+1. **Ownership Event** — authoritative audit record that the lifecycle transition occurred.
+2. **Immutable JSON artifact** — canonical complete payload, keyed by Assignment or Handoff ID in the Project MADK Repository.
+3. **Issue comment** — human-facing projection with a stable marker and JSON body. It is not an authority and can be recreated from the artifact.
+
+This ordering supports safe retry after partial failure. If event append succeeds but artifact creation fails, the retry reuses the event idempotency key. If the artifact succeeds but comment publication fails or the POST response is lost, the retry reuses the same immutable artifact and scans for the stable marker before posting. Reusing an ID with a different event or artifact payload fails with a conflict.
+
+### Duplicate and conflicting markers
+
+Before creating a comment, the adapter scans all pages of Issue comments for the exact marker and parses its JSON payload. JSON objects are compared canonically, so whitespace or Markdown heading differences do not create a false conflict.
+
+After POST, the adapter scans again. This postflight check detects the common race where two publishers both observed no marker before either POST completed. Publish results include comment_status and comment_duplicate_ids. Equivalent duplicate comments are reported deterministically: the lowest numeric comment ID is the reference and later IDs are listed as duplicates. If any marker payload differs from the canonical immutable artifact, or cannot be parsed, publication fails with ConflictError; it never reports an idempotent success for conflicting content.
+
+Reads via get_assignment_packet() and get_handoff_report() use the immutable artifact as the payload source, verify its Ownership Event, and fail closed when duplicate or conflicting marker comments are present. A missing comment does not invalidate an otherwise recorded artifact; the reconciliation command reports it as incomplete.
+
+### Read-only reconciliation
+
+Run:
+
+~~~bash
+madk github reconcile-comments \
+  --project-repository owner/project-madk \
+  --issue owner/business#123
+~~~
+
+The report groups each marker and shows its event status, artifact status, comment IDs, equivalent IDs, deterministic reference ID, duplicate IDs, and conflicting IDs. Overall statuses are clean, duplicates, conflicts, or incomplete.
+
+Reconciliation is intentionally read-only. It never deletes, edits, hides, or rewrites comments, including human-authored content. It only inspects comments containing MADK Assignment/Handoff markers. Operators can review reported IDs and decide any manual cleanup; conflicting payloads require investigation rather than automatic selection.
+
+### Concurrency decision and limitation
+
+The MVP keeps direct GitHub REST publication and does **not** add a serialized publisher or GitHub App queue. GitHub's Issue-comment POST endpoint has no idempotency key or conditional-create primitive. A process-local lock cannot coordinate separate Agents or hosts, while a real queue requires a hosted single-writer service, durable delivery, and additional credentials/operations.
+
+The postflight scan detects a concurrent POST that has already landed. A second publisher may still complete after that scan; a subsequent read or reconcile-comments detects the duplicate. Therefore the MVP offers deterministic detection and safe recovery, not exactly-once comments. A hosted queue can be added later if strict serialization becomes an operational requirement.
+
+## 9. Ownership Event writes and concurrency
 
 ### Storage format v2
 
@@ -249,7 +291,7 @@ The GitHub Contents API is not a distributed transaction across multiple files a
 
 Sequential retries are idempotent. Two truly simultaneous publishers can still race between checking and posting an Issue comment because GitHub's Issue-comment endpoint does not provide an idempotency-key parameter. The Ownership Event remains the authoritative record; duplicate marker comments can be reconciled.
 
-## 9. Handoff verification
+## 10. Handoff verification
 
 A Handoff Report is rejected unless:
 
