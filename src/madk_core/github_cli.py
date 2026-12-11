@@ -21,6 +21,20 @@ def add_github_subcommands(subparsers: Any) -> None:
     _add_connection_arguments(validate)
     validate.add_argument("--issue", required=True, help="Repository-qualified Issue, owner/repo#123")
 
+    parent = commands.add_parser(
+        "get-parent-issue",
+        help="Read the native parent Issue for a repository-qualified Business Issue",
+    )
+    _add_connection_arguments(parent)
+    parent.add_argument("--issue", required=True, help="Repository-qualified Issue, owner/repo#123")
+
+    sub_issues = commands.add_parser(
+        "list-sub-issues",
+        help="List native child Issues for a repository-qualified Business Issue",
+    )
+    _add_connection_arguments(sub_issues)
+    sub_issues.add_argument("--issue", required=True, help="Repository-qualified Issue, owner/repo#123")
+
     assignment = commands.add_parser("publish-assignment", help="Publish an Assignment Packet")
     _add_connection_arguments(assignment)
     assignment.add_argument("--packet", required=True, type=Path, help="Path to an Assignment Packet JSON file")
@@ -143,6 +157,24 @@ def run_github_command(args: argparse.Namespace) -> int:
     if args.github_command == "reconcile-comments":
         result = adapter.reconcile_issue_comments(args.issue)
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.github_command == "get-parent-issue":
+        parent = adapter.get_parent_issue(args.issue)
+        print(json.dumps(
+            {"issue_ref": args.issue, "parent": parent},
+            ensure_ascii=False,
+            indent=2,
+        ))
+        return 0
+
+    if args.github_command == "list-sub-issues":
+        children = adapter.list_sub_issues(args.issue)
+        print(json.dumps(
+            {"issue_ref": args.issue, "count": len(children), "sub_issues": children},
+            ensure_ascii=False,
+            indent=2,
+        ))
         return 0
 
     if args.github_command == "validate-issue":
