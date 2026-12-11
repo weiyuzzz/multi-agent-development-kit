@@ -32,7 +32,7 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Require the stored Assignment Packet and match its project, Issue, and branch before accepting a Handoff Report.
 - [ ] Bind caller actor IDs to authenticated GitHub identities and enforce Leader/Worker roles at the API boundary.
 - [x] Retry sequential partial publication without duplicating the Ownership Event.
-- [ ] Prove the checkpoint commit is reachable from the reported branch.
+- [x] Prove the checkpoint commit is equal to or an ancestor of the reported branch head; fail closed for missing branches and GitHub API errors.
 - [ ] Guarantee exactly-once Issue comments under simultaneous publishers.
 - [ ] Partition/compact the project event log before it reaches the Contents API size limit.
 - [ ] Authenticate through a GitHub App installation instead of a manually supplied token.
