@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0",
+  "fixture_type": "madk-live-project-fixture",
+  "project_repository": "OWNER/madk-live-project",
+  "business_repository": "OWNER/madk-live-business",
+  "allow_mutations": true
+}

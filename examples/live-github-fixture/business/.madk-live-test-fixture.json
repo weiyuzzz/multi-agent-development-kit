@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0",
+  "fixture_type": "madk-live-business-fixture",
+  "project_repository": "OWNER/madk-live-project",
+  "business_repository": "OWNER/madk-live-business",
+  "handoff_branch": "madk-live/checkpoint",
+  "checkpoint_commit": "REPLACE_WITH_FULL_40_OR_64_CHARACTER_CHECKPOINT_SHA",
+  "diverged_checkpoint_commit": "REPLACE_WITH_FULL_40_OR_64_CHARACTER_DIVERGED_SHA"
+}
