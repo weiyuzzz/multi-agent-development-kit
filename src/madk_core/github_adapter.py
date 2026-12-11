@@ -463,9 +463,10 @@ class GitHubProjectAdapter:
                 }
 
             self._assert_legacy_source_unchanged(manifest)
+            migrated_state = self._read_event_state()
             return {
                 "migrated": legacy_file is not None,
-                "event_count": len(legacy_events),
+                "event_count": len(migrated_state[3]),
                 "partition_count": len(partitions),
                 "manifest_path": _EVENT_MANIFEST_PATH,
                 "legacy_source_sha": legacy_sha,
@@ -537,7 +538,7 @@ class GitHubProjectAdapter:
                 raise PolicyViolation(f"Event partition {partition_id} has a non-contiguous revision range")
             if index < len(manifest["partitions"]) - 1 and partition["state"] != "sealed":
                 raise PolicyViolation(f"Non-active event partition {partition_id} is not sealed")
-            if len(_serialize_json_document(partition).encode("utf-8")) > manifest["partition_size_limit_bytes"]:
+            if len(partition_file.content.encode("utf-8")) > manifest["partition_size_limit_bytes"]:
                 raise PolicyViolation(f"Event partition {partition_id} exceeds its declared size limit")
             for event in partition["events"]:
                 if event.get("project_id") != manifest["project_id"]:
@@ -545,6 +546,7 @@ class GitHubProjectAdapter:
             partitions.append((partition, partition_file))
             events.extend(partition["events"])
             expected_first_revision += len(partition["events"])
+        _validate_unique_event_history(events)
         return manifest_file, manifest, partitions, events
 
     def _assert_legacy_source_unchanged(self, manifest: dict[str, Any]) -> None:
@@ -996,7 +998,7 @@ class GitHubProjectAdapter:
                 "schema_version": _EVENT_STORAGE_VERSION,
                 "partition_id": active_partition["partition_id"],
                 "project_id": manifest["project_id"],
-                "first_revision": len(existing) + 1,
+                "first_revision": active_partition["first_revision"],
                 "state": "open",
                 "events": [event_to_append],
             }
