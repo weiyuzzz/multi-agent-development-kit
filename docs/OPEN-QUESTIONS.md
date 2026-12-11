@@ -6,7 +6,7 @@ These items are intentionally not guessed in the first protocol foundation.
 |---|---|---|
 | Unknown Session timeout | Different platforms report status at different cadences | Define per-platform heartbeat expectations and per-project override bounds |
 | GitHub App permissions | The current-adapter matrix and endpoint inventory are documented in [GITHUB-APP-PERMISSIONS.md](GITHUB-APP-PERMISSIONS.md); the live disposable-installation test and installation identity probe remain unverified | Validate the documented matrix on disposable repositories and resolve the current GET /installation identity-probe compatibility question |
-| Cross-repository Sub-issues | GitHub UI/API capabilities may differ by relationship type | Verify supported GraphQL/REST operations; fall back to native links plus MADK dependency records |
+| Cross-repository Sub-issues | Read-only native parent/child discovery is implemented; cross-owner write behavior and GraphQL installation-token authorization are not live-verified | Validate GraphQL add/remove/reparent on disposable repositories; use explicit MADK relationship/dependency records only as a documented fallback, and never infer blocked-by from parent-child hierarchy |
 | Quota adapters | Not every coding-agent platform exposes a reliable quota API | Implement only documented/readable sources; otherwise record reported/estimated/unknown |
 | Session wake-up | Generic cross-session messaging is not guaranteed | Keep manual resume in V1; add platform-specific adapters only with supported APIs |
 | Web authentication | Tailscale plus independent login is selected, but identity provider is not | Choose local account/password or OIDC after threat-model review |
