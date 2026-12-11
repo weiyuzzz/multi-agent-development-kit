@@ -14,6 +14,7 @@
 - Standard-library authenticated GitHub REST client.
 - Project configuration loading from a Project MADK Repository.
 - Business Issue allowlist validation and Pull Request/Issue distinction.
+- Read-only native parent/sub-issue hierarchy discovery across configured Business Repositories, including cross-repository and cross-organization references.
 - Assignment Packet publication to Issue conversations.
 - Ownership Event append with SHA-based optimistic concurrency and idempotent retry.
 - Versioned bounded event partitions, automatic legacy JSONL migration, full-history reconstruction, and immutable rebuildable snapshots.
