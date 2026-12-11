@@ -145,11 +145,6 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
-    if args.github_command == "reconcile-comments":
-        result = adapter.reconcile_issue_comments(args.issue)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 0
-
     if args.github_command == "validate-issue":
         issue = adapter.get_issue(args.issue)
         print(json.dumps(
