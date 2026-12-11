@@ -209,21 +209,45 @@ Workers can retrieve a specific packet by calling get_assignment_packet(issue_re
 
 ## 8. Ownership Event writes and concurrency
 
-The event log remains append-only. The adapter:
+### Storage format v2
 
-1. reads the current event file and its Git blob SHA;
-2. checks for an existing idempotency key or duplicate event ID;
-3. appends the new event with the observed revision;
-4. writes the new file using the SHA it just read;
-5. if GitHub reports a 409/422 SHA conflict, re-reads the latest file and retries.
+The GitHub Adapter stores the authoritative event history in three paths:
 
-A retry never force-pushes. It preserves events written by another checkout and re-evaluates the current revision.
+- `.madk/events/manifest.json` — versioned index of ordered partition IDs, the active partition, and the configured partition-size limit.
+- `.madk/events/partitions/{partition_id}.json` — bounded event batches. The default limit is 256 KB; Python callers may configure 512–512,000 bytes when creating a new log. Existing manifests remain authoritative for their configured limit.
+- `.madk/events/snapshots/{snapshot_id}.json` — immutable, rebuildable projections.
+
+The final partition is the only open partition. Earlier partitions are sealed and never modified. Each append reads the manifest and partitions, checks global idempotency keys and event IDs, assigns `expected_revision`, then updates the active partition with the Git blob SHA it observed. If the next event would exceed the limit, the adapter first seals the active partition with SHA compare-and-swap, creates the next empty partition, and advances the manifest. A writer holding a stale SHA for the old partition cannot write after it has been sealed. A 409/422 conflict causes a fresh read and bounded retry.
+
+`read_events()` reconstructs the full ordered history by following the manifest's partition list. It validates project identity, partition size, contiguous `first_revision` ranges, and that every non-final partition is sealed. It does not expose only the latest partition.
+
+### Legacy migration
+
+If no manifest exists, `read_events()` continues to read the legacy `.madk/events/events.jsonl` file. The first event write automatically migrates it, or an administrator can run:
+
+~~~bash
+madk github migrate-events --project-repository owner/project-madk
+~~~
+
+Migration preserves each event ID, idempotency key, payload, and original order. It creates bounded partitions named using the source blob SHA, verifies the legacy file SHA has not changed, and publishes the manifest only after all partitions exist. The original `events.jsonl` is retained as a read-only backup. Once migrated, a write detects if an older adapter modifies that backup and fails closed with a reconciliation error. Upgrade/stop all old writers before migration; do not delete the legacy file or partition files.
+
+### Snapshots and safe compaction
+
+Snapshots are rebuildable projections, not a replacement for the append-only event history. Supply a JSON object containing the projection state:
+
+~~~bash
+madk github snapshot-events \
+  --project-repository owner/project-madk \
+  --state projection.json
+~~~
+
+The adapter writes an immutable snapshot tagged with `through_revision`, `event_count`, and `last_event_id`. The snapshot ID includes the revision and a digest of the projection state, so identical snapshots are idempotent and different projections at the same revision do not overwrite each other. A snapshot may accelerate a future read model, but consumers must replay subsequent events and may always rebuild from revision 1. No authoritative event partition is truncated, rewritten, or deleted.
+
+The manifest has a separate 900 KB guard. At 256 KB per partition, it can index many thousands of partitions before a hierarchical manifest layout is needed.
 
 The GitHub Contents API is not a distributed transaction across multiple files and an Issue comment. Publication therefore writes in this order: Ownership Event, immutable JSON artifact, Issue comment. If a later step fails, rerunning the same operation repairs the missing artifact/comment without adding another event.
 
 Sequential retries are idempotent. Two truly simultaneous publishers can still race between checking and posting an Issue comment because GitHub's Issue-comment endpoint does not provide an idempotency-key parameter. The Ownership Event remains the authoritative record; duplicate marker comments can be reconciled.
-
-The current JSONL implementation has a conservative 900 KB limit because it reads and updates the event log through the GitHub Contents API. Partitioning/compaction must be implemented before a project approaches that limit.
 
 ## 9. Handoff verification
 
