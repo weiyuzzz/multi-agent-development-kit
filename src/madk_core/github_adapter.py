@@ -791,8 +791,6 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
         "tests",
         "delivery",
         "reserved_continuation_authorized",
-        "preferred_worker_agent_id",
-        "created_by_leader",
     }
     missing = required - packet.keys()
     if missing:
@@ -817,9 +815,11 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
     if not isinstance(packet["reserved_continuation_authorized"], bool):
         raise PolicyViolation("reserved_continuation_authorized must be a boolean")
     for key in ("preferred_worker_agent_id", "created_by_leader"):
-        if not isinstance(packet[key], str) or not packet[key].strip():
-            raise PolicyViolation(f"Assignment Packet {key} must be a non-empty string")
-        _validate_id(packet[key], key)
+        value = packet.get(key)
+        if value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise PolicyViolation(f"Assignment Packet {key} must be a non-empty string when supplied")
+            _validate_id(value, key)
 
 
 def _validate_handoff_report(report: dict[str, Any]) -> None:
