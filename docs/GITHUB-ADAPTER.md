@@ -33,7 +33,7 @@ A typical project configuration is already available at **examples/project/.madk
 
 Write operations require two independent credentials:
 
-1. **GitHub token** in `GITHUB_TOKEN`. The adapter first tries `GET /user` and binds a user-bound token to the immutable numeric GitHub user ID. If that endpoint is unavailable for an installation token, it tries `GET /installation` and binds the token to the numeric GitHub App installation ID. Supported token types are fine-grained PATs, OAuth/user-to-server tokens, and GitHub App installation tokens with the required repository permissions.
+1. **GitHub token** in `GITHUB_TOKEN`. The manual CLI calls `GET /user` and binds a user-bound token to the immutable numeric GitHub user ID. The manual CLI supports user-bound tokens (for example, fine-grained PATs and OAuth/user-to-server tokens). It does not try `GET /installation`: GitHub's authenticated-App installation lookup endpoints require an App JWT and cannot identify an installation from an installation access token.
 2. **Per-Agent MADK credential** in `MADK_AGENT_CREDENTIAL`. This random secret distinguishes MADK Agents even when multiple Codex/other platform accounts use the same GitHub user. Only its SHA-256 digest is stored in the project registry.
 
 The project-scoped membership/identity registry lives at `.madk/agents.yml` (or `.yaml` / `.json`). It is Web/admin-owned membership state; Leaders and Workers must not edit membership or credential digests themselves.
@@ -45,17 +45,17 @@ schema_version: "1.0"
 agents:
   - agent_id: codex-leader
     account_id: codex-main-account
-    github_installation_id: 12345678
+    github_user_id: 12345678
     credential_sha256: "REPLACE_WITH_64_CHARACTER_SHA256"
     status: enabled
   - agent_id: codex-worker-a
     account_id: codex-worker-a-account
-    github_installation_id: 12345678
+    github_user_id: 12345678
     credential_sha256: "REPLACE_WITH_ANOTHER_UNIQUE_SHA256"
     status: enabled
 ~~~
 
-Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. Multiple Agents may share the same GitHub user ID or App installation ID because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
+Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. The manual CLI path uses `github_user_id`. The `github_installation_id` field is reserved for a trusted service integration that constructs the adapter with the matching `broker_verified_installation_id`; do not pass an installation ID through CLI flags, environment variables, Agent input, or repository-controlled data. Multiple Agents may share the same identity because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
 
 Generate a one-time Agent secret:
 
@@ -84,13 +84,13 @@ The minimum repository permission matrix is:
 - Project MADK Repository: Metadata read (GitHub baseline), Contents read/write.
 - Business Repositories: Metadata read (GitHub baseline), Issues read/write, Contents read.
 
-The exact endpoint inventory, token narrowing strategy, future-scope exclusions, disposable-repository test plan, and the unverified installation identity probe are documented in [GitHub App Permission Matrix](GITHUB-APP-PERMISSIONS.md). Do not grant repository Administration, Pull requests, Webhooks, Workflows, Actions, or Members permissions to the current adapter.
+The exact endpoint inventory, token narrowing strategy, future-scope exclusions, disposable-repository test plan, and trusted installation-identity boundary are documented in [GitHub App Permission Matrix](GITHUB-APP-PERMISSIONS.md). Do not grant repository Administration, Pull requests, Webhooks, Workflows, Actions, or Members permissions to the current adapter.
 
 The current CLI uses one GITHUB_TOKEN for both repository classes, so that token carries the combined permission set. A future trusted broker should mint separate tokens: Project-state (Project MADK repository only, Contents write) and Business-operation (Business repositories only, Contents read and Issues write). The adapter needs separate clients before this narrower runtime boundary is enforced.
 
 Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
 
-**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or App installation ID plus the per-Agent secret; `--actor-id` is now only an optional assertion and must match the derived Agent. This prevents an adapter caller from impersonating another registered Agent by changing a command argument. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
+**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or trusted broker-verified App installation ID plus the per-Agent secret; `--actor-id` is only an optional assertion and must match the derived Agent. The `broker_verified_installation_id` constructor argument is an in-process trust boundary: only the trusted token broker may set it, after minting the exact token for that installation. It is never exposed as a CLI flag or environment override. Without that broker context, an installation token fails closed before MADK state is written. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
 
 ## 4. Project state branch
 
