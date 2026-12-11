@@ -237,7 +237,7 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
 
     business_path = _repo_path(business_repository)
     branch_info = client.get_json(
-        f"/repos/{business_path}/branches/{quote(handoff_branch, safe='/')}"
+        f"/repos/{business_path}/branches/{quote(handoff_branch, safe='')}"
     )
     branch_head_sha = branch_info.get("commit", {}).get("sha")
     if not isinstance(branch_head_sha, str):
