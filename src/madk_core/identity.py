@@ -16,6 +16,7 @@ _ALLOWED_AGENT_FIELDS = {
     "agent_id",
     "account_id",
     "github_user_id",
+    "github_installation_id",
     "github_login",
     "credential_sha256",
     "status",
@@ -64,8 +65,21 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}.account_id must be a non-empty string")
 
         github_user_id = agent.get("github_user_id")
-        if isinstance(github_user_id, bool) or not isinstance(github_user_id, int) or github_user_id <= 0:
-            errors.append(f"{prefix}.github_user_id must be a positive integer")
+        installation_id = agent.get("github_installation_id")
+        has_user_identity = (
+            not isinstance(github_user_id, bool)
+            and isinstance(github_user_id, int)
+            and github_user_id > 0
+        )
+        has_installation_identity = (
+            not isinstance(installation_id, bool)
+            and isinstance(installation_id, int)
+            and installation_id > 0
+        )
+        if has_user_identity == has_installation_identity:
+            errors.append(
+                f"{prefix} must set exactly one positive github_user_id or github_installation_id"
+            )
 
         github_login = agent.get("github_login")
         if github_login is not None and (
@@ -95,19 +109,22 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
 
 def resolve_authenticated_agent(
     registry: dict[str, Any],
-    github_user: dict[str, Any],
+    github_identity: dict[str, Any],
     credential: str,
 ) -> dict[str, Any]:
-    """Resolve a caller to one enabled Agent using GitHub identity plus a private Agent secret."""
+    """Resolve an Agent from a GitHub user or App installation plus its private secret."""
     errors = validate_agents_registry(registry)
     if errors:
         raise PolicyViolation("Invalid Project Agent Registry: " + "; ".join(errors))
 
-    user_id = github_user.get("id") if isinstance(github_user, dict) else None
-    login = github_user.get("login") if isinstance(github_user, dict) else None
-    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
-        raise PolicyViolation("GitHub did not return a valid authenticated user ID")
-    if not isinstance(login, str) or not login.strip():
+    identity_type = github_identity.get("type") if isinstance(github_identity, dict) else None
+    identity_id = github_identity.get("id") if isinstance(github_identity, dict) else None
+    if identity_type not in {"user", "installation"}:
+        raise PolicyViolation("GitHub did not return a supported authenticated identity")
+    if isinstance(identity_id, bool) or not isinstance(identity_id, int) or identity_id <= 0:
+        raise PolicyViolation("GitHub did not return a valid authenticated identity ID")
+    login = github_identity.get("login") if identity_type == "user" else None
+    if identity_type == "user" and (not isinstance(login, str) or not login.strip()):
         raise PolicyViolation("GitHub did not return a valid authenticated user login")
     if not isinstance(credential, str) or len(credential) < 32:
         raise PolicyViolation("A valid per-Agent credential is required")
@@ -122,13 +139,22 @@ def resolve_authenticated_agent(
         raise PolicyViolation("Caller is not authenticated as an Agent in this project")
 
     agent = matches[0]
-    if agent["github_user_id"] != user_id:
-        raise PolicyViolation("Agent credential does not match the authenticated GitHub user")
+    registered_identity_id = (
+        agent.get("github_user_id")
+        if identity_type == "user"
+        else agent.get("github_installation_id")
+    )
+    if registered_identity_id != identity_id:
+        raise PolicyViolation(
+            "Agent credential does not match the authenticated GitHub identity"
+        )
     if agent["status"] != "enabled":
         raise PolicyViolation("This Agent is disabled in the current project")
 
     return {
         **agent,
-        "authenticated_github_user_id": user_id,
+        "authenticated_identity_type": identity_type,
+        "authenticated_identity_id": identity_id,
+        "authenticated_github_user_id": identity_id if identity_type == "user" else None,
         "authenticated_github_login": login,
     }
