@@ -329,8 +329,8 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
     def test_repeated_assignment_publish_is_idempotent(self) -> None:
         packet = assignment_packet()
-        first = self.adapter.publish_assignment(packet, actor_id="leader-a")
-        second = self.adapter.publish_assignment(packet, actor_id="leader-a")
+        first = self.publish_assignment(packet)
+        second = self.publish_assignment(packet)
 
         self.assertTrue(first["comment_created"])
         self.assertFalse(second["comment_created"])
@@ -340,7 +340,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
     def test_changed_payload_cannot_reuse_an_immutable_assignment_id(self) -> None:
         packet = assignment_packet()
-        self.adapter.publish_assignment(packet, actor_id="leader-a")
+        self.publish_assignment(packet)
         changed = assignment_packet()
         changed["goal"] = "A different goal"
         with self.assertRaises(ConflictError):
@@ -350,7 +350,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
     def test_event_append_retries_sha_conflict_without_losing_remote_event(self) -> None:
         self.client.inject_event_conflict = True
-        result = self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        result = self.publish_assignment(assignment_packet())
 
         events = self.adapter.read_events()
         self.assertEqual(result["event_revision"], 2)
@@ -362,7 +362,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
     def test_partial_publish_can_be_retried_after_comment_outage(self) -> None:
         self.client.fail_next_comment = True
         with self.assertRaises(GitHubApiError):
-            self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+            self.publish_assignment(assignment_packet())
 
         self.assertEqual(len(self.adapter.read_events()), 1)
         self.assertIn(
@@ -370,7 +370,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             self.client.files,
         )
 
-        result = self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        result = self.publish_assignment(assignment_packet())
         self.assertTrue(result["comment_created"])
         self.assertEqual(len(self.adapter.read_events()), 1)
         self.assertEqual(len(self.client.comments), 1)
@@ -383,7 +383,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_commit_to_exist_in_business_repository(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.commit_sha = "b" * 40
         with self.assertRaises(NotFoundError):
             self.publish_handoff(handoff_report())
@@ -393,9 +393,9 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_report_is_persisted_and_published(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         report = handoff_report()
-        result = self.adapter.publish_handoff(report, actor_id="worker-a")
+        result = self.publish_handoff(report)
 
         self.assertTrue(result["checkpoint_verified"])
         self.assertTrue(result["checkpoint_branch_verified"])
@@ -418,11 +418,11 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.client.comments), 2)
 
     def test_handoff_accepts_checkpoint_behind_assigned_branch_head(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.branch_head_sha = "b" * 40
         self.client.compare_status = "behind"
 
-        result = self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+        result = self.publish_handoff(handoff_report())
 
         self.assertTrue(result["checkpoint_branch_verified"])
         self.assertEqual(result["branch_compare_status"], "behind")
@@ -437,12 +437,12 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_rejects_checkpoint_ahead_of_assigned_branch(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.branch_head_sha = "b" * 40
         self.client.compare_status = "ahead"
 
         with self.assertRaisesRegex(PolicyViolation, "compare status: ahead"):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
@@ -450,12 +450,12 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_rejects_diverged_checkpoint(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.branch_head_sha = "b" * 40
         self.client.compare_status = "diverged"
 
         with self.assertRaisesRegex(PolicyViolation, "compare status: diverged"):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
@@ -463,11 +463,11 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_rejects_missing_assigned_branch(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.branch_exists = False
 
         with self.assertRaisesRegex(PolicyViolation, "Assigned branch .* was not found"):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(self.client.compare_calls, [])
         self.assertEqual(
@@ -476,24 +476,24 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_surfaces_branch_api_errors(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.branch_api_error = GitHubApiError(
             "simulated branch API outage", status_code=503, path="/branches"
         )
 
         with self.assertRaises(GitHubApiError):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.created")
 
     def test_handoff_surfaces_compare_api_errors(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.compare_api_error = GitHubApiError(
             "simulated compare API outage", status_code=503, path="/compare"
         )
 
         with self.assertRaises(GitHubApiError):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
@@ -501,11 +501,11 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_handoff_rejects_oversized_compare_response(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         self.client.compare_too_large = True
 
         with self.assertRaisesRegex(PolicyViolation, "too large to verify safely"):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
@@ -513,10 +513,10 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def test_repeated_handoff_publish_is_idempotent(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         report = handoff_report()
-        first = self.adapter.publish_handoff(report, actor_id="worker-a")
-        second = self.adapter.publish_handoff(report, actor_id="worker-a")
+        first = self.publish_handoff(report)
+        second = self.publish_handoff(report)
 
         self.assertTrue(first["comment_created"])
         self.assertFalse(second["comment_created"])
@@ -527,7 +527,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         packet = assignment_packet()
         packet["points"] = 4
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_assignment(packet, actor_id="leader-a")
+            self.publish_assignment(packet)
         self.assertEqual(self.adapter.read_events(), [])
         self.assertEqual(self.client.comments, [])
 
@@ -535,21 +535,21 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         report = handoff_report()
         report["created_at"] = "not-a-date"
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_handoff(report, actor_id="worker-a")
+            self.publish_handoff(report)
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_a_matching_stored_assignment(self) -> None:
         report = handoff_report()
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_handoff(report, actor_id="worker-a")
+            self.publish_handoff(report)
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_rejects_a_branch_different_from_the_assignment(self) -> None:
-        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.publish_assignment(assignment_packet())
         report = handoff_report()
         report["branch"] = "feature/unrelated"
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_handoff(report, actor_id="worker-a")
+            self.publish_handoff(report)
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
             ["assignment.created"],
@@ -557,7 +557,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
     def test_existing_assignment_comment_marker_with_different_content_is_rejected(self) -> None:
         packet = assignment_packet()
-        self.adapter.publish_assignment(packet, actor_id="leader-a")
+        self.publish_assignment(packet)
         changed = dict(packet)
         changed["goal"] = "Tampered comment payload"
         payload = json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True)
@@ -567,7 +567,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             f"~~~json\\n{payload}\\n~~~\\n"
         )
         with self.assertRaises(ConflictError):
-            self.adapter.publish_assignment(packet, actor_id="leader-a")
+            self.publish_assignment(packet)
 
 
 if __name__ == "__main__":
