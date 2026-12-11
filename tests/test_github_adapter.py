@@ -605,8 +605,11 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot["last_event_id"], "evt_snapshot")
         self.assertEqual(snapshot["state"], {"assignment_count": 1, "active": []})
         self.assertEqual(self.adapter.read_events(), original_events)
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
         self.assertIn(
-            (PROJECT_REPOSITORY, ".madk/events/partitions/segment-00000001.json"),
+            (PROJECT_REPOSITORY, f".madk/events/partitions/{manifest['partitions'][0]}.json"),
             self.client.files,
         )
 
