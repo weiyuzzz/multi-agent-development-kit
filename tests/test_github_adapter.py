@@ -379,7 +379,9 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         report = handoff_report()
         report["checkpoint_pushed"] = False
         with self.assertRaises(PolicyViolation):
-            self.publish_handoff(report)
+            self.adapter.publish_handoff(
+                report, actor_credential=WORKER_CREDENTIAL, actor_id="worker-a"
+            )
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_commit_to_exist_in_business_repository(self) -> None:
@@ -389,7 +391,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             self.publish_handoff(handoff_report())
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_handoff_report_is_persisted_and_published(self) -> None:
@@ -409,11 +411,11 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             ],
         )
         self.assertTrue(result["comment_created"])
-        self.assertEqual(result["event_revision"], 2)
+        self.assertEqual(result["event_revision"], 3)
         self.assertEqual(self.adapter.get_handoff_report(report["handoff_id"]), report)
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created", "assignment.handed_off"],
+            ["assignment.created", "session.registered", "assignment.handed_off"],
         )
         self.assertEqual(len(self.client.comments), 2)
 
@@ -433,7 +435,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created", "assignment.handed_off"],
+            ["assignment.created", "session.registered", "assignment.handed_off"],
         )
 
     def test_handoff_rejects_checkpoint_ahead_of_assigned_branch(self) -> None:
@@ -446,7 +448,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_handoff_rejects_diverged_checkpoint(self) -> None:
@@ -459,7 +461,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_handoff_rejects_missing_assigned_branch(self) -> None:
@@ -472,7 +474,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(self.client.compare_calls, [])
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_handoff_surfaces_branch_api_errors(self) -> None:
@@ -497,7 +499,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_handoff_rejects_oversized_compare_response(self) -> None:
@@ -509,7 +511,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
-            ["assignment.created"],
+            ["assignment.created", "session.registered"],
         )
 
     def test_repeated_handoff_publish_is_idempotent(self) -> None:
@@ -520,7 +522,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         self.assertTrue(first["comment_created"])
         self.assertFalse(second["comment_created"])
-        self.assertEqual(len(self.adapter.read_events()), 2)
+        self.assertEqual(len(self.adapter.read_events()), 3)
         self.assertEqual(len(self.client.comments), 2)
 
     def test_invalid_assignment_points_are_rejected_before_writes(self) -> None:
@@ -535,13 +537,17 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         report = handoff_report()
         report["created_at"] = "not-a-date"
         with self.assertRaises(PolicyViolation):
-            self.publish_handoff(report)
+            self.adapter.publish_handoff(
+                report, actor_credential=WORKER_CREDENTIAL, actor_id="worker-a"
+            )
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_a_matching_stored_assignment(self) -> None:
         report = handoff_report()
         with self.assertRaises(PolicyViolation):
-            self.publish_handoff(report)
+            self.adapter.publish_handoff(
+                report, actor_credential=WORKER_CREDENTIAL, actor_id="worker-a"
+            )
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_rejects_a_branch_different_from_the_assignment(self) -> None:
@@ -552,8 +558,177 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             self.publish_handoff(report)
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created", "session.registered"],
+        )
+
+    def test_authenticated_github_user_and_per_agent_secret_resolve_distinct_agents(self) -> None:
+        actor, _ = self.adapter._authenticate_actor(WORKER_B_CREDENTIAL, "worker-b")
+        self.assertEqual(actor["agent_id"], "worker-b")
+        self.assertEqual(actor["authenticated_github_user_id"], GITHUB_USER_ID)
+
+    def test_assignment_rejects_worker_attempting_leader_action(self) -> None:
+        with self.assertRaisesRegex(PolicyViolation, "Only the configured Active Leader"):
+            self.adapter.publish_assignment(
+                assignment_packet(), actor_credential=WORKER_CREDENTIAL
+            )
+        self.assertEqual(self.adapter.read_events(), [])
+        self.assertEqual(self.client.comments, [])
+
+    def test_assignment_rejects_unknown_agent_credential(self) -> None:
+        with self.assertRaisesRegex(PolicyViolation, "not authenticated as an Agent"):
+            self.adapter.publish_assignment(
+                assignment_packet(),
+                actor_credential="unknown-agent-credential-with-at-least-32-chars",
+            )
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_rejects_github_user_id_mismatch(self) -> None:
+        self.client.authenticated_user = {"id": GITHUB_USER_ID + 1, "login": "someone-else"}
+        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub user"):
+            self.adapter.publish_assignment(
+                assignment_packet(), actor_credential=LEADER_CREDENTIAL
+            )
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_rejects_actor_id_assertion_mismatch(self) -> None:
+        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated Agent"):
+            self.adapter.publish_assignment(
+                assignment_packet(),
+                actor_credential=LEADER_CREDENTIAL,
+                actor_id="worker-a",
+            )
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_rejects_disabled_leader(self) -> None:
+        registry_file = self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")]
+        registry = json.loads(registry_file.content)
+        registry["agents"][0]["status"] = "disabled"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")] = GitHubFile(
+            json.dumps(registry), "agents-disabled"
+        )
+        with self.assertRaisesRegex(PolicyViolation, "Agent is disabled"):
+            self.publish_assignment()
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_rejects_disabled_or_unknown_worker(self) -> None:
+        registry_file = self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")]
+        registry = json.loads(registry_file.content)
+        registry["agents"][1]["status"] = "disabled"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")] = GitHubFile(
+            json.dumps(registry), "agents-worker-disabled"
+        )
+        with self.assertRaisesRegex(PolicyViolation, "worker-a is disabled"):
+            self.publish_assignment()
+        self.assertEqual(self.adapter.read_events(), [])
+
+        packet = assignment_packet()
+        packet["preferred_worker_agent_id"] = "worker-not-in-project"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")] = GitHubFile(
+            json.dumps(agent_registry()), "agents-reset"
+        )
+        with self.assertRaisesRegex(PolicyViolation, "not registered in this project"):
+            self.publish_assignment(packet)
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_requires_worker_and_creator_bindings(self) -> None:
+        packet = assignment_packet()
+        packet["preferred_worker_agent_id"] = None
+        with self.assertRaisesRegex(PolicyViolation, "preferred_worker_agent_id"):
+            self.publish_assignment(packet)
+
+        packet = assignment_packet()
+        packet["created_by_leader"] = "worker-a"
+        with self.assertRaisesRegex(PolicyViolation, "created_by_leader"):
+            self.publish_assignment(packet)
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_rejects_leader_as_worker_without_user_authorization(self) -> None:
+        packet = assignment_packet()
+        packet["preferred_worker_agent_id"] = "leader-a"
+        with self.assertRaisesRegex(PolicyViolation, "Leader-as-Worker mode is authorized"):
+            self.publish_assignment(packet)
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_handoff_requires_a_registered_session(self) -> None:
+        self.publish_assignment()
+        with self.assertRaisesRegex(PolicyViolation, "is not registered in this project"):
+            self.adapter.publish_handoff(
+                handoff_report(), actor_credential=WORKER_CREDENTIAL
+            )
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
             ["assignment.created"],
         )
+
+    def test_handoff_rejects_another_registered_worker(self) -> None:
+        self.publish_assignment()
+        self.register_worker_session(
+            "session-worker-b",
+            credential=WORKER_B_CREDENTIAL,
+            actor_id="worker-b",
+        )
+        report = handoff_report()
+        report["from_session_id"] = "session-worker-b"
+        with self.assertRaisesRegex(PolicyViolation, "not the Worker assigned"):
+            self.adapter.publish_handoff(
+                report,
+                actor_credential=WORKER_B_CREDENTIAL,
+                actor_id="worker-b",
+            )
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created", "session.registered"],
+        )
+
+    def test_handoff_rejects_session_registered_to_a_different_agent(self) -> None:
+        self.publish_assignment()
+        self.register_worker_session(
+            "session-worker-b",
+            credential=WORKER_B_CREDENTIAL,
+            actor_id="worker-b",
+        )
+        report = handoff_report()
+        report["from_session_id"] = "session-worker-b"
+        with self.assertRaisesRegex(PolicyViolation, "not owned by the authenticated Agent"):
+            self.adapter.publish_handoff(
+                report,
+                actor_credential=WORKER_CREDENTIAL,
+                actor_id="worker-a",
+            )
+
+    def test_handoff_rejects_disabled_worker_after_session_registration(self) -> None:
+        self.publish_assignment()
+        self.register_worker_session()
+        registry = json.loads(
+            self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")].content
+        )
+        registry["agents"][1]["status"] = "disabled"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/agents.json")] = GitHubFile(
+            json.dumps(registry), "agents-disabled-after-session"
+        )
+        with self.assertRaisesRegex(PolicyViolation, "Agent is disabled"):
+            self.adapter.publish_handoff(
+                handoff_report(), actor_credential=WORKER_CREDENTIAL
+            )
+
+    def test_register_session_is_idempotent_and_bound_to_agent(self) -> None:
+        first = self.register_worker_session()
+        second = self.register_worker_session()
+        self.assertTrue(first["created"])
+        self.assertFalse(second["created"])
+        self.assertEqual(first["session_path"], ".madk/sessions/session-worker-a.json")
+        events = self.adapter.read_events()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "session.registered")
+
+    def test_session_id_cannot_be_reused_by_another_agent(self) -> None:
+        self.register_worker_session()
+        with self.assertRaises(ConflictError):
+            self.register_worker_session(
+                "session-worker-a",
+                credential=WORKER_B_CREDENTIAL,
+                actor_id="worker-b",
+            )
 
     def test_existing_assignment_comment_marker_with_different_content_is_rejected(self) -> None:
         packet = assignment_packet()
