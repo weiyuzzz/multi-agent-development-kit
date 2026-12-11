@@ -76,6 +76,10 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
             and isinstance(installation_id, int)
             and installation_id > 0
         )
+        if "github_user_id" in agent and not has_user_identity:
+            errors.append(f"{prefix}.github_user_id must be a positive integer")
+        if "github_installation_id" in agent and not has_installation_identity:
+            errors.append(f"{prefix}.github_installation_id must be a positive integer")
         if has_user_identity == has_installation_identity:
             errors.append(
                 f"{prefix} must set exactly one positive github_user_id or github_installation_id"
