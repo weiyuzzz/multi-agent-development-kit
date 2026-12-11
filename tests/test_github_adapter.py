@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import unittest
 from copy import deepcopy
@@ -14,6 +15,43 @@ PROJECT_REPOSITORY = "acme/project-madk"
 BUSINESS_REPOSITORY = "acme/business"
 ISSUE_REF = "acme/business#12"
 CHECKPOINT_SHA = "a" * 40
+GITHUB_USER_ID = 108586793
+LEADER_CREDENTIAL = "leader-secret-credential-with-at-least-32-chars"
+WORKER_CREDENTIAL = "worker-secret-credential-with-at-least-32-chars"
+WORKER_B_CREDENTIAL = "worker-b-secret-credential-with-at-least-32-chars"
+
+
+def _credential_digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def agent_registry() -> dict:
+    return {
+        "schema_version": "1.0",
+        "agents": [
+            {
+                "agent_id": "leader-a",
+                "account_id": "codex-leader-account",
+                "github_user_id": GITHUB_USER_ID,
+                "credential_sha256": _credential_digest(LEADER_CREDENTIAL),
+                "status": "enabled",
+            },
+            {
+                "agent_id": "worker-a",
+                "account_id": "codex-worker-account",
+                "github_user_id": GITHUB_USER_ID,
+                "credential_sha256": _credential_digest(WORKER_CREDENTIAL),
+                "status": "enabled",
+            },
+            {
+                "agent_id": "worker-b",
+                "account_id": "codex-worker-b-account",
+                "github_user_id": GITHUB_USER_ID,
+                "credential_sha256": _credential_digest(WORKER_B_CREDENTIAL),
+                "status": "enabled",
+            },
+        ],
+    }
 
 
 def project_config() -> dict:
@@ -85,8 +123,12 @@ class FakeGitHubClient:
         self.files: dict[tuple[str, str], GitHubFile] = {
             (PROJECT_REPOSITORY, ".madk/project.json"): GitHubFile(
                 json.dumps(project_config()), "config-sha"
-            )
+            ),
+            (PROJECT_REPOSITORY, ".madk/agents.json"): GitHubFile(
+                json.dumps(agent_registry()), "agents-sha"
+            ),
         }
+        self.authenticated_user = {"id": GITHUB_USER_ID, "login": "weiyuzzz"}
         self.issue = {
             "id": 1200,
             "number": 12,
@@ -161,6 +203,8 @@ class FakeGitHubClient:
 
     def get_json(self, path: str, *, params: dict | None = None):
         self.get_json_calls.append((path, params))
+        if path == "/user":
+            return deepcopy(self.authenticated_user)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12":
             return deepcopy(self.issue)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
@@ -213,6 +257,35 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             self.client,
             PROJECT_REPOSITORY,
             config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+        )
+
+    def register_worker_session(
+        self,
+        session_id: str = "session-worker-a",
+        *,
+        credential: str = WORKER_CREDENTIAL,
+        actor_id: str = "worker-a",
+    ) -> dict:
+        return self.adapter.register_session(
+            session_id,
+            actor_credential=credential,
+            actor_id=actor_id,
+        )
+
+    def publish_assignment(self, packet: dict | None = None) -> dict:
+        return self.adapter.publish_assignment(
+            packet or assignment_packet(),
+            actor_credential=LEADER_CREDENTIAL,
+            actor_id="leader-a",
+        )
+
+    def publish_handoff(self, report: dict | None = None) -> dict:
+        self.register_worker_session()
+        return self.adapter.publish_handoff(
+            report or handoff_report(),
+            actor_credential=WORKER_CREDENTIAL,
+            actor_id="worker-a",
         )
 
     def test_loads_and_validates_project_config(self) -> None:
@@ -232,12 +305,12 @@ class GitHubProjectAdapterTests(unittest.TestCase):
     def test_rejects_closed_issue_for_new_assignment(self) -> None:
         self.client.issue["state"] = "closed"
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+            self.publish_assignment(assignment_packet())
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_assignment_packet_is_persisted_and_published(self) -> None:
         packet = assignment_packet()
-        result = self.adapter.publish_assignment(packet, actor_id="leader-a")
+        result = self.publish_assignment(packet)
 
         self.assertTrue(result["comment_created"])
         self.assertEqual(result["event_revision"], 1)
@@ -271,7 +344,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         changed = assignment_packet()
         changed["goal"] = "A different goal"
         with self.assertRaises(ConflictError):
-            self.adapter.publish_assignment(changed, actor_id="leader-a")
+            self.publish_assignment(changed)
         self.assertEqual(len(self.adapter.read_events()), 1)
         self.assertEqual(len(self.client.comments), 1)
 
@@ -306,14 +379,14 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         report = handoff_report()
         report["checkpoint_pushed"] = False
         with self.assertRaises(PolicyViolation):
-            self.adapter.publish_handoff(report, actor_id="worker-a")
+            self.publish_handoff(report)
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_commit_to_exist_in_business_repository(self) -> None:
         self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
         self.client.commit_sha = "b" * 40
         with self.assertRaises(NotFoundError):
-            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+            self.publish_handoff(handoff_report())
         self.assertEqual(
             [event["event_type"] for event in self.adapter.read_events()],
             ["assignment.created"],
