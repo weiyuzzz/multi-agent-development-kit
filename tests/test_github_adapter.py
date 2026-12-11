@@ -609,7 +609,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
     def test_assignment_rejects_github_user_id_mismatch(self) -> None:
         self.client.authenticated_user = {"id": GITHUB_USER_ID + 1, "login": "someone-else"}
-        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub user"):
+        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub identity"):
             self.adapter.publish_assignment(
                 assignment_packet(), actor_credential=LEADER_CREDENTIAL
             )
