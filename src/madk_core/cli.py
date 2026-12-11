@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import load_document, validate_project_config
+from .errors import MadkError
 from .event_store import JsonlEventStore
+from .github_cli import add_github_subcommands, run_github_command
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -75,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     events = sub.add_parser("validate-events", help="Validate the basic shape of an event JSONL file")
     events.add_argument("path", type=Path)
 
+    add_github_subcommands(sub)
     return parser
 
 
@@ -118,7 +121,9 @@ def main(argv: list[str] | None = None) -> int:
                 idempotency_keys.add(event["idempotency_key"])
             print(f"Event log is valid ({len(events)} events).")
             return 0
-    except (OSError, ValueError, RuntimeError) as exc:
+        if args.command == "github":
+            return run_github_command(args)
+    except (OSError, ValueError, RuntimeError, MadkError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     return 2

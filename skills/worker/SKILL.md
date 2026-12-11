@@ -47,4 +47,6 @@ Before quota exhaustion or interruption:
 8. Publish the report to the Issue and Project MADK Repository history.
 9. Release the lease only after the pushed checkpoint and report are persisted.
 
+If the GitHub Adapter is installed, prepare a Handoff Report JSON file and run madk github publish-handoff with the Project MADK Repository and your Worker agent ID. The adapter checks that the checkpoint commit exists in the Business Repository, persists the report, and posts it to the Issue. Confirm success before claiming the handoff is complete.
+
 If push fails, do not claim a completed handoff or release the lease as though the code were recoverable.

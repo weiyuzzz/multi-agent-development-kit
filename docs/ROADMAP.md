@@ -1,24 +1,37 @@
 # MADK Roadmap
 
-## V0.1 — Protocol foundation (current)
+## V0.1 — Protocol foundation (complete)
 
-- Core state enums and in-memory transition engine.
+- Core identity/state models and in-memory transition engine.
 - JSONL append-only event store for a local checkout.
 - Project bootstrap and validation CLI.
 - Versioned schemas and sample project.
 - Leader and Worker Skill drafts.
 - Protocol tests for multi-project usage, lease, handoff, PR, retirement, and suspension rules.
 
+## V0.2 — GitHub Adapter MVP (current)
+
+- Standard-library authenticated GitHub REST client.
+- Project configuration loading from a Project MADK Repository.
+- Business Issue allowlist validation and Pull Request/Issue distinction.
+- Assignment Packet publication to Issue conversations.
+- Ownership Event append with SHA-based optimistic concurrency and idempotent retry.
+- Immutable Assignment Packet and Handoff Report storage.
+- Handoff comment publication and checkpoint commit existence check.
+- CLI commands and fake-API tests.
+
 ## V1 — Human-driven operational MVP
 
-- GitHub App integration for authorized repositories.
-- Global Registry and Project MADK Repository adapters.
+- GitHub App integration and installation permissions for authorized repositories.
+- Global Registry and Project MADK Repository adapters with a documented sync/reconciliation workflow.
 - Windows service with SQLite read cache.
 - Tailscale + independent Web login.
 - Global account lifecycle and project membership administration.
 - Project/Agent/Issue/PR dashboard.
 - Leader and Worker Skills tested on at least two agent platforms.
 - Manual Worker wake/resume remains supported and explicit.
+- Event-log partitioning and branch ancestry verification.
+- Stronger reconciliation for partial multi-resource writes and concurrent comment publication.
 
 ## V2 — Automation assistance
 

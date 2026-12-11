@@ -11,9 +11,31 @@ An Agent or adapter is MADK V1-compatible only if it can:
 - [ ] Treat Reserved as preauthorization, not remote wake-up.
 - [ ] Never release a lease solely because a Session becomes Unknown.
 - [ ] Push a checkpoint Commit before declaring a successful handoff.
-- [ ] Publish a structured Handoff Report to the Issue and Project MADK Repository.
+- [ ] Publish a structured Handoff Report to the Issue and Project MADK Repository history.
 - [ ] Release Active after PR creation and delivery reporting.
 - [ ] Keep PR rework in a queue without preempting another Active task.
 - [ ] Report actual test commands/results without fabricating success.
-- [ ] Report quota provenance, `observed_at`, and confidence; use Unknown when unavailable.
+- [ ] Report quota provenance, observed_at, and confidence; use Unknown when unavailable.
 - [ ] Never read or modify another project's private management state.
+
+## GitHub Adapter MVP conformance
+
+The current GitHub Adapter provides these operational capabilities:
+
+- [x] Load and validate Project MADK configuration from GitHub Contents API.
+- [x] Restrict Issue access to the configured Business Repository allowlist.
+- [x] Distinguish a Business Issue from a Pull Request returned by the Issues API.
+- [x] Publish Assignment Packets with stable comment markers and machine-readable JSON.
+- [x] Append Ownership Events with stable idempotency keys and blob-SHA optimistic concurrency.
+- [x] Persist immutable Assignment Packet and Handoff Report JSON artifacts.
+- [x] Verify that a handoff checkpoint commit exists in its Business Repository.
+- [x] Require the stored Assignment Packet and match its project, Issue, and branch before accepting a Handoff Report.
+- [ ] Bind caller actor IDs to authenticated GitHub identities and enforce Leader/Worker roles at the API boundary.
+- [x] Retry sequential partial publication without duplicating the Ownership Event.
+- [ ] Prove the checkpoint commit is reachable from the reported branch.
+- [ ] Guarantee exactly-once Issue comments under simultaneous publishers.
+- [ ] Partition/compact the project event log before it reaches the Contents API size limit.
+- [ ] Authenticate through a GitHub App installation instead of a manually supplied token.
+- [ ] Synchronize GitHub webhooks and reconcile external changes automatically.
+
+The unchecked items are explicit limitations, not claims of current support.
