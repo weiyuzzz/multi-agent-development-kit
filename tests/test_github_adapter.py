@@ -167,6 +167,9 @@ class FakeGitHubClient:
             "title": "Implement API endpoint",
             "state": "open",
         }
+        self.parent_issue: dict | None = None
+        self.parent_lookup_error: Exception | None = None
+        self.sub_issues: list[dict] = []
         self.comments: list[dict] = []
         self.next_comment_id = 1
         self.commit_sha = CHECKPOINT_SHA
@@ -252,6 +255,14 @@ class FakeGitHubClient:
             return deepcopy(self.authenticated_installation)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12":
             return deepcopy(self.issue)
+        if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/parent":
+            if self.parent_lookup_error is not None:
+                raise self.parent_lookup_error
+            if self.parent_issue is None:
+                raise NotFoundError("No visible parent Issue")
+            return deepcopy(self.parent_issue)
+        if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/sub_issues":
+            return deepcopy(self.sub_issues)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
             page = int((params or {}).get("page", 1))
             start = (page - 1) * 100
@@ -309,6 +320,21 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             PROJECT_REPOSITORY,
             config_path=".madk/project.json",
             agents_path=".madk/agents.json",
+        )
+
+    def allow_business_repositories(self, *repositories: str) -> None:
+        config_file = self.client.files[(PROJECT_REPOSITORY, ".madk/project.json")]
+        config = json.loads(config_file.content)
+        for repository in repositories:
+            config["repositories"].append(
+                {
+                    "full_name": repository,
+                    "role": "other",
+                    "default_branch": "main",
+                }
+            )
+        self.client.files[(PROJECT_REPOSITORY, ".madk/project.json")] = GitHubFile(
+            json.dumps(config), "updated-config-sha"
         )
 
     def register_worker_session(
@@ -1198,6 +1224,129 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
         with self.assertRaises(ConflictError):
             self.publish_assignment(packet)
+
+
+    def test_get_parent_issue_returns_fully_qualified_cross_repository_parent(self) -> None:
+        self.allow_business_repositories("acme/frontend")
+        self.client.parent_issue = {
+            "id": 1300,
+            "number": 7,
+            "title": "Frontend parent",
+            "state": "open",
+            "repository_url": "https://api.github.com/repos/acme/frontend",
+        }
+
+        parent = self.adapter.get_parent_issue(ISSUE_REF)
+
+        self.assertIsNotNone(parent)
+        self.assertEqual(parent["issue_ref"], "acme/frontend#7")
+        self.assertEqual(parent["number"], 7)
+
+    def test_get_parent_issue_supports_cross_organization_parent_when_allowlisted(self) -> None:
+        self.allow_business_repositories("design-org/design-system")
+        self.client.parent_issue = {
+            "id": 1400,
+            "number": 4,
+            "title": "Design parent",
+            "state": "open",
+            "repository_url": "https://api.github.com/repos/design-org/design-system",
+        }
+
+        parent = self.adapter.get_parent_issue(ISSUE_REF)
+
+        self.assertEqual(parent["issue_ref"], "design-org/design-system#4")
+
+    def test_get_parent_issue_returns_none_for_github_404(self) -> None:
+        self.client.parent_lookup_error = NotFoundError("Parent not found")
+
+        self.assertIsNone(self.adapter.get_parent_issue(ISSUE_REF))
+
+    def test_get_parent_issue_rejects_repository_outside_project_allowlist(self) -> None:
+        self.client.parent_issue = {
+            "id": 1500,
+            "number": 5,
+            "title": "Unmanaged parent",
+            "state": "open",
+            "repository_url": "https://api.github.com/repos/outside-org/private",
+        }
+
+        with self.assertRaises(PolicyViolation):
+            self.adapter.get_parent_issue(ISSUE_REF)
+
+    def test_get_parent_issue_rejects_malformed_repository_metadata(self) -> None:
+        self.client.parent_issue = {"id": 1500, "number": 5, "title": "Missing repo URL"}
+
+        with self.assertRaises(PolicyViolation):
+            self.adapter.get_parent_issue(ISSUE_REF)
+
+    def test_list_sub_issues_returns_fully_qualified_cross_repository_children(self) -> None:
+        self.allow_business_repositories("design-org/design-system")
+        self.client.sub_issues = [
+            {
+                "id": 1600,
+                "number": 13,
+                "title": "Backend child",
+                "state": "open",
+                "repository_url": "https://api.github.com/repos/acme/business",
+            },
+            {
+                "id": 1601,
+                "number": 4,
+                "title": "Design child",
+                "state": "open",
+                "repository_url": "https://api.github.com/repos/design-org/design-system",
+            },
+        ]
+
+        children = self.adapter.list_sub_issues(ISSUE_REF)
+
+        self.assertEqual(
+            [child["issue_ref"] for child in children],
+            ["acme/business#13", "design-org/design-system#4"],
+        )
+        self.assertEqual(
+            self.client.get_json_calls[-1],
+            (
+                f"/repos/{BUSINESS_REPOSITORY}/issues/12/sub_issues",
+                {"per_page": 100, "page": 1},
+            ),
+        )
+
+    def test_list_sub_issues_rejects_child_outside_project_allowlist(self) -> None:
+        self.client.sub_issues = [
+            {
+                "id": 1700,
+                "number": 9,
+                "title": "Unmanaged child",
+                "state": "open",
+                "repository_url": "https://api.github.com/repos/outside-org/private",
+            }
+        ]
+
+        with self.assertRaises(PolicyViolation):
+            self.adapter.list_sub_issues(ISSUE_REF)
+
+    def test_list_sub_issues_rejects_malformed_child_payload(self) -> None:
+        self.client.sub_issues = [{"id": 1800, "number": 10, "title": "Missing repository"}]
+
+        with self.assertRaises(PolicyViolation):
+            self.adapter.list_sub_issues(ISSUE_REF)
+
+    def test_list_sub_issues_rejects_pull_request_payloads(self) -> None:
+        self.client.sub_issues = [
+            {
+                "id": 1900,
+                "number": 11,
+                "title": "Not an Issue",
+                "state": "open",
+                "repository_url": "https://api.github.com/repos/acme/business",
+                "pull_request": {"url": "https://api.github.com/repos/acme/business/pulls/11"},
+            }
+        ]
+
+        with self.assertRaises(PolicyViolation):
+            self.adapter.list_sub_issues(ISSUE_REF)
+
 
 
 if __name__ == "__main__":
