@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -15,8 +16,13 @@ from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
 from .models import OwnershipEvent
 
-_EVENT_PATH = ".madk/events/events.jsonl"
-_MAX_EVENT_LOG_BYTES = 900_000
+_LEGACY_EVENT_PATH = ".madk/events/events.jsonl"
+_EVENT_MANIFEST_PATH = ".madk/events/manifest.json"
+_EVENT_PARTITIONS_DIR = ".madk/events/partitions"
+_EVENT_SNAPSHOTS_DIR = ".madk/events/snapshots"
+_EVENT_STORAGE_VERSION = "2.0"
+_DEFAULT_EVENT_PARTITION_BYTES = 256_000
+_MAX_EVENT_MANIFEST_BYTES = 900_000
 _MAX_CONTENTS_RETRIES = 5
 _MAX_COMMENT_PAGES = 100
 _POINTS = {1, 2, 3, 5, 8, 13}
@@ -41,6 +47,7 @@ class GitHubProjectAdapter:
         config_path: str | None = None,
         agents_path: str | None = None,
         max_conflict_retries: int = _MAX_CONTENTS_RETRIES,
+        event_partition_size_bytes: int = _DEFAULT_EVENT_PARTITION_BYTES,
     ) -> None:
         self.client = client
         self.project_repository = _validate_repository_name(project_repository)
@@ -49,7 +56,10 @@ class GitHubProjectAdapter:
         self.agents_path = agents_path
         if max_conflict_retries < 1:
             raise ValueError("max_conflict_retries must be at least one")
+        if not 512 <= event_partition_size_bytes <= 512_000:
+            raise ValueError("event_partition_size_bytes must be between 512 and 512000")
         self.max_conflict_retries = max_conflict_retries
+        self.event_partition_size_bytes = event_partition_size_bytes
 
     def load_project_config(self) -> dict[str, Any]:
         candidates = [self.config_path] if self.config_path else [
@@ -329,12 +339,307 @@ class GitHubProjectAdapter:
 
     def read_events(self) -> list[dict[str, Any]]:
         try:
-            remote_file = self.client.get_contents(
-                self.project_repository, _EVENT_PATH, ref=self.project_branch
+            manifest_file = self.client.get_contents(
+                self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
             )
         except NotFoundError:
-            return []
-        return _parse_jsonl(remote_file.content)
+            try:
+                legacy_file = self.client.get_contents(
+                    self.project_repository, _LEGACY_EVENT_PATH, ref=self.project_branch
+                )
+            except NotFoundError:
+                return []
+            return _parse_jsonl(legacy_file.content)
+        _, _, _, events = self._read_event_state(manifest_file=manifest_file)
+        return events
+
+    def migrate_event_log(self) -> dict[str, Any]:
+        """Idempotently migrate the legacy JSONL file into bounded v2 partitions."""
+        project_id = self.load_project_config()["project_id"]
+        for attempt in range(self.max_conflict_retries):
+            try:
+                manifest_file = self.client.get_contents(
+                    self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+                )
+            except NotFoundError:
+                manifest_file = None
+
+            if manifest_file is not None:
+                state = self._read_event_state(manifest_file=manifest_file)
+                manifest = state[1]
+                if manifest["project_id"] != project_id:
+                    raise PolicyViolation("Event manifest project_id does not match Project MADK configuration")
+                self._assert_legacy_source_unchanged(manifest)
+                return {
+                    "migrated": False,
+                    "event_count": len(state[3]),
+                    "partition_count": len(manifest["partitions"]),
+                    "manifest_path": _EVENT_MANIFEST_PATH,
+                }
+
+            try:
+                legacy_file = self.client.get_contents(
+                    self.project_repository, _LEGACY_EVENT_PATH, ref=self.project_branch
+                )
+            except NotFoundError:
+                legacy_file = None
+
+            legacy_content = legacy_file.content if legacy_file is not None else ""
+            legacy_events = _parse_jsonl(legacy_content)
+            _validate_unique_event_history(legacy_events)
+            for event in legacy_events:
+                if event.get("project_id") != project_id:
+                    raise PolicyViolation(
+                        "Legacy Ownership Event project_id does not match Project MADK configuration"
+                    )
+
+            legacy_sha = legacy_file.sha if legacy_file is not None else None
+            partitions = _build_legacy_event_partitions(
+                legacy_events,
+                project_id=project_id,
+                legacy_sha=legacy_sha,
+                max_bytes=self.event_partition_size_bytes,
+            )
+            for partition in partitions:
+                self._write_immutable_json(
+                    _event_partition_path(partition["partition_id"]),
+                    partition,
+                    f"Migrate MADK event partition {partition['partition_id']}",
+                )
+
+            # Do not publish a manifest from a stale legacy snapshot.
+            if legacy_file is not None:
+                try:
+                    latest_legacy = self.client.get_contents(
+                        self.project_repository, _LEGACY_EVENT_PATH, ref=self.project_branch
+                    )
+                except NotFoundError as exc:
+                    raise ConflictError(
+                        "Legacy event log disappeared during migration; retry after writers stop"
+                    ) from exc
+                if latest_legacy.sha != legacy_sha:
+                    continue
+
+            manifest = {
+                "schema_version": _EVENT_STORAGE_VERSION,
+                "storage_format": "partitioned-json",
+                "project_id": project_id,
+                "partition_size_limit_bytes": self.event_partition_size_bytes,
+                "partitions": [item["partition_id"] for item in partitions],
+                "active_partition_id": partitions[-1]["partition_id"],
+                "next_partition_sequence": len(partitions) + 1,
+                "legacy_source_sha": legacy_sha,
+                "legacy_event_count": len(legacy_events),
+            }
+            manifest_content = _serialize_json_document(manifest)
+            if len(manifest_content.encode("utf-8")) > _MAX_EVENT_MANIFEST_BYTES:
+                raise PolicyViolation("Event manifest is too large; hierarchical manifest partitioning is required")
+
+            try:
+                self.client.put_contents(
+                    self.project_repository,
+                    _EVENT_MANIFEST_PATH,
+                    manifest_content,
+                    message="Initialize partitioned MADK Ownership Event log",
+                    branch=self.project_branch,
+                )
+            except GitHubConflictError:
+                try:
+                    current_manifest = self.client.get_contents(
+                        self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+                    )
+                except NotFoundError:
+                    continue
+                current = _parse_event_manifest(current_manifest.content)
+                if current["project_id"] != project_id:
+                    raise ConflictError("Another migration created an Event manifest for a different project")
+                state = self._read_event_state(manifest_file=current_manifest)
+                self._assert_legacy_source_unchanged(current)
+                return {
+                    "migrated": False,
+                    "event_count": len(state[3]),
+                    "partition_count": len(current["partitions"]),
+                    "manifest_path": _EVENT_MANIFEST_PATH,
+                }
+
+            self._assert_legacy_source_unchanged(manifest)
+            return {
+                "migrated": legacy_file is not None,
+                "event_count": len(legacy_events),
+                "partition_count": len(partitions),
+                "manifest_path": _EVENT_MANIFEST_PATH,
+                "legacy_source_sha": legacy_sha,
+            }
+
+        raise ConflictError(
+            f"Could not initialize partitioned event storage after {self.max_conflict_retries} retries"
+        )
+
+    def write_event_snapshot(self, state: dict[str, Any]) -> dict[str, Any]:
+        """Persist an immutable rebuildable projection; never delete or rewrite events."""
+        if not isinstance(state, dict):
+            raise PolicyViolation("Event snapshot state must be a JSON object")
+        self.migrate_event_log()
+        manifest_file, manifest, _, events = self._read_event_state()
+        self._assert_legacy_source_unchanged(manifest)
+        revision = len(events)
+        state_digest = hashlib.sha256(
+            json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        snapshot_id = f"rev-{revision:012d}-{state_digest[:12]}"
+        snapshot = {
+            "schema_version": "1.0",
+            "snapshot_id": snapshot_id,
+            "project_id": manifest["project_id"],
+            "source_storage_version": _EVENT_STORAGE_VERSION,
+            "through_revision": revision,
+            "event_count": revision,
+            "last_event_id": events[-1]["event_id"] if events else None,
+            "state": state,
+        }
+        path = f"{_EVENT_SNAPSHOTS_DIR}/{snapshot_id}.json"
+        content = _serialize_json_document(snapshot)
+        if len(content.encode("utf-8")) > _MAX_EVENT_MANIFEST_BYTES:
+            raise PolicyViolation("Event snapshot exceeds the safe GitHub Contents API size limit")
+        self._write_immutable_json(path, snapshot, f"Create MADK event snapshot {snapshot_id}")
+        return {
+            "snapshot_id": snapshot_id,
+            "snapshot_path": path,
+            "through_revision": revision,
+            "event_count": revision,
+        }
+
+    def _read_event_state(
+        self, *, manifest_file: Any | None = None
+    ) -> tuple[Any, dict[str, Any], list[tuple[dict[str, Any], Any]], list[dict[str, Any]]]:
+        if manifest_file is None:
+            manifest_file = self.client.get_contents(
+                self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+            )
+        manifest = _parse_event_manifest(manifest_file.content)
+        partitions: list[tuple[dict[str, Any], Any]] = []
+        events: list[dict[str, Any]] = []
+        expected_first_revision = 1
+        for index, partition_id in enumerate(manifest["partitions"]):
+            path = _event_partition_path(partition_id)
+            try:
+                partition_file = self.client.get_contents(
+                    self.project_repository, path, ref=self.project_branch
+                )
+            except NotFoundError as exc:
+                raise PolicyViolation(f"Event manifest references missing partition {partition_id}") from exc
+            partition = _parse_event_partition(partition_file.content)
+            if partition["partition_id"] != partition_id:
+                raise PolicyViolation(f"Event partition ID does not match its path: {partition_id}")
+            if partition["project_id"] != manifest["project_id"]:
+                raise PolicyViolation(f"Event partition {partition_id} belongs to another project")
+            if partition["first_revision"] != expected_first_revision:
+                raise PolicyViolation(f"Event partition {partition_id} has a non-contiguous revision range")
+            if index < len(manifest["partitions"]) - 1 and partition["state"] != "sealed":
+                raise PolicyViolation(f"Non-active event partition {partition_id} is not sealed")
+            if len(_serialize_json_document(partition).encode("utf-8")) > manifest["partition_size_limit_bytes"]:
+                raise PolicyViolation(f"Event partition {partition_id} exceeds its declared size limit")
+            for event in partition["events"]:
+                if event.get("project_id") != manifest["project_id"]:
+                    raise PolicyViolation(f"Event in partition {partition_id} belongs to another project")
+            partitions.append((partition, partition_file))
+            events.extend(partition["events"])
+            expected_first_revision += len(partition["events"])
+        return manifest_file, manifest, partitions, events
+
+    def _assert_legacy_source_unchanged(self, manifest: dict[str, Any]) -> None:
+        expected_sha = manifest.get("legacy_source_sha")
+        if expected_sha is None:
+            return
+        try:
+            legacy_file = self.client.get_contents(
+                self.project_repository, _LEGACY_EVENT_PATH, ref=self.project_branch
+            )
+        except NotFoundError as exc:
+            raise ConflictError(
+                "Migrated legacy event log is missing; retain it as a read-only migration backup"
+            ) from exc
+        if legacy_file.sha != expected_sha:
+            raise ConflictError(
+                "Legacy events.jsonl changed after v2 migration. Stop old adapters and reconcile "
+                "the appended legacy events before writing through the partitioned adapter."
+            )
+
+    def _rollover_event_partition(
+        self,
+        manifest_file: Any,
+        manifest: dict[str, Any],
+        event_count: int,
+    ) -> None:
+        sequence = manifest["next_partition_sequence"]
+        partition_id = f"segment-{sequence:08d}"
+        path = _event_partition_path(partition_id)
+        empty_partition = {
+            "schema_version": _EVENT_STORAGE_VERSION,
+            "partition_id": partition_id,
+            "project_id": manifest["project_id"],
+            "first_revision": event_count + 1,
+            "state": "open",
+            "events": [],
+        }
+        try:
+            partition_file = self.client.get_contents(
+                self.project_repository, path, ref=self.project_branch
+            )
+        except NotFoundError:
+            try:
+                self.client.put_contents(
+                    self.project_repository,
+                    path,
+                    _serialize_json_document(empty_partition),
+                    message=f"Create MADK event partition {partition_id}",
+                    branch=self.project_branch,
+                )
+            except GitHubConflictError:
+                pass
+            partition_file = self.client.get_contents(
+                self.project_repository, path, ref=self.project_branch
+            )
+
+        existing_partition = _parse_event_partition(partition_file.content)
+        if any(
+            existing_partition.get(key) != empty_partition.get(key)
+            for key in ("schema_version", "partition_id", "project_id", "first_revision", "state")
+        ):
+            raise ConflictError(f"Event partition path is occupied by incompatible data: {path}")
+        if existing_partition["events"]:
+            latest_manifest_file = self.client.get_contents(
+                self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+            )
+            latest_manifest = _parse_event_manifest(latest_manifest_file.content)
+            if partition_id in latest_manifest["partitions"]:
+                return
+            raise ConflictError(f"Unreferenced event partition {partition_id} is not empty")
+
+        updated_manifest = dict(manifest)
+        updated_manifest["partitions"] = [*manifest["partitions"], partition_id]
+        updated_manifest["active_partition_id"] = partition_id
+        updated_manifest["next_partition_sequence"] = sequence + 1
+        updated_content = _serialize_json_document(updated_manifest)
+        if len(updated_content.encode("utf-8")) > _MAX_EVENT_MANIFEST_BYTES:
+            raise PolicyViolation("Event manifest is too large; hierarchical manifest partitioning is required")
+        try:
+            self.client.put_contents(
+                self.project_repository,
+                _EVENT_MANIFEST_PATH,
+                updated_content,
+                message=f"Advance MADK event log to partition {partition_id}",
+                sha=manifest_file.sha,
+                branch=self.project_branch,
+            )
+        except GitHubConflictError:
+            latest_manifest_file = self.client.get_contents(
+                self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+            )
+            latest_manifest = _parse_event_manifest(latest_manifest_file.content)
+            if partition_id in latest_manifest["partitions"]:
+                return
+            raise
 
     def publish_assignment(
         self,
@@ -649,28 +954,24 @@ class GitHubProjectAdapter:
         if missing:
             raise ValueError(f"Ownership Event is missing: {', '.join(sorted(missing))}")
 
-        for attempt in range(self.max_conflict_retries):
-            try:
-                current_file = self.client.get_contents(
-                    self.project_repository, _EVENT_PATH, ref=self.project_branch
-                )
-                current_content = current_file.content
-                current_sha: str | None = current_file.sha
-            except NotFoundError:
-                current_content = ""
-                current_sha = None
+        self.migrate_event_log()
+        semantic_fields = (
+            "event_type",
+            "project_id",
+            "aggregate_type",
+            "aggregate_id",
+            "actor_id",
+            "payload",
+        )
 
-            existing = _parse_jsonl(current_content)
+        for attempt in range(self.max_conflict_retries):
+            manifest_file, manifest, partitions, existing = self._read_event_state()
+            self._assert_legacy_source_unchanged(manifest)
+            if event["project_id"] != manifest["project_id"]:
+                raise PolicyViolation("Ownership Event project_id does not match the Event manifest")
+
             for current in existing:
                 if current.get("idempotency_key") == event["idempotency_key"]:
-                    semantic_fields = (
-                        "event_type",
-                        "project_id",
-                        "aggregate_type",
-                        "aggregate_id",
-                        "actor_id",
-                        "payload",
-                    )
                     if any(current.get(key) != event.get(key) for key in semantic_fields):
                         raise ConflictError(
                             f"Idempotency key {event['idempotency_key']} was reused for different event data"
@@ -681,36 +982,72 @@ class GitHubProjectAdapter:
                         f"Ownership Event ID {event['event_id']} already exists with another idempotency key"
                     )
 
+            active_partition, active_file = partitions[-1]
+            if active_partition["state"] == "sealed":
+                try:
+                    self._rollover_event_partition(manifest_file, manifest, len(existing))
+                except GitHubConflictError:
+                    continue
+                continue
+
             event_to_append = dict(event)
             event_to_append["expected_revision"] = len(existing)
-            updated_content = current_content
-            if updated_content and not updated_content.endswith("\n"):
-                updated_content += "\n"
-            updated_content += json.dumps(
-                event_to_append, ensure_ascii=False, sort_keys=True
-            ) + "\n"
-            if len(updated_content.encode("utf-8")) > _MAX_EVENT_LOG_BYTES:
+            event_only_partition = {
+                "schema_version": _EVENT_STORAGE_VERSION,
+                "partition_id": active_partition["partition_id"],
+                "project_id": manifest["project_id"],
+                "first_revision": len(existing) + 1,
+                "state": "open",
+                "events": [event_to_append],
+            }
+            partition_limit = manifest["partition_size_limit_bytes"]
+            if len(_serialize_json_document(event_only_partition).encode("utf-8")) > partition_limit:
                 raise PolicyViolation(
-                    "Project event log is approaching the GitHub Contents API size limit; "
-                    "event-log partitioning must be implemented before appending more events"
+                    f"Ownership Event {event['event_id']} is larger than the configured "
+                    f"{partition_limit}-byte event partition limit"
                 )
+
+            updated_partition = dict(active_partition)
+            updated_partition["events"] = [*active_partition["events"], event_to_append]
+            updated_content = _serialize_json_document(updated_partition)
+            if len(updated_content.encode("utf-8")) <= partition_limit:
+                try:
+                    self.client.put_contents(
+                        self.project_repository,
+                        _event_partition_path(active_partition["partition_id"]),
+                        updated_content,
+                        message=f"Record MADK event {event['event_id']}",
+                        sha=active_file.sha,
+                        branch=self.project_branch,
+                    )
+                    return len(existing) + 1
+                except GitHubConflictError:
+                    continue
+
+            # Seal with the observed blob SHA. A stale writer that read this
+            # partition before rollover will then fail its own SHA update.
+            sealed_partition = dict(active_partition)
+            sealed_partition["state"] = "sealed"
             try:
                 self.client.put_contents(
                     self.project_repository,
-                    _EVENT_PATH,
-                    updated_content,
-                    message=f"Record MADK event {event['event_id']}",
-                    sha=current_sha,
+                    _event_partition_path(active_partition["partition_id"]),
+                    _serialize_json_document(sealed_partition),
+                    message=f"Seal MADK event partition {active_partition['partition_id']}",
+                    sha=active_file.sha,
                     branch=self.project_branch,
                 )
-                return len(existing) + 1
             except GitHubConflictError:
-                if attempt + 1 == self.max_conflict_retries:
-                    raise ConflictError(
-                        f"Could not append event after {self.max_conflict_retries} GitHub SHA conflicts"
-                    )
                 continue
-        raise ConflictError("Could not append Ownership Event")
+
+            try:
+                self._rollover_event_partition(manifest_file, manifest, len(existing))
+            except GitHubConflictError:
+                continue
+
+        raise ConflictError(
+            f"Could not append event after {self.max_conflict_retries} GitHub SHA conflicts"
+        )
 
     def _write_immutable_json(
         self, path: str, document: dict[str, Any], message: str
@@ -792,6 +1129,149 @@ def _parse_document(content: str, path: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise PolicyViolation(f"Project configuration at {path} must be an object")
     return value
+
+
+def _serialize_json_document(document: dict[str, Any]) -> str:
+    return json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _event_partition_path(partition_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", partition_id):
+        raise PolicyViolation("Event partition ID is invalid")
+    return f"{_EVENT_PARTITIONS_DIR}/{partition_id}.json"
+
+
+def _parse_event_manifest(content: str) -> dict[str, Any]:
+    try:
+        manifest = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise PolicyViolation("Event manifest is invalid JSON") from exc
+    if not isinstance(manifest, dict):
+        raise PolicyViolation("Event manifest must be a JSON object")
+    if manifest.get("schema_version") != _EVENT_STORAGE_VERSION:
+        raise PolicyViolation("Unsupported Event manifest schema_version")
+    if manifest.get("storage_format") != "partitioned-json":
+        raise PolicyViolation("Unsupported Event manifest storage_format")
+    if not isinstance(manifest.get("project_id"), str) or not manifest["project_id"]:
+        raise PolicyViolation("Event manifest project_id must be a non-empty string")
+    limit = manifest.get("partition_size_limit_bytes")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 512 <= limit <= 512_000:
+        raise PolicyViolation("Event manifest partition_size_limit_bytes is invalid")
+    partitions = manifest.get("partitions")
+    if (
+        not isinstance(partitions, list)
+        or not partitions
+        or any(not isinstance(item, str) for item in partitions)
+        or len(set(partitions)) != len(partitions)
+    ):
+        raise PolicyViolation("Event manifest partitions must be a non-empty unique string array")
+    for partition_id in partitions:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", partition_id):
+            raise PolicyViolation("Event manifest contains an invalid partition ID")
+    if manifest.get("active_partition_id") != partitions[-1]:
+        raise PolicyViolation("Event manifest active_partition_id must be its final partition")
+    sequence = manifest.get("next_partition_sequence")
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+        raise PolicyViolation("Event manifest next_partition_sequence must be a positive integer")
+    source_sha = manifest.get("legacy_source_sha")
+    if source_sha is not None and (not isinstance(source_sha, str) or not source_sha):
+        raise PolicyViolation("Event manifest legacy_source_sha must be a non-empty string or null")
+    legacy_count = manifest.get("legacy_event_count")
+    if isinstance(legacy_count, bool) or not isinstance(legacy_count, int) or legacy_count < 0:
+        raise PolicyViolation("Event manifest legacy_event_count must be a non-negative integer")
+    return manifest
+
+
+def _parse_event_partition(content: str) -> dict[str, Any]:
+    try:
+        partition = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise PolicyViolation("Event partition is invalid JSON") from exc
+    if not isinstance(partition, dict):
+        raise PolicyViolation("Event partition must be a JSON object")
+    if partition.get("schema_version") != _EVENT_STORAGE_VERSION:
+        raise PolicyViolation("Unsupported Event partition schema_version")
+    if not isinstance(partition.get("partition_id"), str) or not partition["partition_id"]:
+        raise PolicyViolation("Event partition partition_id must be a non-empty string")
+    if not isinstance(partition.get("project_id"), str) or not partition["project_id"]:
+        raise PolicyViolation("Event partition project_id must be a non-empty string")
+    first_revision = partition.get("first_revision")
+    if isinstance(first_revision, bool) or not isinstance(first_revision, int) or first_revision < 1:
+        raise PolicyViolation("Event partition first_revision must be a positive integer")
+    if partition.get("state") not in {"open", "sealed"}:
+        raise PolicyViolation("Event partition state must be 'open' or 'sealed'")
+    events = partition.get("events")
+    if not isinstance(events, list) or any(not isinstance(item, dict) for item in events):
+        raise PolicyViolation("Event partition events must be an array of JSON objects")
+    return partition
+
+
+def _validate_unique_event_history(events: list[dict[str, Any]]) -> None:
+    event_ids: set[str] = set()
+    idempotency_keys: set[str] = set()
+    for event in events:
+        event_id = event.get("event_id")
+        idempotency_key = event.get("idempotency_key")
+        if not isinstance(event_id, str) or not event_id:
+            raise PolicyViolation("Ownership Event history contains an invalid event_id")
+        if not isinstance(idempotency_key, str) or not idempotency_key:
+            raise PolicyViolation("Ownership Event history contains an invalid idempotency_key")
+        if event_id in event_ids:
+            raise PolicyViolation(f"Ownership Event history contains duplicate event_id {event_id}")
+        if idempotency_key in idempotency_keys:
+            raise PolicyViolation(
+                f"Ownership Event history contains duplicate idempotency_key {idempotency_key}"
+            )
+        event_ids.add(event_id)
+        idempotency_keys.add(idempotency_key)
+
+
+def _build_legacy_event_partitions(
+    events: list[dict[str, Any]],
+    *,
+    project_id: str,
+    legacy_sha: str | None,
+    max_bytes: int,
+) -> list[dict[str, Any]]:
+    prefix = f"legacy-{legacy_sha[:12]}" if legacy_sha else "segment"
+    partitions: list[dict[str, Any]] = []
+    current_events: list[dict[str, Any]] = []
+    first_revision = 1
+
+    def make_partition(index: int, state: str, partition_events: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "schema_version": _EVENT_STORAGE_VERSION,
+            "partition_id": f"{prefix}-{index:06d}",
+            "project_id": project_id,
+            "first_revision": first_revision,
+            "state": state,
+            "events": partition_events,
+        }
+
+    for event in events:
+        candidate_events = [*current_events, event]
+        candidate = make_partition(len(partitions) + 1, "open", candidate_events)
+        if len(_serialize_json_document(candidate).encode("utf-8")) > max_bytes:
+            if not current_events:
+                raise PolicyViolation(
+                    f"Legacy Ownership Event {event.get('event_id')} exceeds the configured "
+                    f"{max_bytes}-byte event partition limit"
+                )
+            partitions.append(make_partition(len(partitions) + 1, "sealed", current_events))
+            first_revision += len(current_events)
+            current_events = [event]
+            candidate = make_partition(len(partitions) + 1, "open", current_events)
+            if len(_serialize_json_document(candidate).encode("utf-8")) > max_bytes:
+                raise PolicyViolation(
+                    f"Legacy Ownership Event {event.get('event_id')} exceeds the configured "
+                    f"{max_bytes}-byte event partition limit"
+                )
+        else:
+            current_events = candidate_events
+
+    if current_events or not partitions:
+        partitions.append(make_partition(len(partitions) + 1, "open", current_events))
+    return partitions
 
 
 def _parse_jsonl(content: str) -> list[dict[str, Any]]:
