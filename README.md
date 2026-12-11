@@ -183,7 +183,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - Project event writes use the GitHub Contents API with SHA-based optimistic concurrency. The event JSONL file is conservatively limited to 900 KB; partitioning/compaction is not implemented yet.
 - Publishing an event, immutable artifact, and Issue comment is not one distributed transaction. Sequential retries repair partial publication; simultaneous comment publishers can still create duplicate marker comments.
 - Handoff validation verifies that the checkpoint commit exists and is equal to or an ancestor of the assigned branch head; missing branches and GitHub API errors fail closed.
-- Authenticated writes require a project Agent Registry, a user-bound GitHub token, and a unique per-Agent MADK credential. The adapter enforces Leader/Worker roles and Session ownership; `--actor-id` is only an optional assertion. A holder of a broad GitHub write token can still bypass this client-side adapter with direct API calls.
+- Authenticated writes require a project Agent Registry, a user-bound GitHub token or GitHub App installation token, and a unique per-Agent MADK credential. The adapter enforces Leader/Worker roles and Session ownership; `--actor-id` is only an optional assertion. A holder of a broad GitHub write token can still bypass this client-side adapter with direct API calls.
 - The adapter does not create GitHub repositories, manage memberships, perform PR reviews/merges, or wake coding-agent Sessions.
 - The sample CLI bootstrap writes local .madk files. It does not create or push GitHub repositories.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.
