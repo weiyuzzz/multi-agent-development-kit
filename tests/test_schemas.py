@@ -21,6 +21,11 @@ class SchemaTests(unittest.TestCase):
         data = yaml.safe_load((ROOT / "examples/project/.madk/project.yml").read_text(encoding="utf-8"))
         Draft202012Validator(schema).validate(data)
 
+    def test_example_agent_registry_matches_schema(self) -> None:
+        schema = json.loads((ROOT / "schemas/project-agents.schema.json").read_text(encoding="utf-8"))
+        data = yaml.safe_load((ROOT / "examples/project/.madk/agents.yml").read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(data)
+
     def test_example_assignment_packet_matches_schema(self) -> None:
         schema = json.loads((ROOT / "schemas/assignment-packet.schema.json").read_text(encoding="utf-8"))
         data = json.loads((ROOT / "examples/project/.madk/assignments/assignment-packet.example.json").read_text(encoding="utf-8"))
