@@ -12,7 +12,7 @@ The adapter currently supports:
 - publishing Assignment Packets as machine-readable Issue comments;
 - appending Ownership Events to the Project MADK Repository event log;
 - persisting immutable Assignment Packet and Handoff Report JSON artifacts;
-- verifying that a reported handoff checkpoint commit exists in its Business Repository;
+- verifying that a reported handoff checkpoint commit exists in its Business Repository and is equal to or an ancestor of the Assignment Packet's branch head;
 - publishing Handoff Reports to the corresponding Issue conversation.
 
 It does not implement a GitHub App installation flow, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up.
@@ -39,7 +39,7 @@ For one token to operate on both repository types, grant only the required repos
 |---|---|---|
 | Project MADK Repository | Contents: read and write | Read project config; append events; store assignment and handoff artifacts |
 | Business Repositories | Issues: read and write | Read Issues/comments; publish Assignment Packets and Handoff Reports |
-| Business Repositories | Contents: read | Verify that a handoff checkpoint commit exists |
+| Business Repositories | Contents: read | Verify the checkpoint commit and read the assigned branch head |
 
 A fine-grained PAT can be used for the first manual test. A GitHub App with least-privilege installation permissions is the intended later production integration. Do not use a broad personal token where a narrowly scoped token is available.
 
@@ -176,12 +176,21 @@ A Handoff Report is rejected unless:
 
 - checkpoint_pushed is exactly true;
 - the checkpoint value looks like a Git commit SHA;
-- GitHub can retrieve that commit from the Business Repository;
+- GitHub can retrieve that commit from the Business Repository (this remains the early validation step);
 - the referenced Assignment Packet exists in the Project MADK Repository;
 - the Assignment Packet project, Issue, and branch match the Handoff Report;
+- GitHub can retrieve the exact assigned branch and its head commit;
+- the checkpoint is equal to or an ancestor of that branch head;
 - the report contains completed or remaining work, changed files, test evidence, and an ISO-8601 timestamp.
 
-The current MVP verifies that the commit object exists in the Business Repository. It does not yet prove that the commit is reachable from the reported branch. A later adapter version should add branch ancestry verification before treating that as a stronger guarantee.
+The adapter verifies ancestry with two bounded REST reads after the existing commit-existence check:
+
+1. Read `GET /repos/{owner}/{repo}/branches/{branch}` to resolve the assigned branch head.
+2. Compare `branch_head...checkpoint_commit` with GitHub's compare endpoint.
+
+Only `identical` (same commit) and `behind` (checkpoint is an ancestor of the branch head) are accepted. `ahead` and `diverged` are rejected because the checkpoint is not contained in the assigned branch. A missing/inaccessible branch, malformed response, oversized comparison, unknown status, or GitHub API error fails closed; none is treated as successful verification.
+
+The comparison is intentionally oriented with the assigned branch head as the base and the checkpoint as the head. Reversing those arguments would invert the meaning of `ahead` and `behind`.
 
 ## 10. Safe test strategy
 
