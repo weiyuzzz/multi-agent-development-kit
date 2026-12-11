@@ -215,7 +215,8 @@ class GitHubProjectAdapter:
                 "session_id": session_id,
                 "agent_id": actor["agent_id"],
                 "account_id": actor["account_id"],
-                "github_user_id": actor["authenticated_github_user_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
             },
             occurred_at=created_at,
         )
@@ -278,7 +279,8 @@ class GitHubProjectAdapter:
             "session_id": session_id,
             "agent_id": actor["agent_id"],
             "account_id": actor["account_id"],
-            "github_user_id": actor["authenticated_github_user_id"],
+            "github_identity_type": actor["authenticated_identity_type"],
+            "github_identity_id": actor["authenticated_identity_id"],
         }
         if any(session.get(key) != value for key, value in expected.items()):
             raise PolicyViolation(
