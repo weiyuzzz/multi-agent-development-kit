@@ -131,6 +131,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - Project event writes use the GitHub Contents API with SHA-based optimistic concurrency. The event JSONL file is conservatively limited to 900 KB; partitioning/compaction is not implemented yet.
 - Publishing an event, immutable artifact, and Issue comment is not one distributed transaction. Sequential retries repair partial publication; simultaneous comment publishers can still create duplicate marker comments.
 - Handoff validation verifies that the checkpoint commit exists in the Business Repository, but does not yet verify branch ancestry.
+- Handoff validation also requires a persisted Assignment Packet with matching project, Issue, and branch; the caller-supplied actor ID is audit metadata, not authenticated role enforcement.
 - The adapter does not create GitHub repositories, manage memberships, perform PR reviews/merges, or wake coding-agent Sessions.
 - The sample CLI bootstrap writes local .madk files. It does not create or push GitHub repositories.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.

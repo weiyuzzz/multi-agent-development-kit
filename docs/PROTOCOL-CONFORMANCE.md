@@ -29,6 +29,8 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Append Ownership Events with stable idempotency keys and blob-SHA optimistic concurrency.
 - [x] Persist immutable Assignment Packet and Handoff Report JSON artifacts.
 - [x] Verify that a handoff checkpoint commit exists in its Business Repository.
+- [x] Require the stored Assignment Packet and match its project, Issue, and branch before accepting a Handoff Report.
+- [ ] Bind caller actor IDs to authenticated GitHub identities and enforce Leader/Worker roles at the API boundary.
 - [x] Retry sequential partial publication without duplicating the Ownership Event.
 - [ ] Prove the checkpoint commit is reachable from the reported branch.
 - [ ] Guarantee exactly-once Issue comments under simultaneous publishers.

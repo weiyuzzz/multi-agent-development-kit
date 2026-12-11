@@ -59,6 +59,8 @@ export GITHUB_TOKEN="YOUR_TOKEN"
 
 Never paste a real token into an Issue, PR, Skill file, or command history that is shared with other users.
 
+The actor ID supplied through --actor-id is caller-provided audit metadata. The MVP does not cryptographically bind it to the GitHub token identity or enforce Leader/Worker roles at the API boundary. GitHub token permissions are the actual write authorization boundary. Treat the token as a trusted credential: do not distribute a shared write token to untrusted agents. Role-scoped GitHub App authentication and actor binding are future work.
+
 ## 4. Project state branch
 
 The current MVP writes the event log and immutable artifacts directly to the configured Project MADK branch through the GitHub Contents API. That branch must permit the token to write Contents.
@@ -175,6 +177,8 @@ A Handoff Report is rejected unless:
 - checkpoint_pushed is exactly true;
 - the checkpoint value looks like a Git commit SHA;
 - GitHub can retrieve that commit from the Business Repository;
+- the referenced Assignment Packet exists in the Project MADK Repository;
+- the Assignment Packet project, Issue, and branch match the Handoff Report;
 - the report contains completed or remaining work, changed files, test evidence, and an ISO-8601 timestamp.
 
 The current MVP verifies that the commit object exists in the Business Repository. It does not yet prove that the commit is reachable from the reported branch. A later adapter version should add branch ancestry verification before treating that as a stronger guarantee.
