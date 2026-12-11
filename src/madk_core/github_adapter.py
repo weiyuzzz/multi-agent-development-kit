@@ -7,7 +7,7 @@ import json
 import re
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 from .config import validate_project_config
 from .errors import ConflictError, NotFoundError, PolicyViolation
@@ -323,6 +323,58 @@ class GitHubProjectAdapter:
         if not allow_closed and response.get("state") != "open":
             raise PolicyViolation(f"{issue_ref} is not open")
         return response
+
+    def get_parent_issue(self, issue_ref: str) -> dict[str, Any] | None:
+        """Return the native parent Issue, or None when GitHub returns 404.
+
+        A 404 from GitHub's parent endpoint cannot distinguish an Issue with no
+        parent from a parent that is not visible to the current token.
+        """
+        self.get_issue(issue_ref, allow_closed=True)
+        repository, issue_number, config = self._resolve_issue_ref(issue_ref)
+        path = f"/repos/{_quote_repo(repository)}/issues/{issue_number}/parent"
+        try:
+            response = self.client.get_json(path)
+        except NotFoundError:
+            return None
+        if not isinstance(response, dict) or "pull_request" in response:
+            raise PolicyViolation(f"GitHub returned an invalid parent Issue for {issue_ref}")
+        parent_ref = _issue_ref_from_payload(response, referent=f"parent of {issue_ref}")
+        allowed = {item["full_name"].casefold() for item in config["repositories"]}
+        parent_repository = parent_ref.rsplit("#", 1)[0]
+        if parent_repository.casefold() not in allowed:
+            raise PolicyViolation(
+                f"Parent Issue {parent_ref} belongs to a Business Repository outside the Project MADK allowlist"
+            )
+        result = dict(response)
+        result["issue_ref"] = parent_ref
+        return result
+
+    def list_sub_issues(self, issue_ref: str) -> list[dict[str, Any]]:
+        """List native child Issues using fully qualified refs."""
+        self.get_issue(issue_ref, allow_closed=True)
+        repository, issue_number, config = self._resolve_issue_ref(issue_ref)
+        path = f"/repos/{_quote_repo(repository)}/issues/{issue_number}/sub_issues"
+        response = self.client.get_json(path, params={"per_page": 100, "page": 1})
+        if not isinstance(response, list) or len(response) > 100:
+            raise PolicyViolation(f"GitHub returned an invalid sub-issue list for {issue_ref}")
+        allowed = {item["full_name"].casefold() for item in config["repositories"]}
+        children: list[dict[str, Any]] = []
+        for index, child in enumerate(response):
+            if not isinstance(child, dict) or "pull_request" in child:
+                raise PolicyViolation(
+                    f"GitHub returned an invalid sub-issue at index {index} for {issue_ref}"
+                )
+            child_ref = _issue_ref_from_payload(child, referent=f"sub-issue {index} of {issue_ref}")
+            child_repository = child_ref.rsplit("#", 1)[0]
+            if child_repository.casefold() not in allowed:
+                raise PolicyViolation(
+                    f"Sub-issue {child_ref} belongs to a Business Repository outside the Project MADK allowlist"
+                )
+            normalized = dict(child)
+            normalized["issue_ref"] = child_ref
+            children.append(normalized)
+        return children
 
     def list_issue_comments(self, issue_ref: str) -> list[dict[str, Any]]:
         repository, issue_number, _ = self._resolve_issue_ref(issue_ref)
@@ -1815,6 +1867,31 @@ def _validate_repository_name(repository: str) -> str:
 def _quote_repo(repository: str) -> str:
     owner, name = _validate_repository_name(repository).split("/")
     return f"{quote(owner, safe='')}/{quote(name, safe='')}"
+
+
+
+def _issue_ref_from_payload(payload: dict[str, Any], *, referent: str) -> str:
+    """Build a repository-qualified Issue ref from GitHub's response metadata."""
+    repository_url = payload.get("repository_url")
+    number = payload.get("number")
+    if (
+        not isinstance(repository_url, str)
+        or not isinstance(number, int)
+        or isinstance(number, bool)
+        or number < 1
+    ):
+        raise PolicyViolation(f"GitHub returned incomplete repository/number metadata for {referent}")
+    parsed = urlsplit(repository_url)
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        raise PolicyViolation(f"GitHub returned an invalid repository URL for {referent}")
+    segments = [unquote(part) for part in parsed.path.split("/") if part]
+    try:
+        repos_index = segments.index("repos")
+        owner, name = segments[repos_index + 1 : repos_index + 3]
+    except (ValueError, IndexError) as exc:
+        raise PolicyViolation(f"GitHub returned an invalid repository URL for {referent}") from exc
+    return validate_issue_ref(f"{owner}/{name}#{number}")
+
 
 
 def _canonical_json(document: dict[str, Any]) -> str:
