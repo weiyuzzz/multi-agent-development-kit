@@ -130,7 +130,7 @@ class GitHubProjectAdapter:
 
         assignment_id = packet["assignment_id"]
         event = OwnershipEvent.create(
-            event_type="assignment.published",
+            event_type="assignment.created",
             project_id=config["project_id"],
             aggregate_type="assignment",
             aggregate_id=assignment_id,

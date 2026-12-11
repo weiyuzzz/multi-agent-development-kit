@@ -214,7 +214,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(result["event_revision"], 1)
         self.assertEqual(result["assignment_path"], ".madk/assignments/asg_123456789abc.json")
         self.assertEqual(len(self.adapter.read_events()), 1)
-        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.published")
+        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.created")
         stored = self.client.get_contents(
             PROJECT_REPOSITORY, result["assignment_path"]
         )
@@ -254,7 +254,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(result["event_revision"], 2)
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["event_id"], "evt_external")
-        self.assertEqual(events[1]["event_type"], "assignment.published")
+        self.assertEqual(events[1]["event_type"], "assignment.created")
         self.assertEqual(events[1]["expected_revision"], 1)
 
     def test_partial_publish_can_be_retried_after_comment_outage(self) -> None:
