@@ -3,7 +3,7 @@
   "$id": "https://madk.dev/schemas/assignment-packet-1.0.schema.json",
   "title": "MADK Assignment Packet",
   "type": "object",
-  "required": ["schema_version", "assignment_id", "project_id", "issue_ref", "assignment_type", "goal", "scope", "out_of_scope", "acceptance_criteria", "dependencies", "points", "branch", "tests", "delivery", "reserved_continuation_authorized", "preferred_worker_agent_id", "created_by_leader"],
+  "required": ["schema_version", "assignment_id", "project_id", "issue_ref", "assignment_type", "goal", "scope", "out_of_scope", "acceptance_criteria", "dependencies", "points", "branch", "tests", "delivery", "reserved_continuation_authorized"],
   "properties": {
     "schema_version": { "const": "1.0" },
     "assignment_id": { "type": "string", "minLength": 1 },
@@ -20,7 +20,7 @@
     "tests": { "type": "array", "items": { "type": "string" } },
     "delivery": { "type": "array", "items": { "type": "string" } },
     "reserved_continuation_authorized": { "type": "boolean" },
-    "preferred_worker_agent_id": { "type": "string", "minLength": 1 },
+    "preferred_worker_agent_id": { "type": ["string", "null"], "minLength": 1 },
     "created_by_leader": { "type": "string", "minLength": 1 }
   },
   "additionalProperties": false
