@@ -79,13 +79,14 @@ export GITHUB_TOKEN="YOUR_USER_BOUND_GITHUB_TOKEN"
 export MADK_AGENT_CREDENTIAL="THE_RAW_SECRET_FOR_THIS_AGENT"
 ~~~
 
-GitHub token permissions should be limited to the repositories this project needs:
+The minimum repository permission matrix is:
 
-| Repository | Permission | Reason |
-|---|---|---|
-| Project MADK Repository | Contents: read and write | Read project config/registry; append events; store Session, Assignment, and Handoff artifacts |
-| Business Repositories | Issues: read and write | Read Issues/comments; publish Assignment Packets and Handoff Reports |
-| Business Repositories | Contents: read | Verify checkpoint commits and assigned branch heads |
+- Project MADK Repository: Metadata read (GitHub baseline), Contents read/write.
+- Business Repositories: Metadata read (GitHub baseline), Issues read/write, Contents read.
+
+The exact endpoint inventory, token narrowing strategy, future-scope exclusions, disposable-repository test plan, and the unverified installation identity probe are documented in [GitHub App Permission Matrix](GITHUB-APP-PERMISSIONS.md). Do not grant repository Administration, Pull requests, Webhooks, Workflows, Actions, or Members permissions to the current adapter.
+
+The current CLI uses one GITHUB_TOKEN for both repository classes, so that token carries the combined permission set. A future trusted broker should mint separate tokens: Project-state (Project MADK repository only, Contents write) and Business-operation (Business repositories only, Contents read and Issues write). The adapter needs separate clients before this narrower runtime boundary is enforced.
 
 Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
 
