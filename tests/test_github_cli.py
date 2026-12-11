@@ -156,5 +156,35 @@ class GitHubCliTests(unittest.TestCase):
                 _load_json_object(path)
 
 
+    def test_get_parent_issue_command_parses_repository_qualified_issue(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "get-parent-issue",
+                "--project-repository",
+                "acme/project-madk",
+                "--issue",
+                "acme/backend#12",
+            ]
+        )
+        self.assertEqual(args.github_command, "get-parent-issue")
+        self.assertEqual(args.issue, "acme/backend#12")
+
+    def test_list_sub_issues_command_parses_repository_qualified_issue(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "list-sub-issues",
+                "--project-repository",
+                "acme/project-madk",
+                "--issue",
+                "acme/backend#12",
+            ]
+        )
+        self.assertEqual(args.github_command, "list-sub-issues")
+        self.assertEqual(args.issue, "acme/backend#12")
+
+
+
 if __name__ == "__main__":
     unittest.main()
