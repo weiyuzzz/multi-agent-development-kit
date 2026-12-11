@@ -178,6 +178,8 @@ class FakeGitHubClient:
         self.branch_api_error: Exception | None = None
         self.compare_api_error: Exception | None = None
         self.fail_next_comment = False
+        self.inject_comment_race = False
+        self.racing_comment_body: str | None = None
         self.inject_event_conflict = False
         self.put_count = 0
         self.get_json_calls: list[tuple[str, dict | None]] = []
@@ -287,6 +289,12 @@ class FakeGitHubClient:
             raise GitHubApiError("simulated comment outage", status_code=503, path=path)
         if path != f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
             raise NotFoundError(f"Unexpected POST {path}")
+        if self.inject_comment_race:
+            self.inject_comment_race = False
+            racing_body = self.racing_comment_body or payload["body"]
+            self.comments.append({"id": self.next_comment_id, "body": racing_body})
+            self.next_comment_id += 1
+            self.racing_comment_body = None
         comment = {"id": self.next_comment_id, "body": payload["body"]}
         self.next_comment_id += 1
         self.comments.append(comment)
@@ -380,6 +388,112 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(first["comment_id"], second["comment_id"])
         self.assertEqual(len(self.adapter.read_events()), 1)
         self.assertEqual(len(self.client.comments), 1)
+
+    def test_assignment_comment_race_is_detected_after_post(self) -> None:
+        self.client.inject_comment_race = True
+
+        result = self.publish_assignment(assignment_packet())
+
+        self.assertEqual(result["comment_status"], "duplicate")
+        self.assertEqual(result["comment_id"], 1)
+        self.assertEqual(result["comment_duplicate_ids"], [2])
+        self.assertEqual(len(self.client.comments), 2)
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(
+            json.loads(self.client.get_contents(
+                PROJECT_REPOSITORY, ".madk/assignments/asg_123456789abc.json"
+            ).content),
+            assignment_packet(),
+        )
+
+    def test_conflicting_comment_race_never_returns_successful_publish(self) -> None:
+        packet = assignment_packet()
+        conflicting = dict(packet)
+        conflicting["goal"] = "Conflicting payload from concurrent publisher"
+        payload = json.dumps(conflicting, ensure_ascii=False, indent=2, sort_keys=True)
+        self.client.inject_comment_race = True
+        self.client.racing_comment_body = (
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
+            "## MADK Assignment Packet\\n\\n"
+            f"~~~json\\n{payload}\\n~~~\\n"
+        )
+
+        with self.assertRaisesRegex(ConflictError, "Conflicting MADK marker payloads"):
+            self.publish_assignment(packet)
+
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(len(self.client.comments), 2)
+        with self.assertRaises(ConflictError):
+            self.publish_assignment(packet)
+
+    def test_read_rejects_duplicate_marker_comments_and_uses_artifact_as_authority(self) -> None:
+        self.client.inject_comment_race = True
+        self.publish_assignment(assignment_packet())
+
+        with self.assertRaisesRegex(ConflictError, "Duplicate equivalent MADK marker comments"):
+            self.adapter.get_assignment_packet(ISSUE_REF, "asg_123456789abc")
+
+    def test_reconciliation_reports_equivalent_duplicates_without_mutating_comments(self) -> None:
+        self.client.comments.append({"id": 99, "body": "Human-authored note; do not alter"})
+        self.client.inject_comment_race = True
+        self.publish_assignment(assignment_packet())
+        before = deepcopy(self.client.comments)
+
+        report = self.adapter.reconcile_issue_comments(ISSUE_REF)
+
+        self.assertEqual(report["status"], "duplicates")
+        self.assertTrue(report["read_only"])
+        self.assertEqual(report["mutations_performed"], 0)
+        self.assertEqual(report["counts"]["duplicate"], 1)
+        marker = report["markers"][0]
+        self.assertEqual(marker["canonical_comment_id"], 1)
+        self.assertEqual(marker["duplicate_comment_ids"], [2])
+        self.assertEqual(self.client.comments, before)
+
+    def test_reconciliation_reports_conflicting_payloads_and_preserves_all_comments(self) -> None:
+        packet = assignment_packet()
+        self.publish_assignment(packet)
+        changed = dict(packet)
+        changed["goal"] = "Manually edited conflicting comment"
+        payload = json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True)
+        self.client.comments[0]["body"] = (
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
+            "## MADK Assignment Packet\\n\\n"
+            f"~~~json\\n{payload}\\n~~~\\n"
+        )
+        before = deepcopy(self.client.comments)
+
+        report = self.adapter.reconcile_issue_comments(ISSUE_REF)
+
+        self.assertEqual(report["status"], "conflicts")
+        self.assertEqual(report["markers"][0]["conflicting_comment_ids"], [1])
+        self.assertEqual(self.client.comments, before)
+        with self.assertRaises(ConflictError):
+            self.adapter.get_assignment_packet(ISSUE_REF, packet["assignment_id"])
+
+    def test_reconciliation_reports_missing_comment_after_partial_publication(self) -> None:
+        self.client.fail_next_comment = True
+        with self.assertRaises(GitHubApiError):
+            self.publish_assignment(assignment_packet())
+
+        report = self.adapter.reconcile_issue_comments(ISSUE_REF)
+
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["counts"]["missing_comment"], 1)
+        self.assertEqual(report["markers"][0]["artifact_status"], "present")
+        self.assertEqual(report["markers"][0]["event_status"], "present")
+        self.assertEqual(report["markers"][0]["comment_ids"], [])
+
+    def test_handoff_comment_race_is_detected_and_read_reports_duplicate(self) -> None:
+        self.publish_assignment(assignment_packet())
+        self.client.inject_comment_race = True
+
+        result = self.publish_handoff(handoff_report())
+
+        self.assertEqual(result["comment_status"], "duplicate")
+        self.assertEqual(result["comment_duplicate_ids"], [3])
+        with self.assertRaisesRegex(ConflictError, "Duplicate equivalent MADK marker comments"):
+            self.adapter.get_handoff_report("handoff_123456789abc")
 
     def test_changed_payload_cannot_reuse_an_immutable_assignment_id(self) -> None:
         packet = assignment_packet()
