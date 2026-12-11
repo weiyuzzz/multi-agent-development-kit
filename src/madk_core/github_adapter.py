@@ -512,7 +512,7 @@ class GitHubProjectAdapter:
 
         counts = {
             "clean": sum(item["status"] == "clean" for item in marker_reports),
-            "duplicate": sum(item["status"] == "duplicate" for item in marker_reports),
+            "duplicate": sum(bool(item["duplicate_comment_ids"]) for item in marker_reports),
             "conflict": sum(item["status"] == "conflict" for item in marker_reports),
             "incomplete": sum(item["status"] == "incomplete" for item in marker_reports),
             "missing_comment": sum(item["status"] == "missing_comment" for item in marker_reports),
