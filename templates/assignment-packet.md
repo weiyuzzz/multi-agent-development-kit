@@ -5,7 +5,8 @@
 - Project ID: `...`
 - Issue: `owner/repository#123`
 - Type: `Active` / `Reserved` / `Rework`
-- Preferred Worker: `agent-id`
+- Preferred Worker: `agent-id` (required; this is the authenticated Handoff authorization binding)
+- Created by Leader: `leader-agent-id`
 - Points: `1 / 2 / 3 / 5 / 8 / 13`
 - Branch: `feat/issue-123-short-description`
 
