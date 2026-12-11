@@ -30,7 +30,7 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Persist immutable Assignment Packet and Handoff Report JSON artifacts.
 - [x] Verify that a handoff checkpoint commit exists in its Business Repository.
 - [x] Require the stored Assignment Packet and match its project, Issue, and branch before accepting a Handoff Report.
-- [x] Bind Agent IDs to the authenticated GitHub user plus a unique per-Agent credential; treat caller-supplied actor IDs only as assertions.
+- [x] Bind Agent IDs to the authenticated GitHub user or App installation plus a unique per-Agent credential; treat caller-supplied actor IDs only as assertions.
 - [x] Enforce configured-Leader-only Assignment publication and assigned-Worker-only Handoff publication.
 - [x] Register Sessions to authenticated Agents and require Handoffs to use a Session owned by the assigned Worker.
 - [x] Reject unknown, disabled, wrong-role, wrong-project, and mismatched Session identities through the adapter.
