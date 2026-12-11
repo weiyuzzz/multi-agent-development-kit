@@ -186,6 +186,8 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
         project_branch=project_branch,
     )
     config = adapter.load_project_config()
+    with pytest.raises(PolicyViolation, match="not allowed"):
+        adapter.get_issue("unapproved-owner/not-in-allowlist#1")
     registry = adapter.load_agents_registry()
     if business_repository.casefold() not in {
         item["full_name"].casefold() for item in config["repositories"]
@@ -413,6 +415,24 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
         assert handoff_result["checkpoint_branch_verified"] is True
         assert handoff_result["branch_compare_status"] == "behind"
         assert adapter.get_handoff_report(handoff_template["handoff_id"]) == handoff_template
+
+        events = adapter.read_events()
+        assert any(
+            event.get("event_type") == "session.registered"
+            and event.get("aggregate_id") == session_id
+            for event in events
+        )
+        assert any(
+            event.get("event_type") == "assignment.created"
+            and event.get("aggregate_id") == packet["assignment_id"]
+            for event in events
+        )
+        assert any(
+            event.get("event_type") == "assignment.handed_off"
+            and isinstance(event.get("payload"), dict)
+            and event["payload"].get("handoff_id") == handoff_template["handoff_id"]
+            for event in events
+        )
 
         assignment_marker = f"<!-- madk:assignment:{packet['assignment_id']} -->"
         assignment_comment = next(
