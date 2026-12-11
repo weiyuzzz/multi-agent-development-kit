@@ -401,11 +401,34 @@ class GitHubProjectAdapter:
                 max_bytes=self.event_partition_size_bytes,
             )
             for partition in partitions:
-                self._write_immutable_json(
-                    _event_partition_path(partition["partition_id"]),
-                    partition,
-                    f"Migrate MADK event partition {partition['partition_id']}",
-                )
+                try:
+                    self._write_immutable_json(
+                        _event_partition_path(partition["partition_id"]),
+                        partition,
+                        f"Migrate MADK event partition {partition['partition_id']}",
+                    )
+                except ConflictError:
+                    # A concurrent migrator may already have published the manifest
+                    # and started appending to the formerly empty active partition.
+                    try:
+                        concurrent_manifest_file = self.client.get_contents(
+                            self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+                        )
+                    except NotFoundError:
+                        raise
+                    concurrent_manifest = _parse_event_manifest(concurrent_manifest_file.content)
+                    if concurrent_manifest["project_id"] != project_id:
+                        raise
+                    concurrent_state = self._read_event_state(
+                        manifest_file=concurrent_manifest_file
+                    )
+                    self._assert_legacy_source_unchanged(concurrent_manifest)
+                    return {
+                        "migrated": False,
+                        "event_count": len(concurrent_state[3]),
+                        "partition_count": len(concurrent_manifest["partitions"]),
+                        "manifest_path": _EVENT_MANIFEST_PATH,
+                    }
 
             # Do not publish a manifest from a stale legacy snapshot.
             if legacy_file is not None:
@@ -576,6 +599,12 @@ class GitHubProjectAdapter:
         sequence = manifest["next_partition_sequence"]
         partition_id = f"segment-{sequence:08d}"
         path = _event_partition_path(partition_id)
+        latest_manifest_file = self.client.get_contents(
+            self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch
+        )
+        latest_manifest = _parse_event_manifest(latest_manifest_file.content)
+        if partition_id in latest_manifest["partitions"]:
+            return
         empty_partition = {
             "schema_version": _EVENT_STORAGE_VERSION,
             "partition_id": partition_id,
