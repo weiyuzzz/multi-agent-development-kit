@@ -45,7 +45,7 @@ When the MADK GitHub Adapter is installed and configured:
 1. Confirm your Agent is enabled in the Web/admin-owned .madk/agents.yml registry and that your private MADK_AGENT_CREDENTIAL is available in the environment.
 2. Run madk github validate-issue with the Project MADK Repository and repository-qualified Issue reference.
 3. Prepare a complete Assignment Packet JSON document using the published schema. Set created_by_leader to your own registered Leader Agent ID and preferred_worker_agent_id to one enabled project Worker.
-4. Run madk github publish-assignment with the packet path. Identity is derived from GET /user plus the per-Agent secret; --actor-id is not an identity source.
+4. Run madk github publish-assignment with the packet path. Identity is derived from the authenticated GitHub user or App installation plus the per-Agent secret; --actor-id is not an identity source.
 5. Confirm the command returns an event revision and Issue comment ID before reporting the assignment as published.
 6. If a command fails part-way through, retry the same packet with the same assignment_id. Do not invent a new ID to bypass an uncertain write.
 
