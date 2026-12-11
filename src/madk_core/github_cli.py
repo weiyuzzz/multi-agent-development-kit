@@ -63,6 +63,17 @@ def add_github_subcommands(subparsers: Any) -> None:
         help="Path to a JSON object containing the rebuildable projection state",
     )
 
+    reconcile_comments = commands.add_parser(
+        "reconcile-comments",
+        help="Read-only audit of MADK marker comments against Ownership Events and artifacts",
+    )
+    _add_connection_arguments(reconcile_comments)
+    reconcile_comments.add_argument(
+        "--issue",
+        required=True,
+        help="Repository-qualified Issue, owner/repo#123",
+    )
+
     credential = commands.add_parser(
         "generate-agent-credential",
         help="Generate a one-time secret and SHA-256 digest for a Project Agent Registry entry",
@@ -126,6 +137,11 @@ def run_github_command(args: argparse.Namespace) -> int:
     if args.github_command == "snapshot-events":
         state = _load_json_object(args.state)
         result = adapter.write_event_snapshot(state)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.github_command == "reconcile-comments":
+        result = adapter.reconcile_issue_comments(args.issue)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
