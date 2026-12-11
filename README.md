@@ -15,7 +15,7 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - local JSONL event storage with idempotency and revision checks;
 - versioned GitHub Ownership Event partitions, legacy JSONL migration, and immutable rebuildable snapshots;
 - a standard-library GitHub REST client;
-- a GitHub Project Adapter that reads project config and Business Issues, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, and detects/reconciles duplicate Issue markers;
+- a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, and detects/reconciles duplicate Issue markers;
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
 - JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
 
@@ -123,6 +123,13 @@ Initialize/migrate event storage and create a rebuildable snapshot with a JSON p
 ~~~bash
 madk github migrate-events --project-repository owner/project-madk
 madk github snapshot-events --project-repository owner/project-madk --state projection.json
+~~~
+
+Read a Business Issue's native parent or list its sub-issues:
+
+~~~bash
+madk github get-parent-issue --project-repository owner/project-madk --issue owner/business#123
+madk github list-sub-issues --project-repository owner/project-madk --issue owner/business#123
 ~~~
 
 See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, retry behavior, and current limitations.
