@@ -29,6 +29,9 @@ _POINTS = {1, 2, 3, 5, 8, 13}
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 _COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _JSON_FENCE = re.compile(r"~~~json\s*(.*?)\s*~~~", re.DOTALL)
+_MADK_MARKER_RE = re.compile(
+    r"<!-- madk:(assignment|handoff):([A-Za-z0-9][A-Za-z0-9_.-]{0,99}) -->"
+)
 
 
 class GitHubProjectAdapter:
@@ -336,6 +339,205 @@ class GitHubProjectAdapter:
             f"Issue {issue_ref} has too many comments to scan safely "
             f"(more than {_MAX_COMMENT_PAGES * 100})"
         )
+
+    def reconcile_issue_comments(self, issue_ref: str) -> dict[str, Any]:
+        """Read-only reconciliation of MADK marker comments against event/artifact authority."""
+        self.get_issue(issue_ref, allow_closed=True)
+        events = self.read_events()
+        event_groups: dict[str, list[dict[str, Any]]] = {}
+        expected_markers: set[str] = set()
+
+        for event in events:
+            event_type = event.get("event_type")
+            payload = event.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if event_type == "assignment.created":
+                identifier = event.get("aggregate_id")
+                kind = "assignment"
+            elif event_type == "assignment.handed_off":
+                identifier = payload.get("handoff_id")
+                kind = "handoff"
+            else:
+                continue
+            if not isinstance(identifier, str) or not identifier:
+                continue
+            marker = f"<!-- madk:{kind}:{identifier} -->"
+            event_groups.setdefault(marker, []).append(event)
+            if payload.get("issue_ref") == issue_ref:
+                expected_markers.add(marker)
+
+        comments = self.list_issue_comments(issue_ref)
+        comment_groups: dict[str, list[dict[str, Any]]] = {}
+        for comment in comments:
+            body = comment.get("body")
+            if not isinstance(body, str):
+                continue
+            for match in _MADK_MARKER_RE.finditer(body):
+                comment_groups.setdefault(match.group(0), []).append(comment)
+
+        marker_reports: list[dict[str, Any]] = []
+        for marker in sorted(expected_markers | set(comment_groups)):
+            match = _MADK_MARKER_RE.fullmatch(marker)
+            if match is None:
+                continue
+            kind, identifier = match.groups()
+            path = (
+                f".madk/assignments/{identifier}.json"
+                if kind == "assignment"
+                else f".madk/handoffs/{identifier}.json"
+            )
+            marker_events = event_groups.get(marker, [])
+            correctly_scoped_events = [
+                event for event in marker_events
+                if isinstance(event.get("payload"), dict)
+                and event["payload"].get("issue_ref") == issue_ref
+            ]
+            if not marker_events:
+                event_status = "missing"
+            elif not correctly_scoped_events:
+                event_status = "wrong_issue"
+            elif len(correctly_scoped_events) > 1:
+                event_status = "duplicate"
+            else:
+                event_status = "present"
+
+            artifact: dict[str, Any] | None = None
+            artifact_status = "present"
+            artifact_error: str | None = None
+            try:
+                artifact_file = self.client.get_contents(
+                    self.project_repository, path, ref=self.project_branch
+                )
+            except NotFoundError:
+                artifact_status = "missing"
+            else:
+                try:
+                    parsed_artifact = json.loads(artifact_file.content)
+                    if not isinstance(parsed_artifact, dict):
+                        raise PolicyViolation("Artifact must be a JSON object")
+                    if kind == "assignment":
+                        _validate_assignment_packet(parsed_artifact)
+                        artifact_id = parsed_artifact.get("assignment_id")
+                    else:
+                        _validate_handoff_report(parsed_artifact)
+                        artifact_id = parsed_artifact.get("handoff_id")
+                    if artifact_id != identifier or parsed_artifact.get("issue_ref") != issue_ref:
+                        raise PolicyViolation("Artifact identity or Issue reference does not match its marker")
+                    artifact = parsed_artifact
+                except (json.JSONDecodeError, PolicyViolation) as exc:
+                    artifact_status = "invalid"
+                    artifact_error = str(exc)
+
+            group = comment_groups.get(marker, [])
+            comment_payloads: list[tuple[int, dict[str, Any] | None, str | None]] = []
+            for comment in group:
+                comment_id = comment.get("id")
+                if isinstance(comment_id, bool) or not isinstance(comment_id, int):
+                    raise PolicyViolation(
+                        f"GitHub returned a MADK marker comment without a valid ID for {issue_ref}"
+                    )
+                body = comment.get("body")
+                try:
+                    if not isinstance(body, str):
+                        raise PolicyViolation("Comment body is not text")
+                    payload = _extract_json_document(body, marker)
+                    comment_payloads.append((comment_id, payload, None))
+                except PolicyViolation as exc:
+                    comment_payloads.append((comment_id, None, str(exc)))
+
+            equivalent_ids: list[int] = []
+            conflicting_ids: list[int] = []
+            if artifact is not None:
+                expected_json = _canonical_json(artifact)
+                for comment_id, payload, error in comment_payloads:
+                    if error is None and payload is not None and _canonical_json(payload) == expected_json:
+                        equivalent_ids.append(comment_id)
+                    else:
+                        conflicting_ids.append(comment_id)
+            else:
+                valid_payloads = [
+                    (comment_id, payload) for comment_id, payload, error in comment_payloads
+                    if error is None and payload is not None
+                ]
+                if valid_payloads:
+                    first_json = _canonical_json(valid_payloads[0][1])
+                    for comment_id, payload, error in comment_payloads:
+                        if error is None and payload is not None and _canonical_json(payload) == first_json:
+                            equivalent_ids.append(comment_id)
+                        else:
+                            conflicting_ids.append(comment_id)
+                else:
+                    conflicting_ids.extend(item[0] for item in comment_payloads)
+
+            equivalent_ids.sort()
+            conflicting_ids.sort()
+            duplicate_ids = equivalent_ids[1:] if len(equivalent_ids) > 1 else []
+            if conflicting_ids or event_status in {"missing", "wrong_issue", "duplicate"}:
+                status = "conflict"
+            elif artifact_status == "invalid":
+                status = "conflict"
+            elif artifact_status == "missing":
+                status = "incomplete"
+            elif not group:
+                status = "missing_comment"
+            elif duplicate_ids:
+                status = "duplicate"
+            else:
+                status = "clean"
+
+            marker_reports.append({
+                "marker": marker,
+                "kind": kind,
+                "id": identifier,
+                "status": status,
+                "event_status": event_status,
+                "event_ids": [
+                    event.get("event_id") for event in marker_events
+                    if isinstance(event.get("event_id"), str)
+                ],
+                "artifact_path": path,
+                "artifact_status": artifact_status,
+                "artifact_error": artifact_error,
+                "comment_ids": sorted(item[0] for item in comment_payloads),
+                "canonical_comment_id": (
+                    equivalent_ids[0]
+                    if artifact is not None and event_status == "present" and equivalent_ids
+                    else None
+                ),
+                "equivalent_comment_ids": equivalent_ids,
+                "duplicate_comment_ids": duplicate_ids,
+                "conflicting_comment_ids": conflicting_ids,
+            })
+
+        counts = {
+            "clean": sum(item["status"] == "clean" for item in marker_reports),
+            "duplicate": sum(item["status"] == "duplicate" for item in marker_reports),
+            "conflict": sum(item["status"] == "conflict" for item in marker_reports),
+            "incomplete": sum(item["status"] == "incomplete" for item in marker_reports),
+            "missing_comment": sum(item["status"] == "missing_comment" for item in marker_reports),
+        }
+        if counts["conflict"]:
+            status = "conflicts"
+        elif counts["incomplete"] or counts["missing_comment"]:
+            status = "incomplete"
+        elif counts["duplicate"]:
+            status = "duplicates"
+        else:
+            status = "clean"
+        return {
+            "issue_ref": issue_ref,
+            "status": status,
+            "read_only": True,
+            "mutations_performed": 0,
+            "marker_count": len(marker_reports),
+            "counts": counts,
+            "markers": marker_reports,
+            "policy": (
+                "Ownership Events record lifecycle transitions; immutable JSON artifacts are the canonical "
+                "Assignment/Handoff payloads; Issue comments are repairable human-facing projections."
+            ),
+        }
 
     def read_events(self) -> list[dict[str, Any]]:
         try:
