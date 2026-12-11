@@ -127,6 +127,21 @@ class GitHubCliTests(unittest.TestCase):
         self.assertEqual(args.github_command, "snapshot-events")
         self.assertEqual(args.state, Path("projection.json"))
 
+    def test_reconcile_comments_command_parses_issue_reference(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "reconcile-comments",
+                "--project-repository",
+                "acme/project-madk",
+                "--issue",
+                "acme/business#12",
+            ]
+        )
+        self.assertEqual(args.github_command, "reconcile-comments")
+        self.assertEqual(args.issue, "acme/business#12")
+        self.assertEqual(args.project_repository, "acme/project-madk")
+
     def test_load_json_object_reads_json_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "packet.json"
