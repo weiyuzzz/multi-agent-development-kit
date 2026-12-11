@@ -933,7 +933,9 @@ class GitHubProjectAdapter:
 
         marker = f"<!-- madk:assignment:{assignment_id} -->"
         comment_body = _render_marked_document(marker, "MADK Assignment Packet", packet)
-        comment_id, created = self._ensure_issue_comment(issue_ref, marker, comment_body)
+        comment_id, created, comment_report = self._ensure_issue_comment(
+            issue_ref, marker, comment_body
+        )
         return {
             "assignment_id": assignment_id,
             "issue_ref": issue_ref,
@@ -941,6 +943,8 @@ class GitHubProjectAdapter:
             "assignment_path": assignment_path,
             "comment_id": comment_id,
             "comment_created": created,
+            "comment_status": comment_report["status"],
+            "comment_duplicate_ids": comment_report["duplicate_comment_ids"],
         }
 
     def get_assignment_packet(
@@ -1075,7 +1079,9 @@ class GitHubProjectAdapter:
 
         marker = f"<!-- madk:handoff:{handoff_id} -->"
         comment_body = _render_marked_document(marker, "MADK Handoff Report", report)
-        comment_id, created = self._ensure_issue_comment(issue_ref, marker, comment_body)
+        comment_id, created, comment_report = self._ensure_issue_comment(
+            issue_ref, marker, comment_body
+        )
         return {
             "handoff_id": handoff_id,
             "issue_ref": issue_ref,
@@ -1083,6 +1089,8 @@ class GitHubProjectAdapter:
             "handoff_path": handoff_path,
             "comment_id": comment_id,
             "comment_created": created,
+            "comment_status": comment_report["status"],
+            "comment_duplicate_ids": comment_report["duplicate_comment_ids"],
             "checkpoint_verified": True,
             "checkpoint_branch_verified": True,
             "branch_head_commit": branch_head_sha,
