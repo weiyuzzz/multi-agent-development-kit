@@ -16,7 +16,7 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - a standard-library GitHub REST client;
 - a GitHub Project Adapter that reads project config and Business Issues, publishes Assignment Packets, records Ownership Events, and persists/publishes Handoff Reports;
 - CLI commands for validating Issues and publishing Assignment/Handoff artifacts;
-- JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
+- JSON Schemas, example project data, Leader and Worker Skills, the reusable README Design Skill, and CI across Ubuntu/Windows with Python 3.11/3.12.
 
 The GitHub Adapter is an early manual integration layer. It is not a hosted coordinator or a GitHub App integration. The Web dashboard, GitHub App installation/OAuth flow, webhooks, Global Registry synchronization, platform-specific quota readers, and automatic session wake-up are not implemented.
 
@@ -41,11 +41,58 @@ The GitHub Adapter is an early manual integration layer. It is not a hosted coor
 ├── docs/                 # Protocols, architecture, adapter guide, decisions
 ├── examples/project/     # Example Project MADK Repository structure
 ├── schemas/              # Versioned JSON Schemas
-├── skills/leader/        # Leader Skill
-├── skills/worker/        # Worker Skill
+├── scripts/              # Cross-platform Skill installers
+├── skills/
+│   ├── leader/           # Leader Skill
+│   ├── worker/           # Worker Skill
+│   └── readme-design/    # Reusable README Design Skill
 ├── src/madk_core/        # Python reference engine, GitHub adapter, and CLI
+├── templates/            # Reusable project instruction snippets
 └── tests/                # Protocol, storage, and adapter tests
 ~~~
+
+## Reusable README Design Skill
+
+The \`readme-design\` Skill gives compatible coding agents a shared standard for creating and improving repository READMEs. It emphasizes concise product positioning, authentic screenshots, verified setup instructions, minimal diagrams, accurate badges, privacy-aware image handling, and links to detailed docs.
+
+- [Skill instructions](skills/readme-design/SKILL.md)
+- [Style reference and examples](skills/readme-design/references/README-STYLE.md)
+- [Project AGENTS.md snippet](templates/README-DESIGN-AGENTS-SNIPPET.md)
+
+### Install globally
+
+The installers copy the canonical Skill into the standard personal Skill directories for Codex and Claude Code. Run from a MADK checkout.
+
+**Windows PowerShell**
+
+\`\`\`powershell
+.\\scripts\\install-readme-design-skill.ps1
+\`\`\`
+
+**macOS / Linux**
+
+\`\`\`bash
+bash scripts/install-readme-design-skill.sh
+\`\`\`
+
+### Install into a project as well
+
+Pass an existing project directory as the first argument. The installer adds the Skill under both \`.agents/skills/\` (Codex) and \`.claude/skills/\` (Claude Code), while retaining the global copies.
+
+**Windows PowerShell**
+
+\`\`\`powershell
+.\\scripts\\install-readme-design-skill.ps1 -ProjectPath "C:\\path\\to\\project"
+\`\`\`
+
+**macOS / Linux**
+
+\`\`\`bash
+bash scripts/install-readme-design-skill.sh /path/to/project
+\`\`\`
+
+The source of truth remains \`skills/readme-design/\` in this repository. Re-run the installer after pulling MADK updates. Other agents can use the same Skill by placing this canonical folder in their documented Skill directory or by following its instructions from project-level agent guidance.
+
 
 ## Quick start
 
