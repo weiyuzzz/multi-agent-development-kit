@@ -15,8 +15,8 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - local JSONL event storage with idempotency and revision checks;
 - versioned GitHub Ownership Event partitions, legacy JSONL migration, and immutable rebuildable snapshots;
 - a standard-library GitHub REST client;
-- a GitHub Project Adapter that reads project config and Business Issues, publishes Assignment Packets, records Ownership Events, and persists/publishes Handoff Reports;
-- CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, and writing snapshots;
+- a GitHub Project Adapter that reads project config and Business Issues, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, and detects/reconciles duplicate Issue markers;
+- CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
 - JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
 
 The GitHub Adapter is an early manual integration layer. It is not a hosted coordinator or a GitHub App integration. The Web dashboard, GitHub App installation/OAuth flow, webhooks, Global Registry synchronization, platform-specific quota readers, and automatic session wake-up are not implemented.
@@ -144,7 +144,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - The GitHub Adapter is a manual REST client, not a GitHub App or webhook-driven service.
 - The adapter writes directly to the configured Project MADK branch. Do not weaken required PR protection on a production default branch; use a restricted state branch until a PR-based writer exists.
 - GitHub Ownership Events use bounded v2 partitions (256 KB by default) with SHA-based optimistic concurrency. The legacy `events.jsonl` is retained as a read-only migration backup; immutable snapshots are rebuildable projections and never replace or delete authoritative event history. The small manifest has a separate 900 KB guard.
-- Publishing an event, immutable artifact, and Issue comment is not one distributed transaction. Sequential retries repair partial publication; simultaneous comment publishers can still create duplicate marker comments.
+- Publishing an Ownership Event, immutable artifact, and Issue comment is not one distributed transaction. Events are the lifecycle audit record, immutable JSON artifacts are the canonical payloads, and Issue comments are repairable projections. Preflight/postflight scans and read-only reconciliation detect duplicate or conflicting markers, but the GitHub comment API has no idempotency key, so the MVP does not guarantee exactly-once comments under simultaneous publishers. Run madk github reconcile-comments to inspect the state; no comment is automatically deleted or rewritten.
 - Handoff validation verifies that the checkpoint commit exists and is equal to or an ancestor of the assigned branch head; missing branches and GitHub API errors fail closed.
 - Authenticated writes require a project Agent Registry, a user-bound GitHub token or GitHub App installation token, and a unique per-Agent MADK credential. The adapter enforces Leader/Worker roles and Session ownership; `--actor-id` is only an optional assertion. A holder of a broad GitHub write token can still bypass this client-side adapter with direct API calls.
 - The adapter does not create GitHub repositories, manage memberships, perform PR reviews/merges, or wake coding-agent Sessions.
