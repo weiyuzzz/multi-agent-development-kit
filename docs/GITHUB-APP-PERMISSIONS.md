@@ -39,9 +39,9 @@ The following inventory was checked against the current adapter implementation a
 | Read a sub-issue's parent | GET /repos/{owner}/{repo}/issues/{issue_number}/parent | Business | Issues: read |
 | List an Issue's sub-issues | GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues | Business | Issues: read |
 
-The adapter also probes GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that probe is unavailable, the current implementation calls GET /installation to identify an installation token. These are identity-discovery calls, not repository data permissions.
+The adapter calls GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that endpoint returns 403/404 for an installation token, identity is accepted only when the adapter was constructed by the trusted token broker with the matching `broker_verified_installation_id`. This metadata is supplied in-process after the broker mints that exact token; it is not a GitHub REST identity probe and is not a repository data permission.
 
-**Installation identity compatibility is not yet live-verified:** the official list of REST endpoints available to installation access tokens includes GET /installation/repositories and DELETE /installation/token, but does not list GET /installation. Do not confuse this with GET /app/installations/{installation_id}, which GitHub documents as JWT-only and unavailable to installation access tokens. The existing GET /installation fallback must be tested with a real disposable installation token; if it is not supported, the future trusted token broker must provide the installation ID as verified metadata rather than guessing it or accepting an untrusted caller assertion.
+**Installation identity boundary:** GitHub documents the authenticated-App installation lookup endpoints (including GET /app/installations/{installation_id} and GET /repos/{owner}/{repo}/installation) as JWT-only; installation access tokens cannot use them. GET /installation/repositories is available to an installation token for repository visibility, but MADK does not treat repository enumeration as proof of an installation ID. The unsupported GET /installation fallback has been removed. The manual CLI supports user-bound tokens only; installation tokens require the trusted broker to pass the exact installation ID in the adapter's in-process `broker_verified_installation_id` context. Never accept this ID from CLI flags, environment variables, Agent input, or repository configuration.
 
 ## 3. Installation and token scoping
 
@@ -98,7 +98,7 @@ This live validation requires an administrator-created test GitHub App and two d
 6. Verify commit, branch, and compare reads used by Handoff ancestry validation.
 7. Mint a deliberately narrower token and confirm the excluded repository and write operations are denied. Do not broaden permissions just to make a failing test pass.
 8. Record the exact endpoint, response status, installation repository selection, granted token permissions, and any X-Accepted-GitHub-Permissions response header. Never record the token itself.
-9. Separately test the current GET /installation identity probe with an installation token. If it fails, track the trusted broker/identity metadata fix before enabling installation-token authentication in production.
+9. For the future broker path, verify that the installation ID passed to `broker_verified_installation_id` is the same ID used when minting that exact installation token. Confirm the value comes only from trusted broker state and cannot be overridden by an Agent, CLI flag, environment variable, or repository file. Do not attempt to identify the installation through GET /installation.
 
 ## 6. Diagnosing permission failures
 
