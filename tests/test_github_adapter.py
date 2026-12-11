@@ -511,6 +511,10 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(result["comment_duplicate_ids"], [3])
         with self.assertRaisesRegex(ConflictError, "Duplicate equivalent MADK marker comments"):
             self.adapter.get_handoff_report("handoff_123456789abc")
+        reconciliation = self.adapter.reconcile_issue_comments(ISSUE_REF)
+        self.assertEqual(reconciliation["status"], "duplicates")
+        self.assertEqual(reconciliation["counts"]["duplicate"], 1)
+        self.assertEqual(reconciliation["markers"][1]["kind"], "handoff")
 
     def test_changed_payload_cannot_reuse_an_immutable_assignment_id(self) -> None:
         packet = assignment_packet()
