@@ -947,19 +947,26 @@ class GitHubProjectAdapter:
         self, issue_ref: str, assignment_id: str
     ) -> dict[str, Any]:
         _validate_id(assignment_id, "assignment_id")
-        marker = f"<!-- madk:assignment:{assignment_id} -->"
-        for comment in self.list_issue_comments(issue_ref):
-            body = comment.get("body")
-            if isinstance(body, str) and marker in body:
-                packet = _extract_json_document(body, issue_ref)
-                if packet.get("assignment_id") != assignment_id:
-                    raise PolicyViolation("Assignment comment marker and payload ID do not match")
-                if packet.get("issue_ref") != issue_ref:
-                    raise PolicyViolation("Assignment Packet Issue reference does not match its comment")
-                return packet
-        raise NotFoundError(
-            f"Assignment Packet {assignment_id} was not found in {issue_ref} comments"
+        path = f".madk/assignments/{assignment_id}.json"
+        remote_file = self.client.get_contents(
+            self.project_repository, path, ref=self.project_branch
         )
+        try:
+            packet = json.loads(remote_file.content)
+        except json.JSONDecodeError as exc:
+            raise PolicyViolation(f"Stored Assignment Packet {assignment_id} is invalid JSON") from exc
+        if not isinstance(packet, dict):
+            raise PolicyViolation(f"Stored Assignment Packet {assignment_id} must be a JSON object")
+        _validate_assignment_packet(packet)
+        if packet.get("assignment_id") != assignment_id or packet.get("issue_ref") != issue_ref:
+            raise PolicyViolation("Stored Assignment Packet identity or Issue reference does not match the request")
+        self._require_ownership_event("assignment.created", assignment_id, issue_ref)
+        self._assert_marker_comments_consistent(
+            issue_ref,
+            f"<!-- madk:assignment:{assignment_id} -->",
+            packet,
+        )
+        return packet
 
     def publish_handoff(
         self,
@@ -1153,10 +1160,48 @@ class GitHubProjectAdapter:
         except json.JSONDecodeError as exc:
             raise PolicyViolation(f"Stored Handoff Report {handoff_id} is invalid JSON") from exc
         if not isinstance(value, dict):
-            raise PolicyViolation(f"Stored Handoff Report {handoff_id} must be an object")
+            raise PolicyViolation(f"Stored Handoff Report {handoff_id} must be a JSON object")
+        _validate_handoff_report(value)
         if value.get("handoff_id") != handoff_id:
             raise PolicyViolation("Stored Handoff Report ID does not match its file path")
+        issue_ref = value["issue_ref"]
+        self._require_ownership_event(
+            "assignment.handed_off",
+            value["assignment_id"],
+            issue_ref,
+            child_id=handoff_id,
+        )
+        self._assert_marker_comments_consistent(
+            issue_ref,
+            f"<!-- madk:handoff:{handoff_id} -->",
+            value,
+        )
         return value
+
+    def _require_ownership_event(
+        self,
+        event_type: str,
+        aggregate_id: str,
+        issue_ref: str,
+        *,
+        child_id: str | None = None,
+    ) -> None:
+        matches = [
+            event for event in self.read_events()
+            if event.get("event_type") == event_type
+            and event.get("aggregate_id") == aggregate_id
+            and isinstance(event.get("payload"), dict)
+            and event["payload"].get("issue_ref") == issue_ref
+            and (child_id is None or event["payload"].get("handoff_id") == child_id)
+        ]
+        if not matches:
+            raise PolicyViolation(
+                f"Stored artifact has no authoritative {event_type} Ownership Event for {issue_ref}"
+            )
+        if len(matches) > 1:
+            raise ConflictError(
+                f"Multiple authoritative {event_type} Ownership Events reference {aggregate_id}"
+            )
 
     def _resolve_issue_ref(self, issue_ref: str) -> tuple[str, int, dict[str, Any]]:
         validate_issue_ref(issue_ref)
@@ -1316,30 +1361,127 @@ class GitHubProjectAdapter:
                     )
         raise ConflictError(f"Could not create immutable MADK artifact: {path}")
 
+    def _matching_marker_comments(
+        self, issue_ref: str, marker: str
+    ) -> list[dict[str, Any]]:
+        matches: list[dict[str, Any]] = []
+        for comment in self.list_issue_comments(issue_ref):
+            body = comment.get("body")
+            if isinstance(body, str) and marker in body:
+                comment_id = comment.get("id")
+                if isinstance(comment_id, bool) or not isinstance(comment_id, int):
+                    raise PolicyViolation(
+                        f"GitHub returned a MADK marker comment without a valid ID for {issue_ref}"
+                    )
+                matches.append(comment)
+        return sorted(matches, key=lambda item: item["id"])
+
+    def _inspect_marker_comments(
+        self,
+        issue_ref: str,
+        marker: str,
+        expected_document: dict[str, Any],
+    ) -> dict[str, Any]:
+        equivalent_ids: list[int] = []
+        conflicting_ids: list[int] = []
+        for comment in self._matching_marker_comments(issue_ref, marker):
+            comment_id = comment["id"]
+            body = comment.get("body")
+            try:
+                if not isinstance(body, str):
+                    raise PolicyViolation("Comment body is not text")
+                payload = _extract_json_document(body, marker)
+            except PolicyViolation:
+                conflicting_ids.append(comment_id)
+                continue
+            if _canonical_json(payload) == _canonical_json(expected_document):
+                equivalent_ids.append(comment_id)
+            else:
+                conflicting_ids.append(comment_id)
+        equivalent_ids.sort()
+        conflicting_ids.sort()
+        return {
+            "comment_ids": sorted(equivalent_ids + conflicting_ids),
+            "equivalent_comment_ids": equivalent_ids,
+            "conflicting_comment_ids": conflicting_ids,
+            "duplicate_comment_ids": equivalent_ids[1:] if len(equivalent_ids) > 1 else [],
+            "canonical_comment_id": equivalent_ids[0] if equivalent_ids else None,
+        }
+
+    def _assert_marker_comments_consistent(
+        self,
+        issue_ref: str,
+        marker: str,
+        expected_document: dict[str, Any],
+    ) -> None:
+        report = self._inspect_marker_comments(issue_ref, marker, expected_document)
+        if report["conflicting_comment_ids"]:
+            raise ConflictError(
+                f"Conflicting MADK marker payloads for {marker}; "
+                f"comment IDs: {report['conflicting_comment_ids']}. "
+                "Run 'madk github reconcile-comments' before retrying."
+            )
+        if report["duplicate_comment_ids"]:
+            raise ConflictError(
+                f"Duplicate equivalent MADK marker comments for {marker}; "
+                f"canonical comment ID {report['canonical_comment_id']}, "
+                f"duplicate IDs {report['duplicate_comment_ids']}. "
+                "Run 'madk github reconcile-comments' for a read-only report."
+            )
+
     def _ensure_issue_comment(
         self, issue_ref: str, marker: str, body: str
-    ) -> tuple[int, bool]:
-        for comment in self.list_issue_comments(issue_ref):
-            existing_body = comment.get("body")
-            if isinstance(existing_body, str) and marker in existing_body:
-                if existing_body != body:
-                    raise ConflictError(
-                        f"Existing MADK comment marker has different content: {marker}"
-                    )
-                comment_id = comment.get("id")
-                if isinstance(comment_id, int):
-                    return comment_id, False
-                raise PolicyViolation(
-                    f"GitHub returned a MADK comment without a valid ID for {issue_ref}"
-                )
+    ) -> tuple[int, bool, dict[str, Any]]:
+        expected_document = _extract_json_document(body, marker)
+        before = self._inspect_marker_comments(issue_ref, marker, expected_document)
+        if before["conflicting_comment_ids"]:
+            raise ConflictError(
+                f"Conflicting MADK marker payloads for {marker}; "
+                f"comment IDs: {before['conflicting_comment_ids']}"
+            )
+        if before["equivalent_comment_ids"]:
+            return (
+                before["canonical_comment_id"],
+                False,
+                {
+                    "status": "duplicate" if before["duplicate_comment_ids"] else "existing",
+                    "duplicate_comment_ids": before["duplicate_comment_ids"],
+                },
+            )
+
         repository, issue_number, _ = self._resolve_issue_ref(issue_ref)
         response = self.client.post_json(
             f"/repos/{_quote_repo(repository)}/issues/{issue_number}/comments",
             {"body": body},
         )
-        if not isinstance(response, dict) or not isinstance(response.get("id"), int):
+        if (
+            not isinstance(response, dict)
+            or isinstance(response.get("id"), bool)
+            or not isinstance(response.get("id"), int)
+        ):
             raise PolicyViolation(f"GitHub did not return a comment ID for {issue_ref}")
-        return response["id"], True
+
+        # Re-read after POST to detect a publisher that passed its marker lookup
+        # before either concurrent publisher created its Issue comment.
+        after = self._inspect_marker_comments(issue_ref, marker, expected_document)
+        if after["conflicting_comment_ids"]:
+            raise ConflictError(
+                f"Conflicting MADK marker payloads appeared during publication for {marker}; "
+                f"comment IDs: {after['conflicting_comment_ids']}"
+            )
+        if not after["equivalent_comment_ids"]:
+            raise ConflictError(
+                f"GitHub accepted comment {response['id']} but the marker is not visible yet; "
+                "retry publication and run reconciliation if the state persists"
+            )
+        return (
+            after["canonical_comment_id"],
+            True,
+            {
+                "status": "duplicate" if after["duplicate_comment_ids"] else "created",
+                "duplicate_comment_ids": after["duplicate_comment_ids"],
+            },
+        )
 
 
 def _parse_document(content: str, path: str) -> dict[str, Any]:
@@ -1665,6 +1807,15 @@ def _validate_repository_name(repository: str) -> str:
 def _quote_repo(repository: str) -> str:
     owner, name = _validate_repository_name(repository).split("/")
     return f"{quote(owner, safe='')}/{quote(name, safe='')}"
+
+
+def _canonical_json(document: dict[str, Any]) -> str:
+    return json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 def _render_marked_document(marker: str, title: str, document: dict[str, Any]) -> str:
