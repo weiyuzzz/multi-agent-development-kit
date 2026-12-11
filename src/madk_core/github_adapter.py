@@ -130,7 +130,7 @@ class GitHubProjectAdapter:
 
         assignment_id = packet["assignment_id"]
         event = OwnershipEvent.create(
-            event_type="assignment.created",
+            event_type="assignment.published",
             project_id=config["project_id"],
             aggregate_type="assignment",
             aggregate_id=assignment_id,
@@ -175,7 +175,6 @@ class GitHubProjectAdapter:
                     raise PolicyViolation("Assignment comment marker and payload ID do not match")
                 if packet.get("issue_ref") != issue_ref:
                     raise PolicyViolation("Assignment Packet Issue reference does not match its comment")
-                _validate_assignment_packet(packet)
                 return packet
         raise NotFoundError(
             f"Assignment Packet {assignment_id} was not found in {issue_ref} comments"
@@ -255,7 +254,6 @@ class GitHubProjectAdapter:
             raise PolicyViolation(f"Stored Handoff Report {handoff_id} must be an object")
         if value.get("handoff_id") != handoff_id:
             raise PolicyViolation("Stored Handoff Report ID does not match its file path")
-        _validate_handoff_report(value)
         return value
 
     def _resolve_issue_ref(self, issue_ref: str) -> tuple[str, int, dict[str, Any]]:
@@ -470,7 +468,7 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
             raise PolicyViolation(f"Assignment Packet {key} must be a non-empty string")
     _validate_id(packet["assignment_id"], "assignment_id")
     validate_issue_ref(packet["issue_ref"])
-    if not isinstance(packet["assignment_type"], str) or packet["assignment_type"] not in {"active", "reserved", "rework"}:
+    if packet["assignment_type"] not in {"active", "reserved", "rework"}:
         raise PolicyViolation("Assignment Packet assignment_type must be active, reserved, or rework")
     if isinstance(packet["points"], bool) or not isinstance(packet["points"], int) or packet["points"] not in _POINTS:
         raise PolicyViolation(f"Assignment Packet points must be one of {sorted(_POINTS)}")
@@ -485,13 +483,6 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
     preferred = packet.get("preferred_worker_agent_id")
     if preferred is not None and (not isinstance(preferred, str) or not preferred.strip()):
         raise PolicyViolation("preferred_worker_agent_id must be a non-empty string or null")
-    leader = packet.get("created_by_leader")
-    if leader is not None and (not isinstance(leader, str) or not leader.strip()):
-        raise PolicyViolation("created_by_leader must be a non-empty string")
-    allowed = required | {"preferred_worker_agent_id", "created_by_leader"}
-    unknown = packet.keys() - allowed
-    if unknown:
-        raise PolicyViolation(f"Assignment Packet contains unsupported fields: {', '.join(sorted(unknown))}")
 
 
 def _validate_handoff_report(report: dict[str, Any]) -> None:
@@ -551,10 +542,6 @@ def _validate_handoff_report(report: dict[str, Any]) -> None:
     quota_id = report.get("quota_observation_id")
     if quota_id is not None and (not isinstance(quota_id, str) or not quota_id.strip()):
         raise PolicyViolation("quota_observation_id must be a non-empty string or null")
-    allowed = required | {"quota_observation_id"}
-    unknown = report.keys() - allowed
-    if unknown:
-        raise PolicyViolation(f"Handoff Report contains unsupported fields: {', '.join(sorted(unknown))}")
 
 
 def _parse_datetime(value: str) -> datetime:
