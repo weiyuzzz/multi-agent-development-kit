@@ -19,6 +19,7 @@ GITHUB_USER_ID = 108586793
 LEADER_CREDENTIAL = "leader-secret-credential-with-at-least-32-chars"
 WORKER_CREDENTIAL = "worker-secret-credential-with-at-least-32-chars"
 WORKER_B_CREDENTIAL = "worker-b-secret-credential-with-at-least-32-chars"
+INSTALLATION_CREDENTIAL = "installation-agent-secret-credential-at-least-32"
 
 
 def _credential_digest(value: str) -> str:
@@ -48,6 +49,13 @@ def agent_registry() -> dict:
                 "account_id": "codex-worker-b-account",
                 "github_user_id": GITHUB_USER_ID,
                 "credential_sha256": _credential_digest(WORKER_B_CREDENTIAL),
+                "status": "enabled",
+            },
+            {
+                "agent_id": "worker-installation",
+                "account_id": "codex-installation-account",
+                "github_installation_id": 987654,
+                "credential_sha256": _credential_digest(INSTALLATION_CREDENTIAL),
                 "status": "enabled",
             },
         ],
@@ -129,6 +137,8 @@ class FakeGitHubClient:
             ),
         }
         self.authenticated_user = {"id": GITHUB_USER_ID, "login": "weiyuzzz"}
+        self.authenticated_installation = {"id": 987654}
+        self.user_api_error: Exception | None = None
         self.issue = {
             "id": 1200,
             "number": 12,
@@ -204,7 +214,11 @@ class FakeGitHubClient:
     def get_json(self, path: str, *, params: dict | None = None):
         self.get_json_calls.append((path, params))
         if path == "/user":
+            if self.user_api_error is not None:
+                raise self.user_api_error
             return deepcopy(self.authenticated_user)
+        if path == "/installation":
+            return deepcopy(self.authenticated_installation)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12":
             return deepcopy(self.issue)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
@@ -565,6 +579,17 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         actor, _ = self.adapter._authenticate_actor(WORKER_B_CREDENTIAL, "worker-b")
         self.assertEqual(actor["agent_id"], "worker-b")
         self.assertEqual(actor["authenticated_github_user_id"], GITHUB_USER_ID)
+
+    def test_github_app_installation_token_resolves_agent_identity(self) -> None:
+        self.client.user_api_error = GitHubApiError(
+            "installation token cannot read /user", status_code=403, path="/user"
+        )
+        actor, _ = self.adapter._authenticate_actor(
+            INSTALLATION_CREDENTIAL, "worker-installation"
+        )
+        self.assertEqual(actor["agent_id"], "worker-installation")
+        self.assertEqual(actor["authenticated_identity_type"], "installation")
+        self.assertEqual(actor["authenticated_identity_id"], 987654)
 
     def test_assignment_rejects_worker_attempting_leader_action(self) -> None:
         with self.assertRaisesRegex(PolicyViolation, "Only the configured Active Leader"):
