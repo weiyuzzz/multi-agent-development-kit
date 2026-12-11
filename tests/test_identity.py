@@ -38,7 +38,7 @@ class AgentIdentityTests(unittest.TestCase):
                 },
             ],
         }
-        self.github_user = {"id": 108586793, "login": "weiyuzzz"}
+        self.github_user = {"type": "user", "id": 108586793, "login": "weiyuzzz"}
 
     def test_registry_allows_multiple_agents_for_same_github_user(self) -> None:
         self.assertEqual(validate_agents_registry(self.registry), [])
@@ -63,9 +63,31 @@ class AgentIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub user"):
             resolve_authenticated_agent(
                 self.registry,
-                {"id": 42, "login": "other-user"},
+                {"type": "user", "id": 42, "login": "other-user"},
                 self.worker_secret,
             )
+
+    def test_installation_identity_can_authenticate_an_agent(self) -> None:
+        secret = "installation-credential-with-at-least-32-characters"
+        registry = {
+            "schema_version": "1.0",
+            "agents": [
+                {
+                    "agent_id": "worker-app",
+                    "account_id": "codex-app-worker",
+                    "github_installation_id": 987654,
+                    "credential_sha256": digest(secret),
+                    "status": "enabled",
+                }
+            ],
+        }
+        actor = resolve_authenticated_agent(
+            registry,
+            {"type": "installation", "id": 987654},
+            secret,
+        )
+        self.assertEqual(actor["agent_id"], "worker-app")
+        self.assertEqual(actor["authenticated_identity_type"], "installation")
 
     def test_disabled_agent_cannot_authenticate(self) -> None:
         self.registry["agents"][1]["status"] = "disabled"
