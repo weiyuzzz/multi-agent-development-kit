@@ -314,8 +314,35 @@ Only `identical` (same commit) and `behind` (checkpoint is an ancestor of the br
 
 The comparison is intentionally oriented with the assigned branch head as the base and the checkpoint as the head. Reversing those arguments would invert the meaning of `ahead` and `behind`.
 
-## 10. Safe test strategy
+## 10. Native Issue hierarchy discovery
+
+The adapter provides read-only access to GitHub's native parent/sub-issue hierarchy:
+
+- \`get_parent_issue(issue_ref)\` calls \`GET /repos/{owner}/{repo}/issues/{number}/parent\`.
+- \`list_sub_issues(issue_ref)\` calls \`GET /repos/{owner}/{repo}/issues/{number}/sub_issues\` with a page size of 100.
+- Both methods require the requested Issue and every returned parent/child Issue to belong to a Business Repository in the project's configured allowlist.
+- Every returned item includes an \`issue_ref\` in canonical \`owner/repository#number\` form. Do not collapse cross-repository references to a bare Issue number.
+- Pull Requests and malformed repository metadata are rejected.
+
+GitHub supports native Sub-issues across repositories, including cross-organization relationships. It allows up to 100 sub-issues per parent and up to eight nested levels. The parent lookup endpoint returns 404 when no parent is available; because GitHub can also hide inaccessible resources behind 404, the adapter returns \`null\` and cannot distinguish "no parent" from "parent not visible to this token".
+
+Parent/child hierarchy is a decomposition relationship, **not** an execution dependency. A child does not automatically become blocked by its parent or sibling. MADK dispatch ordering must use explicit dependency/blocking records and acceptance criteria, not infer execution order from the hierarchy.
+
+### Relationship writes are not implemented yet
+
+The REST Add Sub-issue endpoint requires the child Issue to belong to the same repository owner as the parent. GitHub's GraphQL \`AddSubIssueInput\` exposes \`subIssueUrl\`, and GitHub's product supports cross-organization Sub-issues; however, the cross-owner GraphQL write path and its installation-token permissions still require validation on disposable repositories. MADK does not claim to create, remove, or reparent cross-organization relationships yet.
+
+Use:
+
+~~~bash
+madk github get-parent-issue --project-repository owner/project-madk --issue owner/business#123
+madk github list-sub-issues --project-repository owner/project-madk --issue owner/business#123
+~~~
+
+These commands are read-only and do not require a MADK Agent write credential.
+
+## 11. Safe test strategy
 
 All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
 
-Before connecting a real project, use a disposable Project MADK Repository and a disposable Business Repository. Do not test write operations against a production/customer repository until repository permissions and branch protection have been reviewed.
+Before connecting a real project, use a disposable Project MADK Repository and disposable Business Repositories. Do not test write operations against a production/customer repository until repository permissions and branch protection have been reviewed.
