@@ -199,8 +199,12 @@ class GitHubProjectAdapter:
                     f"Session ID {session_id} is already registered to another Agent or project"
                 )
             created_at = existing.get("created_at")
-            if not isinstance(created_at, str):
-                raise PolicyViolation(f"Stored Session {session_id} has no valid created_at")
+            try:
+                _parse_datetime(created_at)
+            except (TypeError, ValueError) as exc:
+                raise PolicyViolation(
+                    f"Stored Session {session_id} has no valid ISO 8601 created_at"
+                ) from exc
         else:
             created_at = None
 
@@ -286,8 +290,12 @@ class GitHubProjectAdapter:
             raise PolicyViolation(
                 f"Session {session_id} is not owned by the authenticated Agent in this project"
             )
-        if not isinstance(session.get("created_at"), str):
-            raise PolicyViolation(f"Stored Session {session_id} has no valid created_at")
+        try:
+            _parse_datetime(session.get("created_at"))
+        except (TypeError, ValueError) as exc:
+            raise PolicyViolation(
+                f"Stored Session {session_id} has no valid ISO 8601 created_at"
+            ) from exc
         return session
 
     def get_issue(self, issue_ref: str, *, allow_closed: bool = True) -> dict[str, Any]:
