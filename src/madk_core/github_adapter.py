@@ -395,10 +395,10 @@ class GitHubProjectAdapter:
             ]
             if not marker_events:
                 event_status = "missing"
+            elif len(marker_events) > 1:
+                event_status = "duplicate"
             elif not correctly_scoped_events:
                 event_status = "wrong_issue"
-            elif len(correctly_scoped_events) > 1:
-                event_status = "duplicate"
             else:
                 event_status = "present"
 
