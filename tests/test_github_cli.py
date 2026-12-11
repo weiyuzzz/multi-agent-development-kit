@@ -64,6 +64,43 @@ class GitHubCliTests(unittest.TestCase):
         self.assertEqual(args.report, Path("handoff.json"))
         self.assertEqual(args.actor_id, "worker-a")
 
+    def test_register_session_command_parses_session_and_connection(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "register-session",
+                "--project-repository",
+                "acme/project-madk",
+                "--session-id",
+                "session-worker-a",
+            ]
+        )
+        self.assertEqual(args.github_command, "register-session")
+        self.assertEqual(args.session_id, "session-worker-a")
+        self.assertEqual(args.agent_credential_env, "MADK_AGENT_CREDENTIAL")
+        self.assertIsNone(args.actor_id)
+
+    def test_generate_agent_credential_command_needs_no_github_connection(self) -> None:
+        args = build_parser().parse_args(
+            ["github", "generate-agent-credential", "--agent-id", "worker-a"]
+        )
+        self.assertEqual(args.github_command, "generate-agent-credential")
+        self.assertEqual(args.agent_id, "worker-a")
+
+    def test_publish_assignment_actor_id_is_only_an_optional_assertion(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "publish-assignment",
+                "--project-repository",
+                "acme/project-madk",
+                "--packet",
+                "packet.json",
+            ]
+        )
+        self.assertIsNone(args.actor_id)
+        self.assertEqual(args.agent_credential_env, "MADK_AGENT_CREDENTIAL")
+
     def test_load_json_object_reads_json_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "packet.json"

@@ -20,7 +20,7 @@
     "tests": { "type": "array", "items": { "type": "string" } },
     "delivery": { "type": "array", "items": { "type": "string" } },
     "reserved_continuation_authorized": { "type": "boolean" },
-    "preferred_worker_agent_id": { "type": ["string", "null"] },
+    "preferred_worker_agent_id": { "type": ["string", "null"], "minLength": 1 },
     "created_by_leader": { "type": "string", "minLength": 1 }
   },
   "additionalProperties": false

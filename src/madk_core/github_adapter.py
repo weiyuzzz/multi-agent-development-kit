@@ -10,7 +10,8 @@ from urllib.parse import quote
 
 from .config import validate_project_config
 from .errors import ConflictError, NotFoundError, PolicyViolation
-from .github_client import GitHubClient, GitHubConflictError
+from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
+from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
 from .models import OwnershipEvent
 
@@ -38,12 +39,14 @@ class GitHubProjectAdapter:
         *,
         project_branch: str | None = None,
         config_path: str | None = None,
+        agents_path: str | None = None,
         max_conflict_retries: int = _MAX_CONTENTS_RETRIES,
     ) -> None:
         self.client = client
         self.project_repository = _validate_repository_name(project_repository)
         self.project_branch = project_branch
         self.config_path = config_path
+        self.agents_path = agents_path
         if max_conflict_retries < 1:
             raise ValueError("max_conflict_retries must be at least one")
         self.max_conflict_retries = max_conflict_retries
@@ -75,6 +78,225 @@ class GitHubProjectAdapter:
         raise NotFoundError(
             f"No Project MADK configuration found in {self.project_repository}"
         ) from last_error
+
+    def load_agents_registry(self) -> dict[str, Any]:
+        candidates = [self.agents_path] if self.agents_path else [
+            ".madk/agents.yml",
+            ".madk/agents.yaml",
+            ".madk/agents.json",
+        ]
+        last_error: Exception | None = None
+        for path in candidates:
+            if not path:
+                continue
+            try:
+                remote_file = self.client.get_contents(
+                    self.project_repository, path, ref=self.project_branch
+                )
+            except NotFoundError as exc:
+                last_error = exc
+                continue
+            registry = _parse_document(remote_file.content, path)
+            errors = validate_agents_registry(registry)
+            if errors:
+                raise PolicyViolation(
+                    "Invalid Project Agent Registry: " + "; ".join(errors)
+                )
+            return registry
+        raise PolicyViolation(
+            "Authenticated writes require a Project Agent Registry at .madk/agents.yml "
+            "(or .yaml/.json). Register each enabled Agent before dispatch."
+        ) from last_error
+
+    def _authenticate_actor(
+        self,
+        actor_credential: str,
+        asserted_actor_id: str | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        registry = self.load_agents_registry()
+        try:
+            github_user = self.client.get_json("/user")
+        except NotFoundError:
+            github_user = None
+        except GitHubApiError as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            github_user = None
+
+        if isinstance(github_user, dict):
+            github_identity = {
+                "type": "user",
+                "id": github_user.get("id"),
+                "login": github_user.get("login"),
+            }
+        else:
+            installation = self.client.get_json("/installation")
+            if not isinstance(installation, dict):
+                raise PolicyViolation(
+                    "GitHub did not return a valid authenticated user or App installation"
+                )
+            github_identity = {
+                "type": "installation",
+                "id": installation.get("id"),
+            }
+
+        actor = resolve_authenticated_agent(registry, github_identity, actor_credential)
+        if asserted_actor_id is not None and asserted_actor_id != actor["agent_id"]:
+            raise PolicyViolation(
+                "The supplied --actor-id does not match the authenticated Agent"
+            )
+        return actor, registry
+
+    def _registered_agent(
+        self, registry: dict[str, Any], agent_id: str
+    ) -> dict[str, Any]:
+        for agent in registry["agents"]:
+            if agent["agent_id"] == agent_id:
+                if agent["status"] != "enabled":
+                    raise PolicyViolation(f"Agent {agent_id} is disabled in this project")
+                return agent
+        raise PolicyViolation(f"Agent {agent_id} is not registered in this project")
+
+    def register_session(
+        self,
+        session_id: str,
+        *,
+        actor_credential: str,
+        actor_id: str | None = None,
+    ) -> dict[str, Any]:
+        _validate_id(session_id, "session_id")
+        config = self.load_project_config()
+        actor, _ = self._authenticate_actor(actor_credential, actor_id)
+        session_path = f".madk/sessions/{session_id}.json"
+
+        existing: dict[str, Any] | None = None
+        try:
+            existing_file = self.client.get_contents(
+                self.project_repository, session_path, ref=self.project_branch
+            )
+        except NotFoundError:
+            existing_file = None
+        if existing_file is not None:
+            try:
+                existing = json.loads(existing_file.content)
+            except json.JSONDecodeError as exc:
+                raise PolicyViolation(
+                    f"Stored Session {session_id} is invalid JSON"
+                ) from exc
+            if not isinstance(existing, dict):
+                raise PolicyViolation(f"Stored Session {session_id} must be an object")
+            expected = {
+                "schema_version": "1.0",
+                "project_id": config["project_id"],
+                "session_id": session_id,
+                "agent_id": actor["agent_id"],
+                "account_id": actor["account_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
+            }
+            if any(existing.get(key) != value for key, value in expected.items()):
+                raise ConflictError(
+                    f"Session ID {session_id} is already registered to another Agent or project"
+                )
+            created_at = existing.get("created_at")
+            try:
+                _parse_datetime(created_at)
+            except (TypeError, ValueError) as exc:
+                raise PolicyViolation(
+                    f"Stored Session {session_id} has no valid ISO 8601 created_at"
+                ) from exc
+        else:
+            created_at = None
+
+        event = OwnershipEvent.create(
+            event_type="session.registered",
+            project_id=config["project_id"],
+            aggregate_type="session",
+            aggregate_id=session_id,
+            actor_id=actor["agent_id"],
+            idempotency_key=f"session:{session_id}:registered",
+            payload={
+                "session_id": session_id,
+                "agent_id": actor["agent_id"],
+                "account_id": actor["account_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
+            },
+            occurred_at=created_at,
+        )
+        revision = self._append_event(event.to_dict())
+        if existing is None:
+            persisted_event = next(
+                item for item in self.read_events()
+                if item.get("idempotency_key") == f"session:{session_id}:registered"
+            )
+            session = {
+                "schema_version": "1.0",
+                "project_id": config["project_id"],
+                "session_id": session_id,
+                "agent_id": actor["agent_id"],
+                "account_id": actor["account_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
+                "created_at": persisted_event["occurred_at"],
+            }
+            self._write_immutable_json(
+                session_path, session, f"Register MADK Session {session_id}"
+            )
+        else:
+            session = existing
+
+        return {
+            "session_id": session_id,
+            "agent_id": actor["agent_id"],
+            "event_revision": revision,
+            "session_path": session_path,
+            "created": existing is None,
+        }
+
+    def _load_session_for_actor(
+        self,
+        session_id: str,
+        *,
+        project_id: str,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        _validate_id(session_id, "session_id")
+        path = f".madk/sessions/{session_id}.json"
+        try:
+            remote_file = self.client.get_contents(
+                self.project_repository, path, ref=self.project_branch
+            )
+        except NotFoundError as exc:
+            raise PolicyViolation(
+                f"Session {session_id} is not registered in this project"
+            ) from exc
+        try:
+            session = json.loads(remote_file.content)
+        except json.JSONDecodeError as exc:
+            raise PolicyViolation(f"Stored Session {session_id} is invalid JSON") from exc
+        if not isinstance(session, dict):
+            raise PolicyViolation(f"Stored Session {session_id} must be an object")
+        expected = {
+            "schema_version": "1.0",
+            "project_id": project_id,
+            "session_id": session_id,
+            "agent_id": actor["agent_id"],
+            "account_id": actor["account_id"],
+            "github_identity_type": actor["authenticated_identity_type"],
+            "github_identity_id": actor["authenticated_identity_id"],
+        }
+        if any(session.get(key) != value for key, value in expected.items()):
+            raise PolicyViolation(
+                f"Session {session_id} is not owned by the authenticated Agent in this project"
+            )
+        try:
+            _parse_datetime(session.get("created_at"))
+        except (TypeError, ValueError) as exc:
+            raise PolicyViolation(
+                f"Stored Session {session_id} has no valid ISO 8601 created_at"
+            ) from exc
+        return session
 
     def get_issue(self, issue_ref: str, *, allow_closed: bool = True) -> dict[str, Any]:
         repository, issue_number, _ = self._resolve_issue_ref(issue_ref)
@@ -115,11 +337,32 @@ class GitHubProjectAdapter:
         return _parse_jsonl(remote_file.content)
 
     def publish_assignment(
-        self, packet: dict[str, Any], *, actor_id: str
+        self,
+        packet: dict[str, Any],
+        *,
+        actor_credential: str,
+        actor_id: str | None = None,
     ) -> dict[str, Any]:
-        _require_actor(actor_id)
         _validate_assignment_packet(packet)
         config = self.load_project_config()
+        actor, registry = self._authenticate_actor(actor_credential, actor_id)
+        leader_id = config["leader"]["agent_id"]
+        if actor["agent_id"] != leader_id:
+            raise PolicyViolation("Only the configured Active Leader may publish Assignment Packets")
+        if packet.get("created_by_leader") != actor["agent_id"]:
+            raise PolicyViolation(
+                "Assignment Packet created_by_leader must match the authenticated Active Leader"
+            )
+        worker_id = packet.get("preferred_worker_agent_id")
+        if not isinstance(worker_id, str) or not worker_id:
+            raise PolicyViolation(
+                "Authenticated Assignment Packets must name preferred_worker_agent_id"
+            )
+        self._registered_agent(registry, worker_id)
+        if worker_id == leader_id and config["leader"]["mode"] == "manager_only":
+            raise PolicyViolation(
+                "Leader cannot receive Worker assignments unless Leader-as-Worker mode is authorized"
+            )
         if packet["project_id"] != config["project_id"]:
             raise PolicyViolation("Assignment Packet project_id does not match Project MADK configuration")
 
@@ -181,11 +424,15 @@ class GitHubProjectAdapter:
         )
 
     def publish_handoff(
-        self, report: dict[str, Any], *, actor_id: str
+        self,
+        report: dict[str, Any],
+        *,
+        actor_credential: str,
+        actor_id: str | None = None,
     ) -> dict[str, Any]:
-        _require_actor(actor_id)
         _validate_handoff_report(report)
         config = self.load_project_config()
+        actor, registry = self._authenticate_actor(actor_credential, actor_id)
         if report["project_id"] != config["project_id"]:
             raise PolicyViolation("Handoff Report project_id does not match Project MADK configuration")
 
@@ -218,6 +465,27 @@ class GitHubProjectAdapter:
             raise PolicyViolation("Handoff Issue reference does not match its Assignment Packet")
         if assignment_packet["branch"] != report["branch"]:
             raise PolicyViolation("Handoff branch does not match its Assignment Packet")
+        if assignment_packet.get("created_by_leader") != config["leader"]["agent_id"]:
+            raise PolicyViolation(
+                "Stored Assignment Packet was not created by the configured Active Leader"
+            )
+        assigned_worker_id = assignment_packet.get("preferred_worker_agent_id")
+        if not isinstance(assigned_worker_id, str) or not assigned_worker_id:
+            raise PolicyViolation("Stored Assignment Packet has no authorized Worker identity")
+        self._registered_agent(registry, assigned_worker_id)
+        if actor["agent_id"] != assigned_worker_id:
+            raise PolicyViolation(
+                "Authenticated Agent is not the Worker assigned to this Assignment"
+            )
+        if actor["agent_id"] == config["leader"]["agent_id"] and config["leader"]["mode"] == "manager_only":
+            raise PolicyViolation(
+                "Leader cannot submit Worker Handoffs unless Leader-as-Worker mode is authorized"
+            )
+        self._load_session_for_actor(
+            report["from_session_id"],
+            project_id=config["project_id"],
+            actor=actor,
+        )
 
         repository, _, _ = self._resolve_issue_ref(issue_ref)
         checkpoint_sha = report["checkpoint_commit"]
@@ -583,9 +851,12 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
         raise PolicyViolation("Assignment Packet must include non-empty acceptance criteria")
     if not isinstance(packet["reserved_continuation_authorized"], bool):
         raise PolicyViolation("reserved_continuation_authorized must be a boolean")
-    preferred = packet.get("preferred_worker_agent_id")
-    if preferred is not None and (not isinstance(preferred, str) or not preferred.strip()):
-        raise PolicyViolation("preferred_worker_agent_id must be a non-empty string or null")
+    for key in ("preferred_worker_agent_id", "created_by_leader"):
+        value = packet.get(key)
+        if value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise PolicyViolation(f"Assignment Packet {key} must be a non-empty string when supplied")
+            _validate_id(value, key)
 
 
 def _validate_handoff_report(report: dict[str, Any]) -> None:

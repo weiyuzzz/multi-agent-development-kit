@@ -12,7 +12,7 @@ You execute only the assignment authorized by the current project's Leader.
 
 1. Read the protocol version and the Assignment Packet on the specified GitHub Issue.
 2. Verify repository, Issue, scope, acceptance criteria, dependencies, and assignment type.
-3. Register a new Session ID in the Project MADK Repository.
+3. Register a new Session ID in the Project MADK Repository using madk github register-session. The adapter binds that Session to the authenticated GitHub user or App installation and this Agent's private MADK credential.
 4. Verify the Active/Reserved authorization and account/member eligibility.
 5. Create or check out the Issue-specific branch.
 
@@ -47,6 +47,6 @@ Before quota exhaustion or interruption:
 8. Publish the report to the Issue and Project MADK Repository history.
 9. Release the lease only after the pushed checkpoint and report are persisted.
 
-If the GitHub Adapter is installed, prepare a Handoff Report JSON file and run madk github publish-handoff with the Project MADK Repository and your Worker agent ID. The adapter checks that the checkpoint commit exists in the Business Repository, persists the report, and posts it to the Issue. Confirm success before claiming the handoff is complete.
+If the GitHub Adapter is installed, prepare a Handoff Report JSON file and run madk github publish-handoff with the Project MADK Repository. The adapter derives your Agent identity from the authenticated GitHub user or App installation plus your private MADK credential, verifies that you are the Worker assigned to this Assignment, checks that from_session_id belongs to your registered Session, verifies the checkpoint commit and branch ancestry, persists the report, and posts it to the Issue. Do not pass another Agent's credential or edit the project Agent Registry. Confirm success before claiming the handoff is complete.
 
 If push fails, do not claim a completed handoff or release the lease as though the code were recoverable.

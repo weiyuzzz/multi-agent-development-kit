@@ -15,7 +15,7 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - local JSONL event storage with idempotency and revision checks;
 - a standard-library GitHub REST client;
 - a GitHub Project Adapter that reads project config and Business Issues, publishes Assignment Packets, records Ownership Events, and persists/publishes Handoff Reports;
-- CLI commands for validating Issues and publishing Assignment/Handoff artifacts;
+- CLI commands for validating Issues, registering authenticated Sessions, and publishing Assignment/Handoff artifacts;
 - JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
 
 The GitHub Adapter is an early manual integration layer. It is not a hosted coordinator or a GitHub App integration. The Web dashboard, GitHub App installation/OAuth flow, webhooks, Global Registry synchronization, platform-specific quota readers, and automatic session wake-up are not implemented.
@@ -74,18 +74,25 @@ PowerShell users can put the madk init arguments on one line.
 
 ## GitHub Adapter
 
-The adapter uses a fine-grained GitHub token from an environment variable. It does not store credentials in repository files.
+Authenticated writes use a user-bound GitHub token or GitHub App installation token plus a unique per-Agent MADK credential. The project Agent Registry stores only credential SHA-256 digests; raw credentials stay in each Agent's private environment.
 
-PowerShell:
-
-~~~powershell
-$env:GITHUB_TOKEN = "YOUR_TOKEN"
-~~~
-
-macOS/Linux:
+Generate a one-time credential and register its digest with the Web administrator:
 
 ~~~bash
-export GITHUB_TOKEN="YOUR_TOKEN"
+madk github generate-agent-credential --agent-id codex-worker-a
+~~~
+
+Set the raw secret only in that Agent's environment:
+
+~~~powershell
+$env:GITHUB_TOKEN = "YOUR_USER_BOUND_GITHUB_TOKEN"
+$env:MADK_AGENT_CREDENTIAL = "THE_RAW_AGENT_SECRET"
+~~~
+
+Before execution, register the Session:
+
+~~~bash
+madk github register-session --project-repository owner/project-madk --session-id session-worker-a
 ~~~
 
 Verify a repository-qualified Issue against the project's configured Business Repository allowlist:
@@ -96,20 +103,18 @@ madk github validate-issue \
   --issue owner/business-repository#123
 ~~~
 
-Publish an Assignment Packet or Handoff Report from a JSON file. Use a dedicated writable state branch if the Project MADK default branch is protected:
+Publish an Assignment Packet or Handoff Report from a JSON file. The authenticated caller must be the configured Leader for assignments or the Worker assigned in the packet for handoffs. Use a dedicated writable state branch if the Project MADK default branch is protected:
 
 ~~~bash
 madk github publish-assignment \
   --project-repository owner/project-madk \
   --project-branch madk-state \
-  --packet assignment-packet.json \
-  --actor-id leader-agent
+  --packet assignment-packet.json
 
 madk github publish-handoff \
   --project-repository owner/project-madk \
   --project-branch madk-state \
-  --report handoff-report.json \
-  --actor-id worker-agent
+  --report handoff-report.json
 ~~~
 
 See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, retry behavior, and current limitations.
@@ -133,7 +138,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - Project event writes use the GitHub Contents API with SHA-based optimistic concurrency. The event JSONL file is conservatively limited to 900 KB; partitioning/compaction is not implemented yet.
 - Publishing an event, immutable artifact, and Issue comment is not one distributed transaction. Sequential retries repair partial publication; simultaneous comment publishers can still create duplicate marker comments.
 - Handoff validation verifies that the checkpoint commit exists and is equal to or an ancestor of the assigned branch head; missing branches and GitHub API errors fail closed.
-- Handoff validation also requires a persisted Assignment Packet with matching project, Issue, and branch; the caller-supplied actor ID is audit metadata, not authenticated role enforcement.
+- Authenticated writes require a project Agent Registry, a user-bound GitHub token or GitHub App installation token, and a unique per-Agent MADK credential. The adapter enforces Leader/Worker roles and Session ownership; `--actor-id` is only an optional assertion. A holder of a broad GitHub write token can still bypass this client-side adapter with direct API calls.
 - The adapter does not create GitHub repositories, manage memberships, perform PR reviews/merges, or wake coding-agent Sessions.
 - The sample CLI bootstrap writes local .madk files. It does not create or push GitHub repositories.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.

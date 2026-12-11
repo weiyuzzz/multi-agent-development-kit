@@ -10,6 +10,7 @@ from typing import Any
 
 from .github_adapter import GitHubProjectAdapter
 from .github_client import GitHubClient
+from .identity import generate_agent_credential
 
 
 def add_github_subcommands(subparsers: Any) -> None:
@@ -23,24 +24,64 @@ def add_github_subcommands(subparsers: Any) -> None:
     assignment = commands.add_parser("publish-assignment", help="Publish an Assignment Packet")
     _add_connection_arguments(assignment)
     assignment.add_argument("--packet", required=True, type=Path, help="Path to an Assignment Packet JSON file")
-    assignment.add_argument("--actor-id", required=True, help="MADK Leader agent ID")
+    assignment.add_argument(
+        "--actor-id",
+        help="Optional assertion checked against the authenticated Agent; never used as identity",
+    )
 
     handoff = commands.add_parser("publish-handoff", help="Publish a Handoff Report")
     _add_connection_arguments(handoff)
     handoff.add_argument("--report", required=True, type=Path, help="Path to a Handoff Report JSON file")
-    handoff.add_argument("--actor-id", required=True, help="MADK Worker agent ID")
+    handoff.add_argument(
+        "--actor-id",
+        help="Optional assertion checked against the authenticated Agent; never used as identity",
+    )
+
+    session = commands.add_parser("register-session", help="Register this authenticated Agent's Session")
+    _add_connection_arguments(session)
+    session.add_argument("--session-id", required=True, help="Unique MADK Session ID")
+    session.add_argument(
+        "--actor-id",
+        help="Optional assertion checked against the authenticated Agent; never used as identity",
+    )
+
+    credential = commands.add_parser(
+        "generate-agent-credential",
+        help="Generate a one-time secret and SHA-256 digest for a Project Agent Registry entry",
+    )
+    credential.add_argument("--agent-id", required=True, help="Agent ID for which the credential is generated")
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--project-repository", required=True, help="Project MADK Repository, owner/name")
     parser.add_argument("--project-branch", help="Project MADK branch; defaults to the repository default branch")
     parser.add_argument("--config-path", help="Project config path; defaults to .madk/project.yml/.yaml/.json")
+    parser.add_argument("--agents-path", help="Agent Registry path; defaults to .madk/agents.yml/.yaml/.json")
     parser.add_argument("--token-env", default="GITHUB_TOKEN", help="Environment variable containing the GitHub token")
+    parser.add_argument(
+        "--agent-credential-env",
+        default="MADK_AGENT_CREDENTIAL",
+        help="Environment variable containing this Agent's private MADK credential",
+    )
     parser.add_argument("--api-url", default="https://api.github.com", help="GitHub REST API base URL")
     parser.add_argument("--timeout", type=float, default=20.0, help="HTTP request timeout in seconds")
 
 
 def run_github_command(args: argparse.Namespace) -> int:
+    if args.github_command == "generate-agent-credential":
+        credential, digest = generate_agent_credential()
+        print(json.dumps(
+            {
+                "agent_id": args.agent_id,
+                "credential": credential,
+                "credential_sha256": digest,
+                "warning": "Store credential outside GitHub; only credential_sha256 belongs in .madk/agents.yml.",
+            },
+            ensure_ascii=False,
+            indent=2,
+        ))
+        return 0
+
     token = os.environ.get(args.token_env)
     if not token:
         raise ValueError(
@@ -56,6 +97,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         args.project_repository,
         project_branch=args.project_branch,
         config_path=args.config_path,
+        agents_path=getattr(args, "agents_path", None),
     )
 
     if args.github_command == "validate-issue":
@@ -72,15 +114,33 @@ def run_github_command(args: argparse.Namespace) -> int:
         ))
         return 0
 
-    if args.github_command == "publish-assignment":
-        packet = _load_json_object(args.packet)
-        result = adapter.publish_assignment(packet, actor_id=args.actor_id)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 0
+    if args.github_command in {"publish-assignment", "publish-handoff", "register-session"}:
+        credential = os.environ.get(args.agent_credential_env)
+        if not credential:
+            raise ValueError(
+                f"Agent credential environment variable {args.agent_credential_env!r} is not set"
+            )
 
-    if args.github_command == "publish-handoff":
-        report = _load_json_object(args.report)
-        result = adapter.publish_handoff(report, actor_id=args.actor_id)
+        if args.github_command == "publish-assignment":
+            packet = _load_json_object(args.packet)
+            result = adapter.publish_assignment(
+                packet,
+                actor_credential=credential,
+                actor_id=args.actor_id,
+            )
+        elif args.github_command == "publish-handoff":
+            report = _load_json_object(args.report)
+            result = adapter.publish_handoff(
+                report,
+                actor_credential=credential,
+                actor_id=args.actor_id,
+            )
+        else:
+            result = adapter.register_session(
+                args.session_id,
+                actor_credential=credential,
+                actor_id=args.actor_id,
+            )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
