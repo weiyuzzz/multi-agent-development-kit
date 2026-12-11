@@ -332,6 +332,12 @@ Parent/child hierarchy is a decomposition relationship, **not** an execution dep
 
 The REST Add Sub-issue endpoint requires the child Issue to belong to the same repository owner as the parent. GitHub's GraphQL \`AddSubIssueInput\` exposes \`subIssueUrl\`, and GitHub's product supports cross-organization Sub-issues; however, the cross-owner GraphQL write path and its installation-token permissions still require validation on disposable repositories. MADK does not claim to create, remove, or reparent cross-organization relationships yet.
 
+Official references:
+- [REST API endpoints for Sub-issues](https://docs.github.com/en/rest/issues/sub-issues)
+- [GitHub changelog: cross-organization Sub-issues](https://github.blog/changelog/2025-09-11-a-rest-api-for-github-projects-sub-issues-improvements-and-more/)
+- [Adding Sub-issues, including existing issues from other repositories](https://docs.github.com/en/enterprise-cloud@latest/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)
+- [GraphQL Issues reference](https://docs.github.com/en/graphql/reference/issues)
+
 Use:
 
 ~~~bash
