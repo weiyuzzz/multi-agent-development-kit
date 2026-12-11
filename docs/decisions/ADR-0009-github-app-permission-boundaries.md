@@ -5,7 +5,7 @@
 
 ## Context
 
-The GitHub Adapter now supports authenticated user tokens and GitHub App installation tokens, but the exact GitHub App permission set had not been derived from its concrete REST endpoints. Production V1 must not request broad organization or repository permissions by default.
+The manual GitHub Adapter CLI uses user-bound tokens. A future trusted service integration may use GitHub App installation tokens with broker-verified identity metadata. The exact GitHub App permission set must be derived from concrete REST endpoints. Production V1 must not request broad organization or repository permissions by default.
 
 ## Decision
 
