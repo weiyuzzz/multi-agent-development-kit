@@ -591,6 +591,24 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(actor["authenticated_identity_type"], "installation")
         self.assertEqual(actor["authenticated_identity_id"], 987654)
 
+    def test_github_app_installation_session_registration_persists_installation_identity(self) -> None:
+        self.client.user_api_error = GitHubApiError(
+            "installation token cannot read /user", status_code=403, path="/user"
+        )
+        result = self.adapter.register_session(
+            "session-app-worker",
+            actor_credential=INSTALLATION_CREDENTIAL,
+            actor_id="worker-installation",
+        )
+        self.assertEqual(result["agent_id"], "worker-installation")
+        session = json.loads(
+            self.client.get_contents(
+                PROJECT_REPOSITORY, ".madk/sessions/session-app-worker.json"
+            ).content
+        )
+        self.assertEqual(session["github_identity_type"], "installation")
+        self.assertEqual(session["github_identity_id"], 987654)
+
     def test_assignment_rejects_worker_attempting_leader_action(self) -> None:
         with self.assertRaisesRegex(PolicyViolation, "Only the configured Active Leader"):
             self.adapter.publish_assignment(
