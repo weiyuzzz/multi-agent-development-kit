@@ -10,16 +10,27 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["agent_id", "account_id", "github_user_id", "credential_sha256", "status"],
+        "required": ["agent_id", "account_id", "credential_sha256", "status"],
         "properties": {
           "agent_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$" },
           "account_id": { "type": "string", "minLength": 1 },
           "github_user_id": { "type": "integer", "minimum": 1 },
+          "github_installation_id": { "type": "integer", "minimum": 1 },
           "github_login": { "type": "string", "minLength": 1 },
           "credential_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "status": { "enum": ["enabled", "disabled"] },
           "display_name": { "type": "string", "minLength": 1 }
         },
+        "oneOf": [
+          {
+            "required": ["github_user_id"],
+            "not": { "required": ["github_installation_id"] }
+          },
+          {
+            "required": ["github_installation_id"],
+            "not": { "required": ["github_user_id"] }
+          }
+        ],
         "additionalProperties": false
       }
     }
