@@ -542,6 +542,33 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         ])
         self.assertEqual([event["expected_revision"] for event in stored], [0, 1, 2, 3])
 
+    def test_conflict_during_partition_seal_retries_without_losing_external_event(self) -> None:
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1800,
+        )
+        first = ownership_event("evt_before_seal_race", "before-seal-race", payload_text="a" * 600)
+        second = ownership_event("evt_after_seal_race", "after-seal-race", payload_text="b" * 600)
+        adapter._append_event(first)
+        self.client.inject_event_conflict = True
+
+        revision = adapter._append_event(second)
+        events = adapter.read_events()
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+
+        self.assertEqual(revision, 3)
+        self.assertEqual(
+            [event["event_id"] for event in events],
+            ["evt_before_seal_race", "evt_external", "evt_after_seal_race"],
+        )
+        self.assertEqual([event["expected_revision"] for event in events], [0, 1, 2])
+        self.assertGreater(len(manifest["partitions"]), 1)
+
     def test_repeated_event_is_idempotent_even_after_its_partition_is_sealed(self) -> None:
         adapter = GitHubProjectAdapter(
             self.client,
