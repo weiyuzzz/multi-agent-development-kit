@@ -3,5 +3,8 @@
 #   madk github generate-agent-credential --agent-id codex-worker-a
 # Store only the returned SHA-256 digest here. Give the raw secret to that
 # Agent through its private environment/secret manager; never commit the secret.
+#
+# Each Agent must set exactly one of github_user_id or github_installation_id.
+# Multiple Agents may share one installation ID because each has a unique secret.
 schema_version: "1.0"
 agents: []
