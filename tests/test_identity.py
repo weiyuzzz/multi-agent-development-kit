@@ -60,7 +60,7 @@ class AgentIdentityTests(unittest.TestCase):
             )
 
     def test_github_user_must_match_registered_agent(self) -> None:
-        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub user"):
+        with self.assertRaisesRegex(PolicyViolation, "does not match the authenticated GitHub identity"):
             resolve_authenticated_agent(
                 self.registry,
                 {"type": "user", "id": 42, "login": "other-user"},
