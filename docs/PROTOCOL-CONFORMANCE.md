@@ -28,7 +28,7 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Publish Assignment Packets with stable comment markers and machine-readable JSON.
 - [x] Append Ownership Events with stable idempotency keys and blob-SHA optimistic concurrency.
 - [x] Persist immutable Assignment Packet and Handoff Report JSON artifacts.
-- [x] Verify that a handoff checkpoint commit exists in its Business Repository.
+- [x] Verify that a handoff checkpoint commit exists and is equal to or an ancestor of the exact assigned branch head in its Business Repository.
 - [x] Require the stored Assignment Packet and match its project, Issue, and branch before accepting a Handoff Report.
 - [x] Bind Agent IDs to the authenticated GitHub user or App installation plus a unique per-Agent credential; treat caller-supplied actor IDs only as assertions.
 - [x] Enforce configured-Leader-only Assignment publication and assigned-Worker-only Handoff publication.
@@ -37,10 +37,11 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Retry sequential partial publication without duplicating the Ownership Event.
 - [x] Prove the checkpoint commit is equal to or an ancestor of the reported branch head; fail closed for missing branches and GitHub API errors.
 - [x] Detect duplicate marker comments on publish/read and provide read-only reconciliation of equivalent and conflicting payloads.
+- [x] Read native GitHub parent/Sub-issue relationships with repository-qualified references and enforce the configured Business Repository allowlist.
 - [ ] Guarantee exactly-once Issue comments under simultaneous publishers (not provided by the MVP; GitHub's comment POST endpoint has no idempotency key or conditional-create primitive).
 - [x] Partition the project event log into bounded, versioned files; migrate legacy JSONL without changing event IDs or order; reconstruct full history; and use SHA compare-and-swap with sealed partitions.
 - [x] Write immutable rebuildable event snapshots without rewriting or deleting authoritative event history.
-- [ ] Provide a hosted GitHub App installation lifecycle/token broker, rotation, and webhook-based revocation. The adapter can already consume externally provisioned installation tokens and bind them to installation IDs.
+- [ ] Provide a hosted GitHub App installation lifecycle/token broker, token rotation, and webhook-based revocation. The manual CLI uses user-bound tokens; the adapter accepts an installation token only when a trusted caller supplies the matching broker-verified installation ID in-process. No hosted broker or installation lifecycle service exists yet.
 - [ ] Synchronize GitHub webhooks and reconcile external changes automatically.
 
 The unchecked items are explicit limitations, not claims of current support.

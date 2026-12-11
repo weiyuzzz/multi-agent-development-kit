@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — GitHub Adapter MVP (implemented; live validation pending)
+
+- Added an authenticated standard-library GitHub REST client and manual Project Adapter CLI.
+- Added project allowlist enforcement, per-Agent credential authentication, Leader-only Assignment publication, Worker-owned Session registration, and assigned-Worker Handoffs.
+- Added immutable Assignment/Handoff artifacts, append-only Ownership Events, SHA-guarded bounded event partitions, legacy JSONL migration, and rebuildable snapshots.
+- Added checkpoint commit existence and branch-ancestry verification against the exact assigned branch head.
+- Added duplicate/conflicting Issue marker detection, idempotent sequential retries, and read-only reconciliation.
+- Added read-only native GitHub parent/Sub-issue discovery across configured Business Repositories.
+- Added fake-API coverage and Ubuntu/Windows CI. Live disposable-repository and GitHub App permission validation remain pending.
+
 ## 0.1.0 — Initial protocol foundation
 
 - Added core identity/state models and reference transition engine.

@@ -11,7 +11,6 @@ These items are intentionally not guessed in the first protocol foundation.
 | Session wake-up | Generic cross-session messaging is not guaranteed | Keep manual resume in V1; add platform-specific adapters only with supported APIs |
 | Web authentication | Tailscale plus independent login is selected, but identity provider is not | Choose local account/password or OIDC after threat-model review |
 | Windows deployment | Service runner and upgrade mechanism are not selected | Compare Windows Service, scheduled task, and local process packaging |
-| Event file partitioning | One JSONL file is simplest but grows over time | Start simple; add partitioning only when measured size/checkout performance requires it |
 | Global usage index reconciliation | Project repositories own lease truth; Global Registry is a projection | Define stale-index repair and webhook/reconciliation cadence during adapter implementation |
 | Priority suggestion workflow | User owns official priority; Leader may suggest missing priorities | Define whether suggested priority is only a comment or a dedicated metadata field |
 

@@ -13,6 +13,8 @@ multi-agent-development-kit/
 └── examples/project/.madk/
 ```
 
+The Toolkit contains protocol definitions, schemas, Skills, reference code, the manual GitHub Adapter, and fake-API tests. It is not a Project MADK Repository and does not own any project's runtime assignments or event history.
+
 ## Global Registry repository (private)
 
 ```text
@@ -35,12 +37,27 @@ Only Web-admin workflows may mutate global account lifecycle and membership mapp
     ├── project.yml
     ├── agents.yml
     ├── quota-snapshot.json
-    ├── events/events.jsonl
-    ├── snapshots/current.json
+    ├── events/
+    │   ├── manifest.json
+    │   ├── partitions/
+    │   │   └── {partition_id}.json
+    │   ├── snapshots/
+    │   │   └── {snapshot_id}.json
+    │   └── events.jsonl              # optional legacy migration backup; read-only after v2 migration
+    ├── sessions/
+    │   └── {session_id}.json
     ├── assignments/
-    └── handoffs/
+    │   └── {assignment_id}.json
+    ├── handoffs/
+    │   └── {handoff_id}.json
+    └── snapshots/
+        └── current.json              # optional rebuildable project-state projection
 ```
+
+The active GitHub Adapter event format is v2: `manifest.json` indexes ordered, bounded partitions. Only the final partition is open for appends; earlier partitions are sealed. Snapshots are immutable and rebuildable projections, not substitutes for the append-only event history. The legacy `events.jsonl` path is retained only when migrating an older project and must not be edited by an older adapter after migration.
+
+Assignment and Handoff JSON files are immutable canonical payloads. Their matching Issue comments are human-readable projections that can be reconciled. Session records are immutable identity bindings created by the adapter. A dedicated Project MADK state branch may be used when the repository default branch is protected; do not weaken production branch protection to accommodate the manual MVP.
 
 ## Business repositories
 
-Business repositories keep their own Issues, Sub-issues, branches, PRs, commits, CI, and labels. Issue references in MADK data must always be repository-qualified (`owner/repository#number`).
+Business repositories keep their own Issues, Sub-issues, branches, PRs, commits, CI, and labels. Issue references in MADK data must always be repository-qualified (`owner/repository#number`). The Project MADK Repository stores management state only; it does not mirror business source code or become the authority for business Issue/PR state.

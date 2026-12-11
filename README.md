@@ -8,14 +8,14 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 
 ## Current status
 
-**V0.1 protocol foundation + GitHub Adapter MVP.** The repository currently contains:
+**V0.1 protocol foundation complete; V0.2 GitHub Adapter MVP implemented (live disposable-repository validation pending).** The repository currently contains:
 
 - the core state model and reference transition engine;
 - cross-project account usage rules and append-only ownership event model;
 - local JSONL event storage with idempotency and revision checks;
 - versioned GitHub Ownership Event partitions, legacy JSONL migration, and immutable rebuildable snapshots;
 - a standard-library GitHub REST client;
-- a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, and detects/reconciles duplicate Issue markers;
+- a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, verifies checkpoint ancestry against the assigned branch head, and detects/reconciles duplicate Issue markers;
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
 - JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
 
@@ -145,6 +145,10 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md)
 - [GitHub App Permission Matrix](docs/GITHUB-APP-PERMISSIONS.md)
 - [Implementation Roadmap](docs/ROADMAP.md)
+- [Protocol Conformance Checklist](docs/PROTOCOL-CONFORMANCE.md)
+- [GitHub Repository Layout](docs/GITHUB-REPOSITORY-LAYOUT.md)
+- [Open Questions Before V1 Freeze](docs/OPEN-QUESTIONS.md)
+- [Changelog](CHANGELOG.md)
 
 ## Important limitations
 
