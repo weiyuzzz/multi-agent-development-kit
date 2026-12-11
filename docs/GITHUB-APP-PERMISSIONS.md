@@ -36,6 +36,8 @@ The following inventory was checked against the current adapter implementation a
 | Verify checkpoint commit existence | GET /repos/{owner}/{repo}/commits/{ref} | Business | Contents: read |
 | Resolve the assigned branch head | GET /repos/{owner}/{repo}/branches/{branch} | Business | Contents: read |
 | Verify checkpoint ancestry | GET /repos/{owner}/{repo}/compare/{basehead} | Business | Contents: read |
+| Read a sub-issue's parent | GET /repos/{owner}/{repo}/issues/{issue_number}/parent | Business | Issues: read |
+| List an Issue's sub-issues | GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues | Business | Issues: read |
 
 The adapter also probes GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that probe is unavailable, the current implementation calls GET /installation to identify an installation token. These are identity-discovery calls, not repository data permissions.
 
