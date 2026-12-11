@@ -11,6 +11,5 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
 8. Run \`python -m pytest -q\` and \`python -m compileall -q src tests\` before delivery.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
-10. When creating, rewriting, reviewing, or polishing a README in this repository, read and follow \`skills/readme-design/SKILL.md\`. For other repositories, use the installed \`readme-design\` Skill when available.
 
 The project follows: **GitHub stores facts; the Leader decides; Workers execute.**
