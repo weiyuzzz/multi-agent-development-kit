@@ -232,6 +232,11 @@ class GitHubProjectAdapter:
             raise PolicyViolation(
                 f"GitHub returned a different commit for checkpoint {checkpoint_sha}"
             )
+        branch_head_sha, branch_compare_status = self._verify_checkpoint_branch_ancestry(
+            repository,
+            report["branch"],
+            commit["sha"],
+        )
 
         handoff_id = report["handoff_id"]
         event = OwnershipEvent.create(
@@ -266,7 +271,70 @@ class GitHubProjectAdapter:
             "comment_id": comment_id,
             "comment_created": created,
             "checkpoint_verified": True,
+            "checkpoint_branch_verified": True,
+            "branch_head_commit": branch_head_sha,
+            "branch_compare_status": branch_compare_status,
         }
+
+    def _verify_checkpoint_branch_ancestry(
+        self,
+        repository: str,
+        branch_name: str,
+        checkpoint_sha: str,
+    ) -> tuple[str, str]:
+        """Require the checkpoint commit to be equal to or an ancestor of the branch head."""
+        branch_path = (
+            f"/repos/{_quote_repo(repository)}/branches/"
+            f"{quote(branch_name, safe='')}"
+        )
+        try:
+            branch = self.client.get_json(branch_path)
+        except NotFoundError as exc:
+            raise PolicyViolation(
+                f"Assigned branch {branch_name} was not found or is not accessible in {repository}"
+            ) from exc
+
+        if not isinstance(branch, dict) or branch.get("name") != branch_name:
+            raise PolicyViolation(
+                f"GitHub returned an invalid response for assigned branch {branch_name}"
+            )
+        branch_commit = branch.get("commit")
+        branch_head_sha = (
+            branch_commit.get("sha") if isinstance(branch_commit, dict) else None
+        )
+        if not isinstance(branch_head_sha, str) or not re.fullmatch(
+            r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", branch_head_sha
+        ):
+            raise PolicyViolation(
+                f"GitHub returned an invalid head commit for assigned branch {branch_name}"
+            )
+
+        comparison_path = (
+            f"/repos/{_quote_repo(repository)}/compare/"
+            f"{quote(branch_head_sha, safe='')}...{quote(checkpoint_sha, safe='')}"
+        )
+        comparison = self.client.get_json(comparison_path)
+        if not isinstance(comparison, dict):
+            raise PolicyViolation(
+                f"GitHub returned an invalid comparison for assigned branch {branch_name}"
+            )
+        if comparison.get("too_large") is True:
+            raise PolicyViolation(
+                f"GitHub comparison for assigned branch {branch_name} is too large to verify safely"
+            )
+
+        status = comparison.get("status")
+        if status not in {"identical", "behind"}:
+            if status in {"ahead", "diverged"}:
+                raise PolicyViolation(
+                    f"Checkpoint commit {checkpoint_sha} is not reachable from assigned "
+                    f"branch {branch_name} (compare status: {status})"
+                )
+            raise PolicyViolation(
+                f"GitHub returned an unknown comparison status for assigned branch "
+                f"{branch_name}: {status!r}"
+            )
+        return branch_head_sha, status
 
     def get_handoff_report(self, handoff_id: str) -> dict[str, Any]:
         _validate_id(handoff_id, "handoff_id")
