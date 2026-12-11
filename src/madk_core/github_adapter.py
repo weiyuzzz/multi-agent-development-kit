@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from .config import validate_project_config
 from .errors import ConflictError, NotFoundError, PolicyViolation
-from .github_client import GitHubClient, GitHubConflictError
+from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
 from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
 from .models import OwnershipEvent
@@ -114,8 +114,33 @@ class GitHubProjectAdapter:
         asserted_actor_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         registry = self.load_agents_registry()
-        github_user = self.client.get_json("/user")
-        actor = resolve_authenticated_agent(registry, github_user, actor_credential)
+        try:
+            github_user = self.client.get_json("/user")
+        except NotFoundError:
+            github_user = None
+        except GitHubApiError as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            github_user = None
+
+        if isinstance(github_user, dict):
+            github_identity = {
+                "type": "user",
+                "id": github_user.get("id"),
+                "login": github_user.get("login"),
+            }
+        else:
+            installation = self.client.get_json("/installation")
+            if not isinstance(installation, dict):
+                raise PolicyViolation(
+                    "GitHub did not return a valid authenticated user or App installation"
+                )
+            github_identity = {
+                "type": "installation",
+                "id": installation.get("id"),
+            }
+
+        actor = resolve_authenticated_agent(registry, github_identity, actor_credential)
         if asserted_actor_id is not None and asserted_actor_id != actor["agent_id"]:
             raise PolicyViolation(
                 "The supplied --actor-id does not match the authenticated Agent"
@@ -166,7 +191,8 @@ class GitHubProjectAdapter:
                 "session_id": session_id,
                 "agent_id": actor["agent_id"],
                 "account_id": actor["account_id"],
-                "github_user_id": actor["authenticated_github_user_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
             }
             if any(existing.get(key) != value for key, value in expected.items()):
                 raise ConflictError(
@@ -205,7 +231,8 @@ class GitHubProjectAdapter:
                 "session_id": session_id,
                 "agent_id": actor["agent_id"],
                 "account_id": actor["account_id"],
-                "github_user_id": actor["authenticated_github_user_id"],
+                "github_identity_type": actor["authenticated_identity_type"],
+                "github_identity_id": actor["authenticated_identity_id"],
                 "created_at": persisted_event["occurred_at"],
             }
             self._write_immutable_json(
