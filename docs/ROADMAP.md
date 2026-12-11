@@ -19,6 +19,7 @@
 - Versioned bounded event partitions, automatic legacy JSONL migration, full-history reconstruction, and immutable rebuildable snapshots.
 - Immutable Assignment Packet and Handoff Report storage.
 - Handoff comment publication and checkpoint commit existence check.
+- Deterministic duplicate/conflict marker detection, postflight race scans, and read-only Issue comment reconciliation.
 - CLI commands and fake-API tests.
 
 ## V1 — Human-driven operational MVP
@@ -32,7 +33,7 @@
 - Leader and Worker Skills tested on at least two agent platforms.
 - Manual Worker wake/resume remains supported and explicit.
 - Branch ancestry verification.
-- Stronger reconciliation for partial multi-resource writes and concurrent comment publication.
+- Optional hosted single-writer/GitHub App queue if strict exactly-once Issue comment serialization becomes a requirement.
 
 ## V2 — Automation assistance
 
