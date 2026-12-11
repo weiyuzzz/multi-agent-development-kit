@@ -138,16 +138,19 @@ class GitHubProjectAdapter:
         asserted_actor_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         registry = self.load_agents_registry()
+        github_user_unavailable = False
         try:
             github_user = self.client.get_json("/user")
         except NotFoundError:
+            github_user_unavailable = True
             github_user = None
         except GitHubApiError as exc:
             if exc.status_code not in {403, 404}:
                 raise
+            github_user_unavailable = True
             github_user = None
 
-        if github_user is not None:
+        if not github_user_unavailable:
             if not isinstance(github_user, dict):
                 raise PolicyViolation("GitHub returned an invalid authenticated user payload")
             if self.broker_verified_installation_id is not None:
