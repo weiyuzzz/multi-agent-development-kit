@@ -281,31 +281,40 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(self.adapter.read_events(), [])
 
     def test_handoff_requires_commit_to_exist_in_business_repository(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
         self.client.commit_sha = "b" * 40
         with self.assertRaises(NotFoundError):
             self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
-        self.assertEqual(self.adapter.read_events(), [])
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
 
     def test_handoff_report_is_persisted_and_published(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
         report = handoff_report()
         result = self.adapter.publish_handoff(report, actor_id="worker-a")
 
         self.assertTrue(result["checkpoint_verified"])
         self.assertTrue(result["comment_created"])
-        self.assertEqual(result["event_revision"], 1)
+        self.assertEqual(result["event_revision"], 2)
         self.assertEqual(self.adapter.get_handoff_report(report["handoff_id"]), report)
-        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.handed_off")
-        self.assertEqual(len(self.client.comments), 1)
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created", "assignment.handed_off"],
+        )
+        self.assertEqual(len(self.client.comments), 2)
 
     def test_repeated_handoff_publish_is_idempotent(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
         report = handoff_report()
         first = self.adapter.publish_handoff(report, actor_id="worker-a")
         second = self.adapter.publish_handoff(report, actor_id="worker-a")
 
         self.assertTrue(first["comment_created"])
         self.assertFalse(second["comment_created"])
-        self.assertEqual(len(self.adapter.read_events()), 1)
-        self.assertEqual(len(self.client.comments), 1)
+        self.assertEqual(len(self.adapter.read_events()), 2)
+        self.assertEqual(len(self.client.comments), 2)
 
     def test_invalid_assignment_points_are_rejected_before_writes(self) -> None:
         packet = assignment_packet()
@@ -321,6 +330,37 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         with self.assertRaises(PolicyViolation):
             self.adapter.publish_handoff(report, actor_id="worker-a")
         self.assertEqual(self.adapter.read_events(), [])
+
+    def test_handoff_requires_a_matching_stored_assignment(self) -> None:
+        report = handoff_report()
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_handoff(report, actor_id="worker-a")
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_handoff_rejects_a_branch_different_from_the_assignment(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        report = handoff_report()
+        report["branch"] = "feature/unrelated"
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_handoff(report, actor_id="worker-a")
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
+
+    def test_existing_assignment_comment_marker_with_different_content_is_rejected(self) -> None:
+        packet = assignment_packet()
+        self.adapter.publish_assignment(packet, actor_id="leader-a")
+        changed = dict(packet)
+        changed["goal"] = "Tampered comment payload"
+        payload = json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True)
+        self.client.comments[0]["body"] = (
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
+            "## MADK Assignment Packet\\n\\n"
+            f"~~~json\\n{payload}\\n~~~\\n"
+        )
+        with self.assertRaises(ConflictError):
+            self.adapter.publish_assignment(packet, actor_id="leader-a")
 
 
 if __name__ == "__main__":

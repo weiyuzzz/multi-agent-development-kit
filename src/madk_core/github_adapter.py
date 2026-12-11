@@ -191,6 +191,34 @@ class GitHubProjectAdapter:
 
         issue_ref = report["issue_ref"]
         self.get_issue(issue_ref, allow_closed=True)
+
+        assignment_path = f".madk/assignments/{report['assignment_id']}.json"
+        try:
+            assignment_file = self.client.get_contents(
+                self.project_repository, assignment_path, ref=self.project_branch
+            )
+        except NotFoundError as exc:
+            raise PolicyViolation(
+                f"Cannot publish handoff for unknown Assignment {report['assignment_id']}"
+            ) from exc
+        try:
+            assignment_packet = json.loads(assignment_file.content)
+        except json.JSONDecodeError as exc:
+            raise PolicyViolation(
+                f"Stored Assignment Packet {report['assignment_id']} is invalid JSON"
+            ) from exc
+        if not isinstance(assignment_packet, dict):
+            raise PolicyViolation(
+                f"Stored Assignment Packet {report['assignment_id']} must be an object"
+            )
+        _validate_assignment_packet(assignment_packet)
+        if assignment_packet["project_id"] != config["project_id"]:
+            raise PolicyViolation("Stored Assignment Packet belongs to another project")
+        if assignment_packet["issue_ref"] != issue_ref:
+            raise PolicyViolation("Handoff Issue reference does not match its Assignment Packet")
+        if assignment_packet["branch"] != report["branch"]:
+            raise PolicyViolation("Handoff branch does not match its Assignment Packet")
+
         repository, _, _ = self._resolve_issue_ref(issue_ref)
         checkpoint_sha = report["checkpoint_commit"]
         commit = self.client.get_json(
@@ -388,9 +416,16 @@ class GitHubProjectAdapter:
         for comment in self.list_issue_comments(issue_ref):
             existing_body = comment.get("body")
             if isinstance(existing_body, str) and marker in existing_body:
+                if existing_body != body:
+                    raise ConflictError(
+                        f"Existing MADK comment marker has different content: {marker}"
+                    )
                 comment_id = comment.get("id")
                 if isinstance(comment_id, int):
                     return comment_id, False
+                raise PolicyViolation(
+                    f"GitHub returned a MADK comment without a valid ID for {issue_ref}"
+                )
         repository, issue_number, _ = self._resolve_issue_ref(issue_ref)
         response = self.client.post_json(
             f"/repos/{_quote_repo(repository)}/issues/{issue_number}/comments",
