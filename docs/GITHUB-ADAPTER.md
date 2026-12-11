@@ -59,7 +59,13 @@ export GITHUB_TOKEN="YOUR_TOKEN"
 
 Never paste a real token into an Issue, PR, Skill file, or command history that is shared with other users.
 
-## 4. CLI
+## 4. Project state branch
+
+The current MVP writes the event log and immutable artifacts directly to the configured Project MADK branch through the GitHub Contents API. That branch must permit the token to write Contents.
+
+If the default branch is protected by required PR reviews, do not weaken the repository's protection just to make this MVP work. Create a dedicated state branch (for example, madk-state) with narrowly restricted write access and pass it with --project-branch madk-state. A PR-based state writer that works with protected branches is future work.
+
+## 5. CLI
 
 Install the package with optional YAML support:
 
@@ -80,6 +86,7 @@ Publish an Assignment Packet JSON file:
 ~~~bash
 madk github publish-assignment \
   --project-repository owner/project-madk \
+  --project-branch madk-state \
   --packet assignment-packet.json \
   --actor-id leader-agent
 ~~~
@@ -89,13 +96,14 @@ Publish a Handoff Report JSON file:
 ~~~bash
 madk github publish-handoff \
   --project-repository owner/project-madk \
+  --project-branch madk-state \
   --report handoff-report.json \
   --actor-id worker-agent
 ~~~
 
 Optional connection arguments:
 
-- **--project-branch main** selects the branch containing Project MADK state. Omit to use the repository default branch.
+- **--project-branch madk-state** selects the branch containing Project MADK state. Omit to use the repository default branch.
 - **--config-path .madk/project.yml** selects a non-default config path.
 - **--token-env MADK_GITHUB_TOKEN** reads a different environment variable.
 - **--api-url https://api.github.com** selects the GitHub REST API base URL.
@@ -103,7 +111,7 @@ Optional connection arguments:
 
 The CLI accepts JSON Assignment Packets and Handoff Reports. The project config may be YAML or JSON.
 
-## 5. Python API
+## 6. Python API
 
 ~~~python
 import os
@@ -114,7 +122,7 @@ client = GitHubClient(os.environ["GITHUB_TOKEN"])
 project = GitHubProjectAdapter(
     client,
     "owner/project-madk",
-    project_branch="main",
+    project_branch="madk-state",
 )
 
 issue = project.get_issue("owner/business-repository#123")
@@ -127,7 +135,7 @@ handoff = project.publish_handoff(report, actor_id="worker-agent")
 print(handoff)
 ~~~
 
-## 6. Assignment Packet comments
+## 7. Assignment Packet comments
 
 The adapter posts an Issue comment with a stable HTML marker and a JSON payload. The outer four-tilde fence below is only for showing the nested comment example:
 
@@ -142,7 +150,7 @@ The adapter posts an Issue comment with a stable HTML marker and a JSON payload.
 
 Workers can retrieve a specific packet by calling get_assignment_packet(issue_ref, assignment_id). The marker is stable across retries, so sequential retries find the existing comment instead of posting another one.
 
-## 7. Ownership Event writes and concurrency
+## 8. Ownership Event writes and concurrency
 
 The event log remains append-only. The adapter:
 
@@ -160,7 +168,7 @@ Sequential retries are idempotent. Two truly simultaneous publishers can still r
 
 The current JSONL implementation has a conservative 900 KB limit because it reads and updates the event log through the GitHub Contents API. Partitioning/compaction must be implemented before a project approaches that limit.
 
-## 8. Handoff verification
+## 9. Handoff verification
 
 A Handoff Report is rejected unless:
 
@@ -171,7 +179,7 @@ A Handoff Report is rejected unless:
 
 The current MVP verifies that the commit object exists in the Business Repository. It does not yet prove that the commit is reachable from the reported branch. A later adapter version should add branch ancestry verification before treating that as a stronger guarantee.
 
-## 9. Safe test strategy
+## 10. Safe test strategy
 
 All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
 

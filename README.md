@@ -94,16 +94,18 @@ madk github validate-issue \
   --issue owner/business-repository#123
 ~~~
 
-Publish an Assignment Packet or Handoff Report from a JSON file:
+Publish an Assignment Packet or Handoff Report from a JSON file. Use a dedicated writable state branch if the Project MADK default branch is protected:
 
 ~~~bash
 madk github publish-assignment \
   --project-repository owner/project-madk \
+  --project-branch madk-state \
   --packet assignment-packet.json \
   --actor-id leader-agent
 
 madk github publish-handoff \
   --project-repository owner/project-madk \
+  --project-branch madk-state \
   --report handoff-report.json \
   --actor-id worker-agent
 ~~~
@@ -125,6 +127,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 
 - The Python state engine is an in-memory reference implementation, not a hosted coordinator.
 - The GitHub Adapter is a manual REST client, not a GitHub App or webhook-driven service.
+- The adapter writes directly to the configured Project MADK branch. Do not weaken required PR protection on a production default branch; use a restricted state branch until a PR-based writer exists.
 - Project event writes use the GitHub Contents API with SHA-based optimistic concurrency. The event JSONL file is conservatively limited to 900 KB; partitioning/compaction is not implemented yet.
 - Publishing an event, immutable artifact, and Issue comment is not one distributed transaction. Sequential retries repair partial publication; simultaneous comment publishers can still create duplicate marker comments.
 - Handoff validation verifies that the checkpoint commit exists in the Business Repository, but does not yet verify branch ancestry.
