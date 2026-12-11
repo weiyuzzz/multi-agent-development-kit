@@ -389,6 +389,23 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.adapter.read_events()), 1)
         self.assertEqual(len(self.client.comments), 1)
 
+    def test_existing_comment_with_equivalent_json_formatting_is_idempotent(self) -> None:
+        packet = assignment_packet()
+        first = self.publish_assignment(packet)
+        payload = json.dumps(packet, ensure_ascii=False, indent=4)
+        self.client.comments[0]["body"] = (
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\n"
+            "## Alternate heading\n\n"
+            f"~~~json\n{payload}\n~~~\n"
+        )
+
+        second = self.publish_assignment(packet)
+
+        self.assertFalse(second["comment_created"])
+        self.assertEqual(second["comment_status"], "existing")
+        self.assertEqual(first["comment_id"], second["comment_id"])
+        self.assertEqual(len(self.client.comments), 1)
+
     def test_assignment_comment_race_is_detected_after_post(self) -> None:
         self.client.inject_comment_race = True
 
@@ -769,6 +786,10 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertIn(
             (PROJECT_REPOSITORY, ".madk/assignments/asg_123456789abc.json"),
             self.client.files,
+        )
+        self.assertEqual(
+            self.adapter.get_assignment_packet(ISSUE_REF, "asg_123456789abc"),
+            assignment_packet(),
         )
 
         result = self.publish_assignment(assignment_packet())
