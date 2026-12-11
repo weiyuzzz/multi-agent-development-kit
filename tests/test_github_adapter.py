@@ -1081,6 +1081,15 @@ class GitHubProjectAdapterTests(unittest.TestCase):
                         broker_verified_installation_id=invalid_id,
                     )
 
+    def test_malformed_successful_user_response_does_not_fall_back_to_broker_identity(self) -> None:
+        self.client.authenticated_user = None
+        adapter = self.make_installation_adapter()
+
+        with self.assertRaisesRegex(PolicyViolation, "invalid authenticated user payload"):
+            adapter._authenticate_actor(
+                INSTALLATION_CREDENTIAL, "worker-installation"
+            )
+
     def test_installation_context_rejects_user_bound_token_identity_mismatch(self) -> None:
         adapter = self.make_installation_adapter()
 
