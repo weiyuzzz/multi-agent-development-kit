@@ -101,8 +101,8 @@ If an adapter cannot read quota or wake a session, it must report that limitatio
 
 ## 7. Current GitHub Adapter boundary
 
-The first GitHub Adapter is a manual REST client in the MADK Toolkit. It reads Project MADK configuration, enforces the configured Business Repository allowlist, reads Issues/comments, publishes Assignment Packets and Handoff Reports, and records Ownership Events.
+The first GitHub Adapter is a manual REST client in the MADK Toolkit. It reads Project MADK configuration and the project-scoped Agent Registry, enforces the configured Business Repository allowlist, authenticates the GitHub user plus a unique per-Agent MADK credential, registers Sessions, enforces Leader-only Assignment publication and assigned-Worker Handoff publication, and records Ownership Events.
 
-It accepts a fine-grained token from an environment variable. It does not manage token installation/rotation, webhook delivery, GitHub App permissions, Web authentication, or repository provisioning. The adapter validates that a handoff checkpoint commit exists in the Business Repository but does not yet prove that the commit is an ancestor of the reported branch.
+The adapter accepts a user-bound GitHub token and a per-Agent secret from environment variables. The raw Agent secret is never stored in GitHub; only its SHA-256 digest is kept in the Web/admin-owned `.madk/agents.yml`. A shared GitHub user can map to multiple Agent records because each Agent has a distinct secret. `--actor-id` is only a checked assertion, not an identity source. GitHub App installation tokens without a user identity are not accepted for writes in this version. The adapter does not manage token installation/rotation, webhook delivery, Web authentication, or repository provisioning. MADK role checks apply through the adapter; direct GitHub API writes by a holder of a broad write token remain outside this client-side authorization boundary. Handoff checkpoint existence and branch ancestry are verified before accepting a report.
 
 The Global Registry and Web service remain separate future components. Project Leaders must never be given another project's private management data.
