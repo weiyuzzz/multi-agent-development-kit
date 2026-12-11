@@ -5,7 +5,7 @@
 
 ## Context
 
-The GitHub Adapter now supports authenticated user tokens and GitHub App installation tokens, but the exact GitHub App permission set had not been derived from its concrete REST endpoints. Production V1 must not request broad organization or repository permissions by default.
+The manual GitHub Adapter CLI uses user-bound tokens. A future trusted service integration may use GitHub App installation tokens with broker-verified identity metadata. The exact GitHub App permission set must be derived from concrete REST endpoints. Production V1 must not request broad organization or repository permissions by default.
 
 ## Decision
 
@@ -28,11 +28,21 @@ Mint tokens with explicit repository IDs and permission subsets. Do not rely on 
 
 ## Identity compatibility
 
-The current adapter's installation identity fallback calls GET /installation. The documented installation-token endpoint list does not include this path, while the similarly named GET /app/installations/{installation_id} endpoint is JWT-only. This path must be tested with a disposable real installation token. If unsupported, the trusted broker must supply verified installation metadata; the adapter must not trust an arbitrary caller-supplied installation ID.
+GitHub's authenticated-App installation lookup endpoints (including GET /app/installations/{installation_id} and GET /repos/{owner}/{repo}/installation) require an App JWT and cannot be called with an installation access token. GET /installation/repositories is available to installation tokens for repository visibility, but repository enumeration is not treated as proof of the token's installation identity.
+
+Therefore:
+
+- The adapter never calls GET /installation.
+- User-bound tokens are identified through GET /user.
+- Installation tokens are accepted by the Python adapter only when the trusted token broker supplies `broker_verified_installation_id` in-process after minting that exact token for the same installation.
+- This value must never come from a CLI flag, environment variable, Agent input, or repository-controlled configuration.
+- The manual CLI supports user-bound tokens only and fails closed when GET /user is unavailable.
+
+The adapter cannot independently cryptographically verify the broker's assertion; the trust boundary is the in-process service that both mints the token and constructs the adapter. The future broker must preserve that binding and must not forward an installation ID supplied by the Worker.
 
 ## Consequences and validation
 
 - The permission baseline is documented, not yet live-proven.
-- A disposable GitHub App installation and disposable Project/Business repositories are required to verify actual access and the installation identity probe.
-- The current one-token CLI is not yet able to enforce the future two-token boundary; that requires separate GitHubClient instances or an equivalent broker integration.
+- A disposable GitHub App installation and disposable Project/Business repositories are required to verify actual endpoint permissions, token repository/permission narrowing, and the broker-to-adapter identity binding.
+- The current one-token CLI is not able to enforce the future two-token boundary; that requires separate GitHubClient instances or an equivalent broker integration.
 - Future endpoint additions require updating the permission matrix and the live smoke-test plan before requesting additional scopes.

@@ -159,7 +159,6 @@ class FakeGitHubClient:
             ),
         }
         self.authenticated_user = {"id": GITHUB_USER_ID, "login": "weiyuzzz"}
-        self.authenticated_installation = {"id": 987654}
         self.user_api_error: Exception | None = None
         self.issue = {
             "id": 1200,
@@ -251,8 +250,6 @@ class FakeGitHubClient:
             if self.user_api_error is not None:
                 raise self.user_api_error
             return deepcopy(self.authenticated_user)
-        if path == "/installation":
-            return deepcopy(self.authenticated_installation)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12":
             return deepcopy(self.issue)
         if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/parent":
@@ -320,6 +317,15 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             PROJECT_REPOSITORY,
             config_path=".madk/project.json",
             agents_path=".madk/agents.json",
+        )
+
+    def make_installation_adapter(self, installation_id: int = 987654) -> GitHubProjectAdapter:
+        return GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            broker_verified_installation_id=installation_id,
         )
 
     def allow_business_repositories(self, *repositories: str) -> None:
@@ -1018,26 +1024,106 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(actor["agent_id"], "worker-b")
         self.assertEqual(actor["authenticated_github_user_id"], GITHUB_USER_ID)
 
-    def test_github_app_installation_token_resolves_agent_identity(self) -> None:
+    def test_installation_token_fails_closed_without_broker_verified_identity(self) -> None:
         self.client.user_api_error = GitHubApiError(
             "installation token cannot read /user", status_code=403, path="/user"
         )
-        actor, _ = self.adapter._authenticate_actor(
+
+        with self.assertRaisesRegex(PolicyViolation, "broker-verified"):
+            self.adapter.register_session(
+                "session-app-worker",
+                actor_credential=INSTALLATION_CREDENTIAL,
+                actor_id="worker-installation",
+            )
+
+        self.assertEqual(self.client.put_count, 0)
+        self.assertNotIn(
+            (PROJECT_REPOSITORY, ".madk/sessions/session-app-worker.json"),
+            self.client.files,
+        )
+        self.assertEqual([path for path, _ in self.client.get_json_calls], ["/user"])
+
+    def test_github_app_installation_token_uses_broker_verified_identity(self) -> None:
+        self.client.user_api_error = GitHubApiError(
+            "installation token cannot read /user", status_code=403, path="/user"
+        )
+        adapter = self.make_installation_adapter()
+
+        actor, _ = adapter._authenticate_actor(
             INSTALLATION_CREDENTIAL, "worker-installation"
         )
+
         self.assertEqual(actor["agent_id"], "worker-installation")
         self.assertEqual(actor["authenticated_identity_type"], "installation")
         self.assertEqual(actor["authenticated_identity_id"], 987654)
+        self.assertEqual([path for path, _ in self.client.get_json_calls], ["/user"])
 
-    def test_github_app_installation_session_registration_persists_installation_identity(self) -> None:
+    def test_github_app_installation_token_uses_broker_identity_after_user_endpoint_404(self) -> None:
+        self.client.user_api_error = GitHubApiError(
+            "installation token cannot read /user", status_code=404, path="/user"
+        )
+        adapter = self.make_installation_adapter()
+
+        actor, _ = adapter._authenticate_actor(
+            INSTALLATION_CREDENTIAL, "worker-installation"
+        )
+
+        self.assertEqual(actor["authenticated_identity_type"], "installation")
+        self.assertEqual(actor["authenticated_identity_id"], 987654)
+
+    def test_installation_adapter_rejects_invalid_broker_verified_identity(self) -> None:
+        for invalid_id in (True, False, 0, -1, "987654"):
+            with self.subTest(installation_id=invalid_id):
+                with self.assertRaises(ValueError):
+                    GitHubProjectAdapter(
+                        self.client,
+                        PROJECT_REPOSITORY,
+                        broker_verified_installation_id=invalid_id,
+                    )
+
+    def test_malformed_successful_user_response_does_not_fall_back_to_broker_identity(self) -> None:
+        self.client.authenticated_user = None
+        adapter = self.make_installation_adapter()
+
+        with self.assertRaisesRegex(PolicyViolation, "invalid authenticated user payload"):
+            adapter._authenticate_actor(
+                INSTALLATION_CREDENTIAL, "worker-installation"
+            )
+
+    def test_installation_context_rejects_user_bound_token_identity_mismatch(self) -> None:
+        adapter = self.make_installation_adapter()
+
+        with self.assertRaisesRegex(PolicyViolation, "authenticated as a GitHub user"):
+            adapter._authenticate_actor(
+                INSTALLATION_CREDENTIAL, "worker-installation"
+            )
+
+    def test_expired_or_invalid_token_401_is_not_treated_as_installation_identity(self) -> None:
+        self.client.user_api_error = GitHubApiError(
+            "Bad credentials", status_code=401, path="/user"
+        )
+        adapter = self.make_installation_adapter()
+
+        with self.assertRaises(GitHubApiError) as caught:
+            adapter._authenticate_actor(
+                INSTALLATION_CREDENTIAL, "worker-installation"
+            )
+
+        self.assertEqual(caught.exception.status_code, 401)
+        self.assertEqual([path for path, _ in self.client.get_json_calls], ["/user"])
+
+    def test_github_app_installation_session_registration_persists_broker_identity(self) -> None:
         self.client.user_api_error = GitHubApiError(
             "installation token cannot read /user", status_code=403, path="/user"
         )
-        result = self.adapter.register_session(
+        adapter = self.make_installation_adapter()
+
+        result = adapter.register_session(
             "session-app-worker",
             actor_credential=INSTALLATION_CREDENTIAL,
             actor_id="worker-installation",
         )
+
         self.assertEqual(result["agent_id"], "worker-installation")
         session = json.loads(
             self.client.get_contents(

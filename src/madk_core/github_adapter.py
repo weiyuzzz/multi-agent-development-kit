@@ -49,6 +49,7 @@ class GitHubProjectAdapter:
         project_branch: str | None = None,
         config_path: str | None = None,
         agents_path: str | None = None,
+        broker_verified_installation_id: int | None = None,
         max_conflict_retries: int = _MAX_CONTENTS_RETRIES,
         event_partition_size_bytes: int = _DEFAULT_EVENT_PARTITION_BYTES,
     ) -> None:
@@ -57,6 +58,16 @@ class GitHubProjectAdapter:
         self.project_branch = project_branch
         self.config_path = config_path
         self.agents_path = agents_path
+        if broker_verified_installation_id is not None and (
+            isinstance(broker_verified_installation_id, bool)
+            or not isinstance(broker_verified_installation_id, int)
+            or broker_verified_installation_id <= 0
+        ):
+            raise ValueError("broker_verified_installation_id must be a positive integer")
+        # This value is trusted in-process context from the token broker that minted
+        # this exact token. Never populate it from CLI, environment, Agent input, or
+        # repository configuration.
+        self.broker_verified_installation_id = broker_verified_installation_id
         if max_conflict_retries < 1:
             raise ValueError("max_conflict_retries must be at least one")
         if not 512 <= event_partition_size_bytes <= 512_000:
@@ -127,30 +138,42 @@ class GitHubProjectAdapter:
         asserted_actor_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         registry = self.load_agents_registry()
+        github_user_unavailable = False
         try:
             github_user = self.client.get_json("/user")
         except NotFoundError:
+            github_user_unavailable = True
             github_user = None
         except GitHubApiError as exc:
             if exc.status_code not in {403, 404}:
                 raise
+            github_user_unavailable = True
             github_user = None
 
-        if isinstance(github_user, dict):
+        if not github_user_unavailable:
+            if not isinstance(github_user, dict):
+                raise PolicyViolation("GitHub returned an invalid authenticated user payload")
+            if self.broker_verified_installation_id is not None:
+                raise PolicyViolation(
+                    "The token authenticated as a GitHub user, but broker-verified "
+                    "installation context was supplied; refusing the identity mismatch"
+                )
             github_identity = {
                 "type": "user",
                 "id": github_user.get("id"),
                 "login": github_user.get("login"),
             }
         else:
-            installation = self.client.get_json("/installation")
-            if not isinstance(installation, dict):
+            if self.broker_verified_installation_id is None:
                 raise PolicyViolation(
-                    "GitHub did not return a valid authenticated user or App installation"
+                    "GitHub token did not authenticate as a user and no broker-verified "
+                    "App installation ID was supplied. The manual CLI supports "
+                    "user-bound tokens only; installation tokens require the trusted "
+                    "token-broker integration."
                 )
             github_identity = {
                 "type": "installation",
-                "id": installation.get("id"),
+                "id": self.broker_verified_installation_id,
             }
 
         actor = resolve_authenticated_agent(registry, github_identity, actor_credential)

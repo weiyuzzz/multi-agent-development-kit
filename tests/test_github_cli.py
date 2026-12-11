@@ -80,6 +80,20 @@ class GitHubCliTests(unittest.TestCase):
         self.assertEqual(args.agent_credential_env, "MADK_AGENT_CREDENTIAL")
         self.assertIsNone(args.actor_id)
 
+    def test_cli_does_not_expose_an_installation_id_override(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "register-session",
+                "--project-repository",
+                "acme/project-madk",
+                "--session-id",
+                "session-worker-a",
+            ]
+        )
+        self.assertFalse(hasattr(args, "installation_id"))
+        self.assertFalse(hasattr(args, "installation_id_env"))
+
     def test_generate_agent_credential_command_needs_no_github_connection(self) -> None:
         args = build_parser().parse_args(
             ["github", "generate-agent-credential", "--agent-id", "worker-a"]

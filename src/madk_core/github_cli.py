@@ -100,7 +100,7 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--project-branch", help="Project MADK branch; defaults to the repository default branch")
     parser.add_argument("--config-path", help="Project config path; defaults to .madk/project.yml/.yaml/.json")
     parser.add_argument("--agents-path", help="Agent Registry path; defaults to .madk/agents.yml/.yaml/.json")
-    parser.add_argument("--token-env", default="GITHUB_TOKEN", help="Environment variable containing the GitHub token")
+    parser.add_argument("--token-env", default="GITHUB_TOKEN", help="Environment variable containing a GitHub token; manual Agent-authenticated writes require a user-bound token")
     parser.add_argument(
         "--agent-credential-env",
         default="MADK_AGENT_CREDENTIAL",

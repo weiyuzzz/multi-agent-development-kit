@@ -5,6 +5,8 @@
 # Agent through its private environment/secret manager; never commit the secret.
 #
 # Each Agent must set exactly one of github_user_id or github_installation_id.
+# The manual CLI uses github_user_id. Installation IDs are only used by a trusted
+# service integration that passes matching broker-verified metadata in-process.
 # Multiple Agents may share one installation ID because each has a unique secret.
 schema_version: "1.0"
 agents: []
