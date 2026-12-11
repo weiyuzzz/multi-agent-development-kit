@@ -37,7 +37,8 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Retry sequential partial publication without duplicating the Ownership Event.
 - [x] Prove the checkpoint commit is equal to or an ancestor of the reported branch head; fail closed for missing branches and GitHub API errors.
 - [ ] Guarantee exactly-once Issue comments under simultaneous publishers.
-- [ ] Partition/compact the project event log before it reaches the Contents API size limit.
+- [x] Partition the project event log into bounded, versioned files; migrate legacy JSONL without changing event IDs or order; reconstruct full history; and use SHA compare-and-swap with sealed partitions.
+- [x] Write immutable rebuildable event snapshots without rewriting or deleting authoritative event history.
 - [ ] Provide a hosted GitHub App installation lifecycle/token broker, rotation, and webhook-based revocation. The adapter can already consume externally provisioned installation tokens and bind them to installation IDs.
 - [ ] Synchronize GitHub webhooks and reconcile external changes automatically.
 
