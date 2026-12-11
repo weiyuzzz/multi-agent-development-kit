@@ -5,7 +5,7 @@ These items are intentionally not guessed in the first protocol foundation.
 | Item | Why it remains open | Required decision/validation |
 |---|---|---|
 | Unknown Session timeout | Different platforms report status at different cadences | Define per-platform heartbeat expectations and per-project override bounds |
-| GitHub App permissions | Exact permission set depends on actual endpoints and repo scope | Build a permission matrix and test on a disposable repository |
+| GitHub App permissions | The current-adapter matrix and endpoint inventory are documented in [GITHUB-APP-PERMISSIONS.md](GITHUB-APP-PERMISSIONS.md); the live disposable-installation test and installation identity probe remain unverified | Validate the documented matrix on disposable repositories and resolve the current GET /installation identity-probe compatibility question |
 | Cross-repository Sub-issues | GitHub UI/API capabilities may differ by relationship type | Verify supported GraphQL/REST operations; fall back to native links plus MADK dependency records |
 | Quota adapters | Not every coding-agent platform exposes a reliable quota API | Implement only documented/readable sources; otherwise record reported/estimated/unknown |
 | Session wake-up | Generic cross-session messaging is not guaranteed | Keep manual resume in V1; add platform-specific adapters only with supported APIs |
