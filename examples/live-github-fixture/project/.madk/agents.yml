@@ -1,0 +1,24 @@
+# Template only. Replace the GitHub user ID and all credential digests.
+# Generate unique credentials with:
+#   madk github generate-agent-credential --agent-id live-leader
+#   madk github generate-agent-credential --agent-id live-worker
+#   madk github generate-agent-credential --agent-id live-disabled-worker
+# Store raw Leader/Worker credentials only in local secret storage.
+# For the disabled identity, retain only its digest and discard the raw secret.
+schema_version: "1.0"
+agents:
+  - agent_id: live-leader
+    account_id: live-leader-account
+    github_user_id: 12345678
+    credential_sha256: "REPLACE_WITH_LIVE_LEADER_SHA256"
+    status: enabled
+  - agent_id: live-worker
+    account_id: live-worker-account
+    github_user_id: 12345678
+    credential_sha256: "REPLACE_WITH_LIVE_WORKER_SHA256"
+    status: enabled
+  - agent_id: live-disabled-worker
+    account_id: live-disabled-worker-account
+    github_user_id: 12345678
+    credential_sha256: "REPLACE_WITH_LIVE_DISABLED_SHA256"
+    status: disabled

@@ -1,0 +1,18 @@
+schema_version: "1.0"
+project_id: madk-live-integration
+name: MADK Live GitHub Integration Fixture
+leader:
+  agent_id: live-leader
+  mode: manager_only
+repositories:
+  - full_name: OWNER/madk-live-business
+    role: primary
+    default_branch: main
+policies:
+  max_active_per_worker: 1
+  max_reserved_per_worker: 1
+  account_usage_index: global_registry
+  max_active_per_account_per_project: 1
+  cross_project_active_allowed: true
+  leader_dispatch_mode: serial_during_pr_review
+  unknown_session_releases_lease: false
