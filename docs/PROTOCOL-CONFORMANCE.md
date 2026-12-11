@@ -38,7 +38,7 @@ The current GitHub Adapter provides these operational capabilities:
 - [x] Prove the checkpoint commit is equal to or an ancestor of the reported branch head; fail closed for missing branches and GitHub API errors.
 - [ ] Guarantee exactly-once Issue comments under simultaneous publishers.
 - [ ] Partition/compact the project event log before it reaches the Contents API size limit.
-- [ ] Authenticate through a GitHub App installation broker with actor-aware user binding instead of a user-bound token.
+- [ ] Provide a hosted GitHub App installation lifecycle/token broker, rotation, and webhook-based revocation. The adapter can already consume externally provisioned installation tokens and bind them to installation IDs.
 - [ ] Synchronize GitHub webhooks and reconcile external changes automatically.
 
 The unchecked items are explicit limitations, not claims of current support.
