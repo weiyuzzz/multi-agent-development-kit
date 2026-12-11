@@ -1,0 +1,118 @@
+# GitHub App Permission Matrix
+
+- Status: Proposed minimum permission set for the current GitHub Adapter.
+- Scope: Existing GitHubClient and GitHubProjectAdapter REST calls only.
+- Live validation: Pending a disposable GitHub App installation and disposable repositories.
+
+This document is an endpoint-derived permission contract, not a claim that a hosted GitHub App broker or production installation flow already exists.
+
+## 1. Minimum repository permissions
+
+| Repository type | Metadata | Contents | Issues | Purpose |
+|---|---|---|---|---|
+| Project MADK Repository | Read (GitHub baseline) | **Read and write** | None | Read project configuration and Agent Registry; read/write Sessions, event manifest/partitions, immutable Assignment/Handoff artifacts, and snapshots. |
+| Business Repositories | Read (GitHub baseline) | **Read** | **Read and write** | Read Issues/comments; publish Assignment/Handoff comments; verify checkpoint commits, assigned branch heads, and commit ancestry. |
+
+GitHub App installations have repository-scoped permissions. Metadata read is the baseline repository permission. The matrix above is the minimum required by the current adapter's repository operations:
+
+- Project MADK state is stored through the Contents API, so the Project MADK Repository needs Contents read/write.
+- Business Issue lookup and comment publication use the Issues API, so Business Repositories need Issues read/write.
+- Handoff verification reads commits, branches, and compare results, so Business Repositories need Contents read.
+- The current adapter does not need Business Repository Contents write.
+
+Do not grant repository Administration, Pull requests, Webhooks, Workflows, Actions, Members, or other permissions for the current adapter. Add a permission only when a new, reviewed endpoint requires it.
+
+## 2. Current endpoint inventory
+
+The following inventory was checked against the current adapter implementation and GitHub's official GitHub App permission reference.
+
+| Adapter operation | REST endpoint | Repository | Minimum permission |
+|---|---|---|---|
+| Load project configuration, Agent Registry, event manifest/partitions, Sessions, Assignment/Handoff artifacts, snapshots | GET /repos/{owner}/{repo}/contents/{path} | Project MADK | Contents: read |
+| Create/update the project state files listed above | PUT /repos/{owner}/{repo}/contents/{path} | Project MADK | Contents: write |
+| Resolve a repository-qualified Business Issue and reject PRs | GET /repos/{owner}/{repo}/issues/{issue_number} | Business | Issues: read |
+| List all pages of Issue comments and reconcile markers | GET /repos/{owner}/{repo}/issues/{issue_number}/comments | Business | Issues: read |
+| Publish Assignment Packet and Handoff Report comments | POST /repos/{owner}/{repo}/issues/{issue_number}/comments | Business | Issues: write |
+| Verify checkpoint commit existence | GET /repos/{owner}/{repo}/commits/{ref} | Business | Contents: read |
+| Resolve the assigned branch head | GET /repos/{owner}/{repo}/branches/{branch} | Business | Contents: read |
+| Verify checkpoint ancestry | GET /repos/{owner}/{repo}/compare/{basehead} | Business | Contents: read |
+
+The adapter also probes GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that probe is unavailable, the current implementation calls GET /installation to identify an installation token. These are identity-discovery calls, not repository data permissions.
+
+**Installation identity compatibility is not yet live-verified:** the official list of REST endpoints available to installation access tokens includes GET /installation/repositories and DELETE /installation/token, but does not list GET /installation. Do not confuse this with GET /app/installations/{installation_id}, which GitHub documents as JWT-only and unavailable to installation access tokens. The existing GET /installation fallback must be tested with a real disposable installation token; if it is not supported, the future trusted token broker must provide the installation ID as verified metadata rather than guessing it or accepting an untrusted caller assertion.
+
+## 3. Installation and token scoping
+
+Install the GitHub App on **selected repositories**, not every repository in an organization, unless the product explicitly needs organization-wide access. The selected set should contain only:
+
+- the relevant Project MADK Repository; and
+- the Business Repositories listed in that project's allowlist.
+
+GitHub installation access tokens can be narrowed to a repository subset and a permission subset when they are minted. If the repository list or permissions are omitted, the token inherits the installation's full repository access and granted permissions. A token cannot receive a permission that the App installation itself was not granted. Installation tokens expire after one hour.
+
+### Current manual adapter limitation
+
+The current CLI uses one GITHUB_TOKEN for both the Project MADK Repository and Business Repositories. A single token therefore needs the combined permissions shown in the matrix. That means the token may carry Contents write while it is also used against Business Repositories, even though the Business Repository operations only need Contents read.
+
+### Recommended future broker design
+
+The hosted Web/token broker should mint separate, explicitly narrowed installation tokens:
+
+| Token | Repository selection | Token permissions |
+|---|---|---|
+| Project-state token | One Project MADK Repository ID | Contents: write |
+| Business-operation token | Only the configured Business Repository IDs | Contents: read; Issues: write |
+
+The App installation must be granted the superset of those permissions, but each minted token should receive only the permissions and repository IDs needed for its job. Refactor the adapter to use separate clients/tokens before claiming this narrower runtime boundary. Do not give every Worker a shared, broad installation token and assume the MADK client-side role check is a server-enforced security boundary.
+
+The App private key and JWT signing capability belong only in the trusted Web/token broker. Agents should receive short-lived installation tokens with the smallest practical repository/permission scope, plus their unique MADK Agent credential. Never persist raw tokens or private keys in project files, Issues, PRs, logs, or Skills.
+
+## 4. Webhook and future-feature boundaries
+
+Receiving GitHub App webhook deliveries is configured through the GitHub App's event subscriptions and webhook URL/secret. The current adapter does not create or manage repository webhook objects through the repository Hooks REST API, so it does not need the repository Webhooks permission.
+
+If a future component creates, reads, updates, or deletes repository webhook objects through REST, add Webhooks read/write only to that component and only on the repositories where it operates.
+
+The following future features are outside this matrix and must have their own endpoint/permission review before implementation:
+
+- PR review, merge, or branch-management operations;
+- repository creation or repository settings changes;
+- organization membership and account administration;
+- repository webhook management through REST;
+- Actions/Workflow inspection or dispatch;
+- Global Registry synchronization and Web administration.
+
+Do not pre-grant those scopes merely because they appear on the V1/V2 roadmap.
+
+## 5. Disposable-installation validation checklist
+
+This live validation requires an administrator-created test GitHub App and two disposable repositories. It has not been performed as part of the current documentation-only task.
+
+1. Create a test Project MADK Repository and a test Business Repository. Do not use production/customer repositories.
+2. Configure a test GitHub App with Metadata read, Contents read/write, and Issues read/write. Install it on only those two repositories.
+3. Mint an installation token explicitly restricted to those repository IDs and permissions.
+4. Verify Project MADK configuration and event/artifact Contents reads, then perform an isolated write on a temporary test branch.
+5. Verify Business Issue and comment reads, then post a clearly marked test comment to a disposable Issue.
+6. Verify commit, branch, and compare reads used by Handoff ancestry validation.
+7. Mint a deliberately narrower token and confirm the excluded repository and write operations are denied. Do not broaden permissions just to make a failing test pass.
+8. Record the exact endpoint, response status, installation repository selection, granted token permissions, and any X-Accepted-GitHub-Permissions response header. Never record the token itself.
+9. Separately test the current GET /installation identity probe with an installation token. If it fails, track the trusted broker/identity metadata fix before enabling installation-token authentication in production.
+
+## 6. Diagnosing permission failures
+
+GitHub REST responses can include X-Accepted-GitHub-Permissions, which identifies the permission set accepted by an endpoint. When a request fails:
+
+- inspect the endpoint and the response's accepted-permissions header;
+- verify that the App installation includes the target repository;
+- verify that the token was minted with the needed repository IDs and permission subset;
+- distinguish missing installation access, missing token permission, branch protection, and repository policy failures;
+- do not respond by granting broad Administration or organization permissions without an endpoint-specific reason.
+
+Never log the Authorization header, raw installation token, App private key, or MADK Agent credential.
+
+## 7. Official references
+
+- [Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
+- [Endpoints available for GitHub App installation access tokens](https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-installation-access-tokens)
+- [Authenticating as a GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
+- [Generating an installation access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)

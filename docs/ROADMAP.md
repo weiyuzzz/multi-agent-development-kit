@@ -24,7 +24,8 @@
 
 ## V1 — Human-driven operational MVP
 
-- GitHub App integration and installation permissions for authorized repositories.
+- GitHub App integration and installation permissions for authorized repositories; the current-adapter least-privilege matrix is documented, with live disposable-installation validation pending.
+- Trusted token broker that mints repository-scoped, permission-narrowed installation tokens; keep the App private key/JWT capability server-side.
 - Global Registry and Project MADK Repository adapters with a documented sync/reconciliation workflow.
 - Windows service with SQLite read cache.
 - Tailscale + independent Web login.

@@ -136,6 +136,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - [Global Resource Protocol](docs/GLOBAL-RESOURCE-PROTOCOL.md)
 - [Data Model](docs/DATA-MODEL.md)
 - [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md)
+- [GitHub App Permission Matrix](docs/GITHUB-APP-PERMISSIONS.md)
 - [Implementation Roadmap](docs/ROADMAP.md)
 
 ## Important limitations
