@@ -30,13 +30,5 @@
     "legacy_source_sha": { "type": ["string", "null"], "minLength": 1 },
     "legacy_event_count": { "type": "integer", "minimum": 0 }
   },
-  "allOf": [
-    {
-      "properties": {
-        "partitions": { "contains": { "const": "___never___" } }
-      },
-      "not": {}
-    }
-  ],
   "additionalProperties": false
 }
