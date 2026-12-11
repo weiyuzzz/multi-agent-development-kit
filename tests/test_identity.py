@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest
+from copy import deepcopy
 
 from madk_core.errors import PolicyViolation
 from madk_core.identity import (
@@ -108,6 +109,21 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertTrue(any(
             "agent_id is duplicated" in error
             for error in validate_agents_registry(self.registry)
+        ))
+
+    def test_registry_rejects_both_or_neither_github_principal(self) -> None:
+        both = deepcopy(self.registry)
+        both["agents"][0]["github_installation_id"] = 987654
+        self.assertTrue(any(
+            "must set exactly one" in error
+            for error in validate_agents_registry(both)
+        ))
+
+        neither = deepcopy(self.registry)
+        neither["agents"][0].pop("github_user_id")
+        self.assertTrue(any(
+            "must set exactly one" in error
+            for error in validate_agents_registry(neither)
         ))
 
     def test_credential_generation_returns_secret_and_sha256_digest(self) -> None:
