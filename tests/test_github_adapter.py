@@ -413,9 +413,9 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         payload = json.dumps(conflicting, ensure_ascii=False, indent=2, sort_keys=True)
         self.client.inject_comment_race = True
         self.client.racing_comment_body = (
-            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
-            "## MADK Assignment Packet\\n\\n"
-            f"~~~json\\n{payload}\\n~~~\\n"
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\n"
+            "## MADK Assignment Packet\n\n"
+            f"~~~json\n{payload}\n~~~\n"
         )
 
         with self.assertRaisesRegex(ConflictError, "Conflicting MADK marker payloads"):
@@ -457,9 +457,9 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         changed["goal"] = "Manually edited conflicting comment"
         payload = json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True)
         self.client.comments[0]["body"] = (
-            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
-            "## MADK Assignment Packet\\n\\n"
-            f"~~~json\\n{payload}\\n~~~\\n"
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\n"
+            "## MADK Assignment Packet\n\n"
+            f"~~~json\n{payload}\n~~~\n"
         )
         before = deepcopy(self.client.comments)
 
@@ -1167,9 +1167,9 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         changed["goal"] = "Tampered comment payload"
         payload = json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True)
         self.client.comments[0]["body"] = (
-            f"<!-- madk:assignment:{packet['assignment_id']} -->\\n"
-            "## MADK Assignment Packet\\n\\n"
-            f"~~~json\\n{payload}\\n~~~\\n"
+            f"<!-- madk:assignment:{packet['assignment_id']} -->\n"
+            "## MADK Assignment Packet\n\n"
+            f"~~~json\n{payload}\n~~~\n"
         )
         with self.assertRaises(ConflictError):
             self.publish_assignment(packet)
