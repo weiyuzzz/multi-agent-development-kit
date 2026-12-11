@@ -101,6 +101,32 @@ class GitHubCliTests(unittest.TestCase):
         self.assertIsNone(args.actor_id)
         self.assertEqual(args.agent_credential_env, "MADK_AGENT_CREDENTIAL")
 
+    def test_migrate_events_command_parses_connection_arguments(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "migrate-events",
+                "--project-repository",
+                "acme/project-madk",
+            ]
+        )
+        self.assertEqual(args.github_command, "migrate-events")
+        self.assertEqual(args.project_repository, "acme/project-madk")
+
+    def test_snapshot_events_command_requires_projection_state_file(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "github",
+                "snapshot-events",
+                "--project-repository",
+                "acme/project-madk",
+                "--state",
+                "projection.json",
+            ]
+        )
+        self.assertEqual(args.github_command, "snapshot-events")
+        self.assertEqual(args.state, Path("projection.json"))
+
     def test_load_json_object_reads_json_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "packet.json"

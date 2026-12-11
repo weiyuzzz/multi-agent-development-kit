@@ -45,6 +45,24 @@ def add_github_subcommands(subparsers: Any) -> None:
         help="Optional assertion checked against the authenticated Agent; never used as identity",
     )
 
+    migrate_events = commands.add_parser(
+        "migrate-events",
+        help="Migrate the legacy Ownership Event JSONL file to partitioned storage",
+    )
+    _add_connection_arguments(migrate_events)
+
+    snapshot_events = commands.add_parser(
+        "snapshot-events",
+        help="Write an immutable rebuildable projection of the Ownership Event history",
+    )
+    _add_connection_arguments(snapshot_events)
+    snapshot_events.add_argument(
+        "--state",
+        required=True,
+        type=Path,
+        help="Path to a JSON object containing the rebuildable projection state",
+    )
+
     credential = commands.add_parser(
         "generate-agent-credential",
         help="Generate a one-time secret and SHA-256 digest for a Project Agent Registry entry",
@@ -99,6 +117,17 @@ def run_github_command(args: argparse.Namespace) -> int:
         config_path=args.config_path,
         agents_path=getattr(args, "agents_path", None),
     )
+
+    if args.github_command == "migrate-events":
+        result = adapter.migrate_event_log()
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.github_command == "snapshot-events":
+        state = _load_json_object(args.state)
+        result = adapter.write_event_snapshot(state)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     if args.github_command == "validate-issue":
         issue = adapter.get_issue(args.issue)

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/event-partition-2.0.schema.json",
+  "title": "MADK Ownership Event Partition",
+  "type": "object",
+  "required": ["schema_version", "partition_id", "project_id", "first_revision", "state", "events"],
+  "properties": {
+    "schema_version": { "const": "2.0" },
+    "partition_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+    "project_id": { "type": "string", "minLength": 1 },
+    "first_revision": { "type": "integer", "minimum": 1 },
+    "state": { "enum": ["open", "sealed"] },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "schema_version", "event_id", "event_type", "project_id",
+          "aggregate_type", "aggregate_id", "actor_id", "occurred_at",
+          "recorded_at", "idempotency_key", "payload"
+        ],
+        "properties": {
+          "schema_version": { "const": "1.0" },
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_type": { "type": "string", "minLength": 1 },
+          "project_id": { "type": "string", "minLength": 1 },
+          "aggregate_type": { "type": "string", "minLength": 1 },
+          "aggregate_id": { "type": "string", "minLength": 1 },
+          "actor_id": { "type": "string", "minLength": 1 },
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "recorded_at": { "type": "string", "format": "date-time" },
+          "idempotency_key": { "type": "string", "minLength": 1 },
+          "expected_revision": { "type": ["integer", "null"], "minimum": 0 },
+          "payload": { "type": "object" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

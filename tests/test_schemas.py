@@ -38,6 +38,17 @@ class SchemaTests(unittest.TestCase):
         data.pop("created_by_leader", None)
         Draft202012Validator(schema).validate(data)
 
+    def test_example_partitioned_event_log_matches_schemas(self) -> None:
+        manifest_schema = json.loads((ROOT / "schemas/event-log-manifest.schema.json").read_text(encoding="utf-8"))
+        partition_schema = json.loads((ROOT / "schemas/event-partition.schema.json").read_text(encoding="utf-8"))
+        snapshot_schema = json.loads((ROOT / "schemas/event-snapshot.schema.json").read_text(encoding="utf-8"))
+        manifest = json.loads((ROOT / "examples/project/.madk/events/manifest.json").read_text(encoding="utf-8"))
+        partition = json.loads((ROOT / "examples/project/.madk/events/partitions/segment-000001.json").read_text(encoding="utf-8"))
+        snapshot = json.loads((ROOT / "examples/project/.madk/events/snapshots/rev-000000000001-44136fa355b3.json").read_text(encoding="utf-8"))
+        Draft202012Validator(manifest_schema).validate(manifest)
+        Draft202012Validator(partition_schema).validate(partition)
+        Draft202012Validator(snapshot_schema).validate(snapshot)
+
     def test_example_handoff_report_matches_schema(self) -> None:
         schema = json.loads((ROOT / "schemas/handoff-report.schema.json").read_text(encoding="utf-8"))
         data = json.loads((ROOT / "examples/project/.madk/handoffs/handoff-report.example.json").read_text(encoding="utf-8"))

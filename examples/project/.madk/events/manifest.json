@@ -1,0 +1,13 @@
+{
+  "schema_version": "2.0",
+  "storage_format": "partitioned-json",
+  "project_id": "example-renovation-platform",
+  "partition_size_limit_bytes": 256000,
+  "partitions": [
+    "segment-000001"
+  ],
+  "active_partition_id": "segment-000001",
+  "next_partition_sequence": 2,
+  "legacy_source_sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+  "legacy_event_count": 0
+}

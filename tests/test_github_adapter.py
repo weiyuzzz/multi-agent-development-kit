@@ -126,6 +126,28 @@ def handoff_report() -> dict:
     }
 
 
+def ownership_event(
+    event_id: str,
+    idempotency_key: str,
+    *,
+    payload_text: str = "",
+) -> dict:
+    return {
+        "schema_version": "1.0",
+        "event_id": event_id,
+        "event_type": "session.registered",
+        "project_id": "project-a",
+        "aggregate_type": "session",
+        "aggregate_id": event_id,
+        "actor_id": "worker-a",
+        "occurred_at": "2026-12-10T11:00:00Z",
+        "recorded_at": "2026-12-10T11:00:00Z",
+        "idempotency_key": idempotency_key,
+        "expected_revision": None,
+        "payload": {"description": payload_text},
+    }
+
+
 class FakeGitHubClient:
     def __init__(self) -> None:
         self.files: dict[tuple[str, str], GitHubFile] = {
@@ -181,8 +203,13 @@ class FakeGitHubClient:
         key = (repository, path)
         current = self.files.get(key)
 
-        if path == ".madk/events/events.jsonl" and self.inject_event_conflict:
+        if (
+            path.startswith(".madk/events/partitions/")
+            and current is not None
+            and self.inject_event_conflict
+        ):
             self.inject_event_conflict = False
+            partition = json.loads(current.content)
             external = {
                 "schema_version": "1.0",
                 "event_id": "evt_external",
@@ -194,10 +221,12 @@ class FakeGitHubClient:
                 "occurred_at": "2026-12-10T11:00:00Z",
                 "recorded_at": "2026-12-10T11:00:00Z",
                 "idempotency_key": "external-session-registration",
-                "expected_revision": 0,
+                "expected_revision": partition["first_revision"] + len(partition["events"]) - 1,
                 "payload": {},
             }
-            self.files[key] = GitHubFile(json.dumps(external) + "\n", "events-sha-external")
+            partition["events"].append(external)
+            content = json.dumps(partition, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            self.files[key] = GitHubFile(content, "events-sha-external")
             raise GitHubConflictError(
                 "simulated SHA conflict", status_code=409, path=path
             )
@@ -372,6 +401,250 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(events[0]["event_id"], "evt_external")
         self.assertEqual(events[1]["event_type"], "assignment.created")
         self.assertEqual(events[1]["expected_revision"], 1)
+
+    def test_legacy_jsonl_is_read_before_migration_and_migrated_without_changes(self) -> None:
+        legacy_events = [
+            ownership_event("evt_legacy_1", "legacy-key-1"),
+            ownership_event("evt_legacy_2", "legacy-key-2"),
+        ]
+        legacy_content = "".join(
+            json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n"
+            for event in legacy_events
+        )
+        self.client.files[(PROJECT_REPOSITORY, ".madk/events/events.jsonl")] = GitHubFile(
+            legacy_content, "legacy-events-sha"
+        )
+
+        self.assertEqual(self.adapter.read_events(), legacy_events)
+        result = self.adapter.migrate_event_log()
+
+        self.assertTrue(result["migrated"])
+        self.assertEqual(result["event_count"], 2)
+        self.assertEqual(self.adapter.read_events(), legacy_events)
+        self.assertEqual(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/events.jsonl").sha,
+            "legacy-events-sha",
+        )
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+        self.assertEqual(manifest["schema_version"], "2.0")
+        self.assertEqual(manifest["legacy_source_sha"], "legacy-events-sha")
+
+        appended = ownership_event("evt_after_migration", "after-migration")
+        self.assertEqual(self.adapter._append_event(appended), 3)
+        events = self.adapter.read_events()
+        self.assertEqual([event["event_id"] for event in events], [
+            "evt_legacy_1", "evt_legacy_2", "evt_after_migration"
+        ])
+        self.assertEqual(events[-1]["expected_revision"], 2)
+
+    def test_legacy_migration_splits_history_at_partition_size_boundary(self) -> None:
+        events = [
+            ownership_event(f"evt_legacy_{index}", f"legacy-key-{index}", payload_text="x" * 450)
+            for index in range(5)
+        ]
+        legacy_content = "".join(
+            json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n"
+            for event in events
+        )
+        self.client.files[(PROJECT_REPOSITORY, ".madk/events/events.jsonl")] = GitHubFile(
+            legacy_content, "large-legacy-sha"
+        )
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1400,
+        )
+
+        result = adapter.migrate_event_log()
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+        partition_contents = [
+            self.client.get_contents(
+                PROJECT_REPOSITORY, f".madk/events/partitions/{partition_id}.json"
+            ).content
+            for partition_id in manifest["partitions"]
+        ]
+
+        self.assertTrue(result["migrated"])
+        self.assertGreater(len(manifest["partitions"]), 1)
+        self.assertTrue(all(len(content.encode("utf-8")) <= 1400 for content in partition_contents))
+        self.assertEqual(adapter.read_events(), events)
+        self.assertEqual(
+            [json.loads(content)["state"] for content in partition_contents[:-1]],
+            ["sealed"] * (len(partition_contents) - 1),
+        )
+        self.assertEqual(json.loads(partition_contents[-1])["state"], "open")
+
+    def test_migration_is_idempotent_and_keeps_legacy_file_as_backup(self) -> None:
+        event = ownership_event("evt_legacy_once", "legacy-once")
+        legacy_content = json.dumps(event) + "\n"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/events/events.jsonl")] = GitHubFile(
+            legacy_content, "legacy-once-sha"
+        )
+
+        first = self.adapter.migrate_event_log()
+        second = self.adapter.migrate_event_log()
+
+        self.assertTrue(first["migrated"])
+        self.assertFalse(second["migrated"])
+        self.assertEqual(first["partition_count"], second["partition_count"])
+        self.assertEqual(self.adapter.read_events(), [event])
+        self.assertEqual(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/events.jsonl").content,
+            legacy_content,
+        )
+
+    def test_legacy_log_change_after_migration_fails_closed(self) -> None:
+        event = ownership_event("evt_legacy_original", "legacy-original")
+        legacy_content = json.dumps(event) + "\n"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/events/events.jsonl")] = GitHubFile(
+            legacy_content, "legacy-original-sha"
+        )
+        self.adapter.migrate_event_log()
+        changed_content = legacy_content + json.dumps(
+            ownership_event("evt_old_writer", "old-writer")
+        ) + "\n"
+        self.client.files[(PROJECT_REPOSITORY, ".madk/events/events.jsonl")] = GitHubFile(
+            changed_content, "legacy-changed-sha"
+        )
+
+        with self.assertRaisesRegex(ConflictError, "Stop old adapters"):
+            self.adapter._append_event(ownership_event("evt_new", "new-key"))
+
+    def test_partition_rollover_preserves_order_and_global_revision(self) -> None:
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1400,
+        )
+        events = [
+            ownership_event(f"evt_partition_{index}", f"partition-key-{index}", payload_text="p" * 450)
+            for index in range(4)
+        ]
+
+        revisions = [adapter._append_event(event) for event in events]
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+        stored = adapter.read_events()
+
+        self.assertEqual(revisions, [1, 2, 3, 4])
+        self.assertGreater(len(manifest["partitions"]), 1)
+        self.assertEqual([event["event_id"] for event in stored], [
+            event["event_id"] for event in events
+        ])
+        self.assertEqual([event["expected_revision"] for event in stored], [0, 1, 2, 3])
+
+    def test_conflict_during_partition_seal_retries_without_losing_external_event(self) -> None:
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1800,
+        )
+        first = ownership_event("evt_before_seal_race", "before-seal-race", payload_text="a" * 600)
+        second = ownership_event("evt_after_seal_race", "after-seal-race", payload_text="b" * 600)
+        adapter._append_event(first)
+        self.client.inject_event_conflict = True
+
+        revision = adapter._append_event(second)
+        events = adapter.read_events()
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+
+        self.assertEqual(revision, 3)
+        self.assertEqual(
+            [event["event_id"] for event in events],
+            ["evt_before_seal_race", "evt_external", "evt_after_seal_race"],
+        )
+        self.assertEqual([event["expected_revision"] for event in events], [0, 1, 2])
+        self.assertGreater(len(manifest["partitions"]), 1)
+
+    def test_repeated_event_is_idempotent_even_after_its_partition_is_sealed(self) -> None:
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1400,
+        )
+        first = ownership_event("evt_idempotent_first", "same-idempotency-key", payload_text="a" * 450)
+        second = ownership_event("evt_idempotent_second", "second-idempotency-key", payload_text="b" * 450)
+        adapter._append_event(first)
+        adapter._append_event(second)
+
+        self.assertEqual(adapter._append_event(first), 2)
+        self.assertEqual([event["event_id"] for event in adapter.read_events()], [
+            "evt_idempotent_first", "evt_idempotent_second"
+        ])
+
+    def test_sealed_partition_rejects_a_stale_writer_sha(self) -> None:
+        adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+            agents_path=".madk/agents.json",
+            event_partition_size_bytes=1400,
+        )
+        first = ownership_event("evt_seal_first", "seal-first", payload_text="a" * 450)
+        second = ownership_event("evt_seal_second", "seal-second", payload_text="b" * 450)
+        adapter._append_event(first)
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+        old_partition_id = manifest["active_partition_id"]
+        old_path = f".madk/events/partitions/{old_partition_id}.json"
+        stale_file = self.client.get_contents(PROJECT_REPOSITORY, old_path)
+
+        adapter._append_event(second)
+        sealed_file = self.client.get_contents(PROJECT_REPOSITORY, old_path)
+        self.assertNotEqual(stale_file.sha, sealed_file.sha)
+        self.assertEqual(json.loads(sealed_file.content)["state"], "sealed")
+        with self.assertRaises(GitHubConflictError):
+            self.client.put_contents(
+                PROJECT_REPOSITORY,
+                old_path,
+                stale_file.content + "\n",
+                message="stale writer",
+                sha=stale_file.sha,
+            )
+
+    def test_event_snapshot_is_immutable_and_does_not_compact_authoritative_history(self) -> None:
+        self.adapter._append_event(ownership_event("evt_snapshot", "snapshot-event"))
+        original_events = self.adapter.read_events()
+
+        first = self.adapter.write_event_snapshot({"assignment_count": 1, "active": []})
+        second = self.adapter.write_event_snapshot({"assignment_count": 1, "active": []})
+        snapshot_file = self.client.get_contents(PROJECT_REPOSITORY, first["snapshot_path"])
+        snapshot = json.loads(snapshot_file.content)
+
+        self.assertEqual(first, second)
+        self.assertEqual(snapshot["through_revision"], 1)
+        self.assertEqual(snapshot["last_event_id"], "evt_snapshot")
+        self.assertEqual(snapshot["state"], {"assignment_count": 1, "active": []})
+        self.assertEqual(self.adapter.read_events(), original_events)
+        manifest = json.loads(
+            self.client.get_contents(PROJECT_REPOSITORY, ".madk/events/manifest.json").content
+        )
+        self.assertIn(
+            (PROJECT_REPOSITORY, f".madk/events/partitions/{manifest['partitions'][0]}.json"),
+            self.client.files,
+        )
+
+    def test_event_snapshot_changes_id_when_projection_changes_at_same_revision(self) -> None:
+        first = self.adapter.write_event_snapshot({"state": "one"})
+        second = self.adapter.write_event_snapshot({"state": "two"})
+        self.assertNotEqual(first["snapshot_id"], second["snapshot_id"])
+        self.assertEqual(first["through_revision"], second["through_revision"])
 
     def test_partial_publish_can_be_retried_after_comment_outage(self) -> None:
         self.client.fail_next_comment = True

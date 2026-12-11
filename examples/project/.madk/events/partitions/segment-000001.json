@@ -1,0 +1,25 @@
+{
+  "schema_version": "2.0",
+  "partition_id": "segment-000001",
+  "project_id": "example-renovation-platform",
+  "first_revision": 1,
+  "state": "open",
+  "events": [
+    {
+      "schema_version": "1.0",
+      "event_id": "evt_example_0001",
+      "event_type": "assignment.created",
+      "project_id": "example-renovation-platform",
+      "aggregate_type": "assignment",
+      "aggregate_id": "asg_example_0001",
+      "actor_id": "codex-leader",
+      "occurred_at": "2026-12-10T00:00:00Z",
+      "recorded_at": "2026-12-10T00:00:00Z",
+      "idempotency_key": "assignment:asg_example_0001:published",
+      "expected_revision": 0,
+      "payload": {
+        "issue_ref": "example-org/renovation-backend#12"
+      }
+    }
+  ]
+}

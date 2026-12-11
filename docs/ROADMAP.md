@@ -16,6 +16,7 @@
 - Business Issue allowlist validation and Pull Request/Issue distinction.
 - Assignment Packet publication to Issue conversations.
 - Ownership Event append with SHA-based optimistic concurrency and idempotent retry.
+- Versioned bounded event partitions, automatic legacy JSONL migration, full-history reconstruction, and immutable rebuildable snapshots.
 - Immutable Assignment Packet and Handoff Report storage.
 - Handoff comment publication and checkpoint commit existence check.
 - CLI commands and fake-API tests.
@@ -30,7 +31,7 @@
 - Project/Agent/Issue/PR dashboard.
 - Leader and Worker Skills tested on at least two agent platforms.
 - Manual Worker wake/resume remains supported and explicit.
-- Event-log partitioning and branch ancestry verification.
+- Branch ancestry verification.
 - Stronger reconciliation for partial multi-resource writes and concurrent comment publication.
 
 ## V2 — Automation assistance
