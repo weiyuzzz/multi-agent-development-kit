@@ -1,0 +1,178 @@
+# GitHub Adapter MVP
+
+The GitHub Adapter is the first real I/O layer for MADK. It connects a Leader/Worker workflow to a Project MADK Repository and the project's configured Business Repositories without introducing a mandatory third-party runtime dependency.
+
+## 1. Responsibilities and boundaries
+
+The adapter currently supports:
+
+- loading and validating Project MADK configuration from a GitHub repository;
+- validating repository-qualified Issue references against the configured Business Repository allowlist;
+- reading Business Issues and paginated Issue comments;
+- publishing Assignment Packets as machine-readable Issue comments;
+- appending Ownership Events to the Project MADK Repository event log;
+- persisting immutable Assignment Packet and Handoff Report JSON artifacts;
+- verifying that a reported handoff checkpoint commit exists in its Business Repository;
+- publishing Handoff Reports to the corresponding Issue conversation.
+
+It does not implement a GitHub App installation flow, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up.
+
+## 2. Repository setup
+
+The Project MADK Repository must contain one of:
+
+- **.madk/project.yml** (requires the optional PyYAML dependency);
+- **.madk/project.yaml** (requires the optional PyYAML dependency);
+- **.madk/project.json** (Python standard library only).
+
+The configuration's repositories array is the allowlist of Business Repositories. The adapter refuses Issue references outside this list and refuses to treat a Pull Request as a Business Issue.
+
+A typical project configuration is already available at **examples/project/.madk/project.yml**.
+
+## 3. Authentication and permissions
+
+The adapter reads a token from an environment variable. It never writes the token into project files, event payloads, comments, or logs.
+
+For one token to operate on both repository types, grant only the required repository permissions:
+
+| Repository | Permission | Reason |
+|---|---|---|
+| Project MADK Repository | Contents: read and write | Read project config; append events; store assignment and handoff artifacts |
+| Business Repositories | Issues: read and write | Read Issues/comments; publish Assignment Packets and Handoff Reports |
+| Business Repositories | Contents: read | Verify that a handoff checkpoint commit exists |
+
+A fine-grained PAT can be used for the first manual test. A GitHub App with least-privilege installation permissions is the intended later production integration. Do not use a broad personal token where a narrowly scoped token is available.
+
+Set the token in the shell rather than a committed file:
+
+PowerShell:
+
+~~~powershell
+$env:GITHUB_TOKEN = "YOUR_TOKEN"
+~~~
+
+macOS/Linux:
+
+~~~bash
+export GITHUB_TOKEN="YOUR_TOKEN"
+~~~
+
+Never paste a real token into an Issue, PR, Skill file, or command history that is shared with other users.
+
+## 4. CLI
+
+Install the package with optional YAML support:
+
+~~~bash
+pip install -e ".[dev,yaml]"
+~~~
+
+Verify that a Business Issue belongs to the project:
+
+~~~bash
+madk github validate-issue \
+  --project-repository owner/project-madk \
+  --issue owner/business-repository#123
+~~~
+
+Publish an Assignment Packet JSON file:
+
+~~~bash
+madk github publish-assignment \
+  --project-repository owner/project-madk \
+  --packet assignment-packet.json \
+  --actor-id leader-agent
+~~~
+
+Publish a Handoff Report JSON file:
+
+~~~bash
+madk github publish-handoff \
+  --project-repository owner/project-madk \
+  --report handoff-report.json \
+  --actor-id worker-agent
+~~~
+
+Optional connection arguments:
+
+- **--project-branch main** selects the branch containing Project MADK state. Omit to use the repository default branch.
+- **--config-path .madk/project.yml** selects a non-default config path.
+- **--token-env MADK_GITHUB_TOKEN** reads a different environment variable.
+- **--api-url https://api.github.com** selects the GitHub REST API base URL.
+- **--timeout 20** sets the HTTP timeout in seconds.
+
+The CLI accepts JSON Assignment Packets and Handoff Reports. The project config may be YAML or JSON.
+
+## 5. Python API
+
+~~~python
+import os
+
+from madk_core import GitHubClient, GitHubProjectAdapter
+
+client = GitHubClient(os.environ["GITHUB_TOKEN"])
+project = GitHubProjectAdapter(
+    client,
+    "owner/project-madk",
+    project_branch="main",
+)
+
+issue = project.get_issue("owner/business-repository#123")
+print(issue["title"])
+
+result = project.publish_assignment(packet, actor_id="leader-agent")
+print(result)
+
+handoff = project.publish_handoff(report, actor_id="worker-agent")
+print(handoff)
+~~~
+
+## 6. Assignment Packet comments
+
+The adapter posts an Issue comment with a stable HTML marker and a JSON payload. The outer four-tilde fence below is only for showing the nested comment example:
+
+~~~~markdown
+<!-- madk:assignment:asg_... -->
+## MADK Assignment Packet
+
+~~~json
+{ ... complete Assignment Packet ... }
+~~~
+~~~~
+
+Workers can retrieve a specific packet by calling get_assignment_packet(issue_ref, assignment_id). The marker is stable across retries, so sequential retries find the existing comment instead of posting another one.
+
+## 7. Ownership Event writes and concurrency
+
+The event log remains append-only. The adapter:
+
+1. reads the current event file and its Git blob SHA;
+2. checks for an existing idempotency key or duplicate event ID;
+3. appends the new event with the observed revision;
+4. writes the new file using the SHA it just read;
+5. if GitHub reports a 409/422 SHA conflict, re-reads the latest file and retries.
+
+A retry never force-pushes. It preserves events written by another checkout and re-evaluates the current revision.
+
+The GitHub Contents API is not a distributed transaction across multiple files and an Issue comment. Publication therefore writes in this order: Ownership Event, immutable JSON artifact, Issue comment. If a later step fails, rerunning the same operation repairs the missing artifact/comment without adding another event.
+
+Sequential retries are idempotent. Two truly simultaneous publishers can still race between checking and posting an Issue comment because GitHub's Issue-comment endpoint does not provide an idempotency-key parameter. The Ownership Event remains the authoritative record; duplicate marker comments can be reconciled.
+
+The current JSONL implementation has a conservative 900 KB limit because it reads and updates the event log through the GitHub Contents API. Partitioning/compaction must be implemented before a project approaches that limit.
+
+## 8. Handoff verification
+
+A Handoff Report is rejected unless:
+
+- checkpoint_pushed is exactly true;
+- the checkpoint value looks like a Git commit SHA;
+- GitHub can retrieve that commit from the Business Repository;
+- the report contains completed or remaining work, changed files, test evidence, and an ISO-8601 timestamp.
+
+The current MVP verifies that the commit object exists in the Business Repository. It does not yet prove that the commit is reachable from the reported branch. A later adapter version should add branch ancestry verification before treating that as a stronger guarantee.
+
+## 9. Safe test strategy
+
+All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
+
+Before connecting a real project, use a disposable Project MADK Repository and a disposable Business Repository. Do not test write operations against a production/customer repository until repository permissions and branch protection have been reviewed.

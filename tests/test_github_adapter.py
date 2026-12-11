@@ -1,0 +1,327 @@
+from __future__ import annotations
+
+import json
+import unittest
+from copy import deepcopy
+
+from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
+from madk_core.github_adapter import GitHubProjectAdapter
+from madk_core.github_client import GitHubApiError, GitHubConflictError, GitHubFile
+
+
+PROJECT_REPOSITORY = "acme/project-madk"
+BUSINESS_REPOSITORY = "acme/business"
+ISSUE_REF = "acme/business#12"
+CHECKPOINT_SHA = "a" * 40
+
+
+def project_config() -> dict:
+    return {
+        "schema_version": "1.0",
+        "project_id": "project-a",
+        "name": "Project A",
+        "leader": {"agent_id": "leader-a", "mode": "manager_only"},
+        "repositories": [
+            {"full_name": BUSINESS_REPOSITORY, "role": "primary", "default_branch": "main"}
+        ],
+        "policies": {
+            "max_active_per_worker": 1,
+            "max_reserved_per_worker": 1,
+            "account_usage_index": "global_registry",
+            "max_active_per_account_per_project": 1,
+            "cross_project_active_allowed": True,
+            "leader_dispatch_mode": "serial_during_pr_review",
+            "unknown_session_releases_lease": False,
+        },
+    }
+
+
+def assignment_packet() -> dict:
+    return {
+        "schema_version": "1.0",
+        "assignment_id": "asg_123456789abc",
+        "project_id": "project-a",
+        "issue_ref": ISSUE_REF,
+        "assignment_type": "active",
+        "goal": "Implement a small API endpoint",
+        "scope": ["src/api.py", "tests/test_api.py"],
+        "out_of_scope": ["UI redesign"],
+        "acceptance_criteria": ["The endpoint returns a valid JSON response"],
+        "dependencies": [],
+        "points": 3,
+        "branch": "feat/issue-12-api-endpoint",
+        "tests": ["python -m pytest -q"],
+        "delivery": ["Push a branch", "Open a PR"],
+        "reserved_continuation_authorized": False,
+        "preferred_worker_agent_id": "worker-a",
+        "created_by_leader": "leader-a",
+    }
+
+
+def handoff_report() -> dict:
+    return {
+        "schema_version": "1.0",
+        "handoff_id": "handoff_123456789abc",
+        "assignment_id": "asg_123456789abc",
+        "project_id": "project-a",
+        "issue_ref": ISSUE_REF,
+        "from_session_id": "session-worker-a",
+        "branch": "feat/issue-12-api-endpoint",
+        "checkpoint_commit": CHECKPOINT_SHA,
+        "checkpoint_pushed": True,
+        "completed": ["Created the API route"],
+        "remaining": ["Add integration tests"],
+        "changed_files": ["src/api.py"],
+        "tests_run": [{"command": "python -m pytest -q", "result": "passed"}],
+        "blockers": [],
+        "quota_observation_id": None,
+        "created_at": "2026-12-10T12:00:00Z",
+    }
+
+
+class FakeGitHubClient:
+    def __init__(self) -> None:
+        self.files: dict[tuple[str, str], GitHubFile] = {
+            (PROJECT_REPOSITORY, ".madk/project.json"): GitHubFile(
+                json.dumps(project_config()), "config-sha"
+            )
+        }
+        self.issue = {
+            "id": 1200,
+            "number": 12,
+            "title": "Implement API endpoint",
+            "state": "open",
+        }
+        self.comments: list[dict] = []
+        self.next_comment_id = 1
+        self.commit_sha = CHECKPOINT_SHA
+        self.fail_next_comment = False
+        self.inject_event_conflict = False
+        self.put_count = 0
+        self.get_json_calls: list[tuple[str, dict | None]] = []
+
+    def get_contents(self, repository: str, path: str, *, ref: str | None = None) -> GitHubFile:
+        try:
+            return self.files[(repository, path)]
+        except KeyError as exc:
+            raise NotFoundError(f"Missing file {repository}/{path}") from exc
+
+    def put_contents(
+        self,
+        repository: str,
+        path: str,
+        content: str,
+        *,
+        message: str,
+        sha: str | None = None,
+        branch: str | None = None,
+    ) -> dict:
+        self.put_count += 1
+        key = (repository, path)
+        current = self.files.get(key)
+
+        if path == ".madk/events/events.jsonl" and self.inject_event_conflict:
+            self.inject_event_conflict = False
+            external = {
+                "schema_version": "1.0",
+                "event_id": "evt_external",
+                "event_type": "session.registered",
+                "project_id": "project-a",
+                "aggregate_type": "session",
+                "aggregate_id": "session-external",
+                "actor_id": "worker-external",
+                "occurred_at": "2026-12-10T11:00:00Z",
+                "recorded_at": "2026-12-10T11:00:00Z",
+                "idempotency_key": "external-session-registration",
+                "expected_revision": 0,
+                "payload": {},
+            }
+            self.files[key] = GitHubFile(json.dumps(external) + "\n", "events-sha-external")
+            raise GitHubConflictError(
+                "simulated SHA conflict", status_code=409, path=path
+            )
+
+        if current is None and sha is not None:
+            raise GitHubConflictError("file was deleted", status_code=409, path=path)
+        if current is not None and sha != current.sha:
+            raise GitHubConflictError("SHA does not match", status_code=409, path=path)
+
+        new_sha = f"blob-{self.put_count}"
+        self.files[key] = GitHubFile(content, new_sha)
+        return {"content": {"sha": new_sha}, "commit": {"sha": f"commit-{self.put_count}"}}
+
+    def get_json(self, path: str, *, params: dict | None = None):
+        self.get_json_calls.append((path, params))
+        if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12":
+            return deepcopy(self.issue)
+        if path == f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
+            page = int((params or {}).get("page", 1))
+            start = (page - 1) * 100
+            return deepcopy(self.comments[start : start + 100])
+        if path.startswith(f"/repos/{BUSINESS_REPOSITORY}/commits/"):
+            requested = path.rsplit("/", 1)[-1]
+            if self.commit_sha and self.commit_sha.startswith(requested):
+                return {"sha": self.commit_sha}
+            raise NotFoundError(f"Commit {requested} not found")
+        raise NotFoundError(f"Unexpected GET {path}")
+
+    def post_json(self, path: str, payload: dict):
+        if self.fail_next_comment:
+            self.fail_next_comment = False
+            raise GitHubApiError("simulated comment outage", status_code=503, path=path)
+        if path != f"/repos/{BUSINESS_REPOSITORY}/issues/12/comments":
+            raise NotFoundError(f"Unexpected POST {path}")
+        comment = {"id": self.next_comment_id, "body": payload["body"]}
+        self.next_comment_id += 1
+        self.comments.append(comment)
+        return comment
+
+
+class GitHubProjectAdapterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = FakeGitHubClient()
+        self.adapter = GitHubProjectAdapter(
+            self.client,
+            PROJECT_REPOSITORY,
+            config_path=".madk/project.json",
+        )
+
+    def test_loads_and_validates_project_config(self) -> None:
+        config = self.adapter.load_project_config()
+        self.assertEqual(config["project_id"], "project-a")
+
+    def test_rejects_issue_outside_project_repository_allowlist(self) -> None:
+        with self.assertRaises(PolicyViolation):
+            self.adapter.get_issue("acme/unrelated#99")
+        self.assertEqual(self.client.get_json_calls, [])
+
+    def test_rejects_pull_request_disguised_as_issue(self) -> None:
+        self.client.issue["pull_request"] = {"url": "https://api.github.com/pulls/12"}
+        with self.assertRaises(PolicyViolation):
+            self.adapter.get_issue(ISSUE_REF)
+
+    def test_rejects_closed_issue_for_new_assignment(self) -> None:
+        self.client.issue["state"] = "closed"
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_assignment_packet_is_persisted_and_published(self) -> None:
+        packet = assignment_packet()
+        result = self.adapter.publish_assignment(packet, actor_id="leader-a")
+
+        self.assertTrue(result["comment_created"])
+        self.assertEqual(result["event_revision"], 1)
+        self.assertEqual(result["assignment_path"], ".madk/assignments/asg_123456789abc.json")
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.published")
+        stored = self.client.get_contents(
+            PROJECT_REPOSITORY, result["assignment_path"]
+        )
+        self.assertEqual(json.loads(stored.content), packet)
+        self.assertEqual(len(self.client.comments), 1)
+        self.assertEqual(
+            self.adapter.get_assignment_packet(ISSUE_REF, packet["assignment_id"]),
+            packet,
+        )
+
+    def test_repeated_assignment_publish_is_idempotent(self) -> None:
+        packet = assignment_packet()
+        first = self.adapter.publish_assignment(packet, actor_id="leader-a")
+        second = self.adapter.publish_assignment(packet, actor_id="leader-a")
+
+        self.assertTrue(first["comment_created"])
+        self.assertFalse(second["comment_created"])
+        self.assertEqual(first["comment_id"], second["comment_id"])
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(len(self.client.comments), 1)
+
+    def test_changed_payload_cannot_reuse_an_immutable_assignment_id(self) -> None:
+        packet = assignment_packet()
+        self.adapter.publish_assignment(packet, actor_id="leader-a")
+        changed = assignment_packet()
+        changed["goal"] = "A different goal"
+        with self.assertRaises(ConflictError):
+            self.adapter.publish_assignment(changed, actor_id="leader-a")
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(len(self.client.comments), 1)
+
+    def test_event_append_retries_sha_conflict_without_losing_remote_event(self) -> None:
+        self.client.inject_event_conflict = True
+        result = self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+
+        events = self.adapter.read_events()
+        self.assertEqual(result["event_revision"], 2)
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0]["event_id"], "evt_external")
+        self.assertEqual(events[1]["event_type"], "assignment.published")
+        self.assertEqual(events[1]["expected_revision"], 1)
+
+    def test_partial_publish_can_be_retried_after_comment_outage(self) -> None:
+        self.client.fail_next_comment = True
+        with self.assertRaises(GitHubApiError):
+            self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertIn(
+            (PROJECT_REPOSITORY, ".madk/assignments/asg_123456789abc.json"),
+            self.client.files,
+        )
+
+        result = self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.assertTrue(result["comment_created"])
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(len(self.client.comments), 1)
+
+    def test_handoff_requires_a_pushed_checkpoint_flag(self) -> None:
+        report = handoff_report()
+        report["checkpoint_pushed"] = False
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_handoff(report, actor_id="worker-a")
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_handoff_requires_commit_to_exist_in_business_repository(self) -> None:
+        self.client.commit_sha = "b" * 40
+        with self.assertRaises(NotFoundError):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+        self.assertEqual(self.adapter.read_events(), [])
+
+    def test_handoff_report_is_persisted_and_published(self) -> None:
+        report = handoff_report()
+        result = self.adapter.publish_handoff(report, actor_id="worker-a")
+
+        self.assertTrue(result["checkpoint_verified"])
+        self.assertTrue(result["comment_created"])
+        self.assertEqual(result["event_revision"], 1)
+        self.assertEqual(self.adapter.get_handoff_report(report["handoff_id"]), report)
+        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.handed_off")
+        self.assertEqual(len(self.client.comments), 1)
+
+    def test_repeated_handoff_publish_is_idempotent(self) -> None:
+        report = handoff_report()
+        first = self.adapter.publish_handoff(report, actor_id="worker-a")
+        second = self.adapter.publish_handoff(report, actor_id="worker-a")
+
+        self.assertTrue(first["comment_created"])
+        self.assertFalse(second["comment_created"])
+        self.assertEqual(len(self.adapter.read_events()), 1)
+        self.assertEqual(len(self.client.comments), 1)
+
+    def test_invalid_assignment_points_are_rejected_before_writes(self) -> None:
+        packet = assignment_packet()
+        packet["points"] = 4
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_assignment(packet, actor_id="leader-a")
+        self.assertEqual(self.adapter.read_events(), [])
+        self.assertEqual(self.client.comments, [])
+
+    def test_invalid_handoff_timestamp_is_rejected_before_writes(self) -> None:
+        report = handoff_report()
+        report["created_at"] = "not-a-date"
+        with self.assertRaises(PolicyViolation):
+            self.adapter.publish_handoff(report, actor_id="worker-a")
+        self.assertEqual(self.adapter.read_events(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

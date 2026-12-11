@@ -4,11 +4,11 @@
 
 MADK consists of five cooperating parts:
 
-1. **MADK Toolkit repository** — common protocol, schemas, Leader Skill, Worker Skill, and reference code.
+1. **MADK Toolkit repository** — common protocol, schemas, Leader Skill, Worker Skill, reference code, and GitHub REST adapter.
 2. **Global Registry repository** — private, account-level identity, lifecycle, quota observations, and audit history.
 3. **Project MADK Repository** — one per project; stores project configuration, memberships, assignments, execution leases, ownership events, handoffs, and project-level quota snapshots.
 4. **Business repositories** — one or more per project; continue to own native GitHub Issues, Sub-issues, branches, commits, and pull requests.
-5. **Windows Web service** — global administrator interface, read model/cache, synchronization worker, and account management UI. Remote access is through the user's Tailscale network plus a separate Web login.
+5. **Windows Web service** — future global administrator interface, read model/cache, synchronization worker, and account management UI. Remote access is through the user's Tailscale network plus a separate Web login.
 
 ## 2. Authority map
 
@@ -23,7 +23,7 @@ MADK consists of five cooperating parts:
 | Handoff history | Project MADK Repository; readable summary also posted to business Issue |
 | Issue, Sub-issue, labels, priority source, and issue state | Business repository |
 | PR, branch, commit, merge state, and CI | Business repository |
-| Dashboard cache | Windows SQLite; rebuildable and non-authoritative |
+| Dashboard cache | Future Windows SQLite cache; rebuildable and non-authoritative |
 
 GitHub is the durable source of truth, but each class of data has one designated repository. Do not copy the full Global Registry into a project repository. The Web service may publish a **project-scoped quota snapshot** containing only accounts that are members of that project.
 
@@ -38,20 +38,26 @@ The Global Registry is the cross-project control plane for account identity, lif
 - The Global Registry aggregates one usage record for every held project lease so the Web administrator can see all current usage and coordinate suspension/removal.
 - A project Leader sees only that project's own agents, sessions, assignments, leases, and a project-scoped quota snapshot.
 - Creating a PR or completing a valid handoff releases that project's execution lease. Other projects' leases are unaffected.
-- Reserved is a project-local preauthorization and does not appear as active account usage until it starts.
+- Reserved is a project-local preauthorization and does not appear in active account usage until it starts.
 
-This preserves the user's multi-project membership and multi-session requirements while retaining global visibility and account lifecycle control. A global suspension blocks new work everywhere and waits for every project lease to be released; it does not forcibly terminate work.
+This preserves multi-project membership and multi-session requirements while retaining global visibility and account lifecycle control. A global suspension blocks new work everywhere and waits for every project lease to be released; it does not forcibly terminate work.
 
 ## 4. Control and data flow
 
-```text
+~~~text
 Worker Session
    │ reports assignment, handoff, and quota observations
    ▼
 Business Repository + Project MADK Repository
-   │ GitHub events / commits / PR state
+   │ GitHub Issues, comments, commits, and ownership events
    ▼
-Windows MADK Web synchronizer
+GitHub REST Adapter
+   ├── validates project repository allowlist
+   ├── reads Issues and comments
+   ├── appends Ownership Events with blob-SHA concurrency checks
+   └── publishes Assignment Packets and Handoff Reports
+
+Future Windows MADK Web synchronizer
    ├── updates local SQLite read model
    ├── updates Global Registry quota observations
    └── publishes project-scoped quota snapshots
@@ -61,27 +67,30 @@ Leader Session
    ├── plans/splits/prioritizes assignments
    ├── publishes Assignment Packets to Issue comments
    └── reviews PRs and writes ownership events
-```
+~~~
 
-When Windows is offline, Workers can still write to GitHub. Global quota synchronization is delayed until Windows returns; project reports retain their `observed_at` timestamps.
+When Windows is offline, Workers can still write to GitHub. Global quota synchronization is delayed until Windows returns; project reports retain their observed_at timestamps.
 
 ## 5. GitHub concurrency
 
 A local file lock only serializes writers in one checkout. It is not a distributed lock.
 
-Remote writes must use optimistic concurrency:
+The current GitHub Adapter uses the Contents API for the project JSONL event file:
 
-- read the current branch/ref and blob SHA;
-- prepare the event/snapshot update;
-- update only if the expected SHA/revision still matches;
-- on conflict, fetch latest state and reconcile instead of overwriting;
-- use stable `event_id` and `idempotency_key` so retries do not duplicate events.
+- read the current file and blob SHA;
+- check idempotency keys and duplicate event IDs;
+- append with an expected revision;
+- update only with the SHA that was read;
+- on 409/422 conflict, fetch the latest content and retry;
+- never force-push a stale event log.
 
-GitHub branch protection and PR review requirements should protect the Project MADK Repository. The Web service's GitHub App should use least-privilege repository permissions.
+The current event log has a conservative 900 KB limit. Partitioning/compaction is future work. A multi-resource publication (event, artifact, Issue comment) is recoverable through sequential idempotent retries but is not an atomic GitHub transaction.
+
+GitHub branch protection and PR review requirements should protect the Project MADK Repository. A future GitHub App should use least-privilege repository permissions.
 
 ## 6. Platform adapters
 
-The core protocol must not depend on one coding-agent platform. Future adapters may implement:
+The core protocol must not depend on one coding-agent platform. Future platform adapters may implement:
 
 - Session registration and status reporting;
 - quota observation (only when the platform exposes trustworthy data);
@@ -89,3 +98,11 @@ The core protocol must not depend on one coding-agent platform. Future adapters 
 - local workspace discovery and branch operations.
 
 If an adapter cannot read quota or wake a session, it must report that limitation. It must not fabricate a percentage or claim a session was resumed.
+
+## 7. Current GitHub Adapter boundary
+
+The first GitHub Adapter is a manual REST client in the MADK Toolkit. It reads Project MADK configuration, enforces the configured Business Repository allowlist, reads Issues/comments, publishes Assignment Packets and Handoff Reports, and records Ownership Events.
+
+It accepts a fine-grained token from an environment variable. It does not manage token installation/rotation, webhook delivery, GitHub App permissions, Web authentication, or repository provisioning. The adapter validates that a handoff checkpoint commit exists in the Business Repository but does not yet prove that the commit is an ancestor of the reported branch.
+
+The Global Registry and Web service remain separate future components. Project Leaders must never be given another project's private management data.
