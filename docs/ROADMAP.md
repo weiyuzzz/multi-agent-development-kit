@@ -9,7 +9,7 @@
 - Leader and Worker Skill drafts.
 - Protocol tests for multi-project usage, lease, handoff, PR, retirement, and suspension rules.
 
-## V0.2 — GitHub Adapter MVP (current)
+## V0.2 — GitHub Adapter MVP (implemented; live acceptance pending)
 
 - Standard-library authenticated GitHub REST client.
 - Project configuration loading from a Project MADK Repository.
@@ -19,7 +19,7 @@
 - Ownership Event append with SHA-based optimistic concurrency and idempotent retry.
 - Versioned bounded event partitions, automatic legacy JSONL migration, full-history reconstruction, and immutable rebuildable snapshots.
 - Immutable Assignment Packet and Handoff Report storage.
-- Handoff comment publication and checkpoint commit existence check.
+- Handoff comment publication and checkpoint commit existence plus assigned-branch ancestry verification.
 - Deterministic duplicate/conflict marker detection, postflight race scans, and read-only Issue comment reconciliation.
 - CLI commands and fake-API tests.
 
@@ -34,7 +34,7 @@
 - Project/Agent/Issue/PR dashboard.
 - Leader and Worker Skills tested on at least two agent platforms.
 - Manual Worker wake/resume remains supported and explicit.
-- Branch ancestry verification.
+- Live end-to-end validation of the manual adapter against disposable Project MADK and Business repositories, including real Leader/Worker publication, handoff, and reconciliation.
 - Optional hosted single-writer/GitHub App queue if strict exactly-once Issue comment serialization becomes a requirement.
 
 ## V2 — Automation assistance

@@ -9,13 +9,14 @@ The adapter currently supports:
 - loading and validating Project MADK configuration from a GitHub repository;
 - validating repository-qualified Issue references against the configured Business Repository allowlist;
 - reading Business Issues and paginated Issue comments;
+- reading native parent/Sub-issue relationships across configured Business Repositories, with repository-qualified references and allowlist validation;
 - publishing Assignment Packets as machine-readable Issue comments;
 - appending Ownership Events to the Project MADK Repository event log;
 - persisting immutable Assignment Packet and Handoff Report JSON artifacts;
 - verifying that a reported handoff checkpoint commit exists in its Business Repository and is equal to or an ancestor of the Assignment Packet's branch head;
 - publishing Handoff Reports to the corresponding Issue conversation.
 
-It does not implement a GitHub App installation flow, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up.
+It does not implement native Sub-issue relationship writes, a hosted GitHub App installation flow or token broker, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up. Live disposable-repository validation of the current permission matrix and multi-Agent workflow is still pending.
 
 ## 2. Repository setup
 
@@ -314,7 +315,7 @@ Only `identical` (same commit) and `behind` (checkpoint is an ancestor of the br
 
 The comparison is intentionally oriented with the assigned branch head as the base and the checkpoint as the head. Reversing those arguments would invert the meaning of `ahead` and `behind`.
 
-## 10. Native Issue hierarchy discovery
+## 11. Native Issue hierarchy discovery
 
 The adapter provides read-only access to GitHub's native parent/sub-issue hierarchy:
 
@@ -347,7 +348,7 @@ madk github list-sub-issues --project-repository owner/project-madk --issue owne
 
 These commands are read-only and do not require a MADK Agent write credential.
 
-## 11. Safe test strategy
+## 12. Safe test strategy
 
 All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
 
