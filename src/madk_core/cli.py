@@ -1,0 +1,128 @@
+"""MADK command-line helpers for project bootstrap and validation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from .config import load_document, validate_project_config
+from .event_store import JsonlEventStore
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def init_project(path: Path, *, project_id: str, name: str, leader_agent_id: str, repository: str) -> None:
+    madk = path / ".madk"
+    madk.mkdir(parents=True, exist_ok=True)
+    config = {
+        "schema_version": "1.0",
+        "project_id": project_id,
+        "name": name,
+        "leader": {"agent_id": leader_agent_id, "mode": "manager_only"},
+        "repositories": [{"full_name": repository, "role": "primary", "default_branch": "main"}],
+        "policies": {
+            "max_active_per_worker": 1,
+            "max_reserved_per_worker": 1,
+            "account_usage_index": "global_registry",
+            "max_active_per_account_per_project": 1,
+            "cross_project_active_allowed": True,
+            "leader_dispatch_mode": "serial_during_pr_review",
+            "unknown_session_releases_lease": False,
+        },
+    }
+    try:
+        import yaml  # type: ignore[import-not-found]
+    except ImportError:
+        _write_json(madk / "project.json", config)
+        project_config_path = madk / "project.json"
+    else:
+        project_config_path = madk / "project.yml"
+        project_config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    agents_data = {"schema_version": "1.0", "agents": []}
+    if project_config_path.suffix == ".yml":
+        agents_path = madk / "agents.yml"
+        agents_path.write_text(yaml.safe_dump(agents_data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    else:
+        _write_json(madk / "agents.json", agents_data)
+    _write_json(madk / "snapshots" / "current.json", {"schema_version": "1.0", "revision": 0, "assignments": []})
+    (madk / "events").mkdir(parents=True, exist_ok=True)
+    (madk / "events" / "events.jsonl").touch(exist_ok=True)
+    (madk / "assignments").mkdir(parents=True, exist_ok=True)
+    (madk / "handoffs").mkdir(parents=True, exist_ok=True)
+    print(f"Initialized MADK project metadata at {madk} (config: {project_config_path.name})")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="madk", description="Multi-Agent Development Kit tools")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init", help="Create a starter .madk directory")
+    init.add_argument("path", type=Path)
+    init.add_argument("--project-id", required=True)
+    init.add_argument("--name", required=True)
+    init.add_argument("--leader-agent-id", required=True)
+    init.add_argument("--repository", required=True, help="owner/repository")
+
+    validate = sub.add_parser("validate-project", help="Validate a project.yml or project.json")
+    validate.add_argument("path", type=Path)
+
+    events = sub.add_parser("validate-events", help="Validate the basic shape of an event JSONL file")
+    events.add_argument("path", type=Path)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "init":
+            init_project(
+                args.path,
+                project_id=args.project_id,
+                name=args.name,
+                leader_agent_id=args.leader_agent_id,
+                repository=args.repository,
+            )
+            return 0
+        if args.command == "validate-project":
+            data = load_document(args.path)
+            errors = validate_project_config(data)
+            if errors:
+                print("Project configuration is invalid:")
+                for error in errors:
+                    print(f"- {error}")
+                return 1
+            print("Project configuration is valid.")
+            return 0
+        if args.command == "validate-events":
+            store = JsonlEventStore(args.path)
+            events = store.read_all()
+            ids: set[str] = set()
+            idempotency_keys: set[str] = set()
+            required = {"event_id", "event_type", "project_id", "idempotency_key", "schema_version"}
+            for index, event in enumerate(events, start=1):
+                missing = required - event.keys()
+                if missing:
+                    raise ValueError(f"Event {index} missing fields: {', '.join(sorted(missing))}")
+                if event["event_id"] in ids:
+                    raise ValueError(f"Duplicate event_id at event {index}: {event['event_id']}")
+                if event["idempotency_key"] in idempotency_keys:
+                    raise ValueError(f"Duplicate idempotency_key at event {index}")
+                ids.add(event["event_id"])
+                idempotency_keys.add(event["idempotency_key"])
+            print(f"Event log is valid ({len(events)} events).")
+            return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

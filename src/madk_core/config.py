@@ -1,0 +1,81 @@
+"""Project configuration loading and basic validation."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+REQUIRED_PROJECT_FIELDS = {"schema_version", "project_id", "name", "leader", "repositories", "policies"}
+
+
+def load_document(path: str | Path) -> dict[str, Any]:
+    source = Path(path)
+    raw = source.read_text(encoding="utf-8")
+    if source.suffix.lower() == ".json":
+        data = json.loads(raw)
+    elif source.suffix.lower() in {".yml", ".yaml"}:
+        try:
+            import yaml  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RuntimeError("YAML support requires `pip install madk-core[yaml]`") from exc
+        data = yaml.safe_load(raw)
+    else:
+        raise ValueError("Supported configuration formats are .json, .yml, and .yaml")
+    if not isinstance(data, dict):
+        raise ValueError("Project configuration must be an object")
+    return data
+
+
+def validate_project_config(data: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    missing = REQUIRED_PROJECT_FIELDS - data.keys()
+    if missing:
+        errors.append(f"Missing required fields: {', '.join(sorted(missing))}")
+        return errors
+    if data.get("schema_version") != "1.0":
+        errors.append("schema_version must be '1.0'")
+    if not isinstance(data.get("project_id"), str) or not data["project_id"].strip():
+        errors.append("project_id must be a non-empty string")
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        errors.append("name must be a non-empty string")
+    leader = data.get("leader")
+    if not isinstance(leader, dict) or not leader.get("agent_id"):
+        errors.append("leader.agent_id is required")
+    elif leader.get("mode") not in {
+        "manager_only",
+        "manager_and_worker_paused_management",
+        "manager_and_worker_limited",
+    }:
+        errors.append("leader.mode must be a supported Leader/Worker mode")
+    repos = data.get("repositories")
+    if not isinstance(repos, list) or not repos:
+        errors.append("repositories must contain at least one repository")
+    else:
+        seen_repositories: set[str] = set()
+        for index, repo in enumerate(repos):
+            full_name = repo.get("full_name") if isinstance(repo, dict) else None
+            if not isinstance(full_name, str) or full_name.count("/") != 1 or any(not part for part in full_name.split("/")):
+                errors.append(f"repositories[{index}].full_name must use owner/repository format")
+            elif full_name in seen_repositories:
+                errors.append(f"repositories[{index}].full_name is duplicated: {full_name}")
+            else:
+                seen_repositories.add(full_name)
+    policies = data.get("policies")
+    if not isinstance(policies, dict):
+        errors.append("policies must be an object")
+    else:
+        expected = {
+            "max_active_per_worker": 1,
+            "max_reserved_per_worker": 1,
+            "account_usage_index": "global_registry",
+            "max_active_per_account_per_project": 1,
+            "cross_project_active_allowed": True,
+            "leader_dispatch_mode": "serial_during_pr_review",
+            "unknown_session_releases_lease": False,
+        }
+        for key, value in expected.items():
+            if policies.get(key) != value:
+                errors.append(f"policies.{key} must be {value!r} in protocol v1")
+    return errors

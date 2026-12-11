@@ -1,0 +1,21 @@
+schema_version: "1.0"
+project_id: example-renovation-platform
+name: Example Renovation Platform
+leader:
+  agent_id: codex-leader
+  mode: manager_only
+repositories:
+  - full_name: example-org/renovation-frontend
+    role: frontend
+    default_branch: main
+  - full_name: example-org/renovation-backend
+    role: backend
+    default_branch: main
+policies:
+  max_active_per_worker: 1
+  max_reserved_per_worker: 1
+  account_usage_index: global_registry
+  max_active_per_account_per_project: 1
+  cross_project_active_allowed: true
+  leader_dispatch_mode: serial_during_pr_review
+  unknown_session_releases_lease: false

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/event-1.0.schema.json",
+  "title": "MADK Ownership Event",
+  "type": "object",
+  "required": ["schema_version", "event_id", "event_type", "project_id", "aggregate_type", "aggregate_id", "actor_id", "occurred_at", "recorded_at", "idempotency_key", "payload"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "aggregate_type": { "type": "string", "minLength": 1 },
+    "aggregate_id": { "type": "string", "minLength": 1 },
+    "actor_id": { "type": "string", "minLength": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "recorded_at": { "type": "string", "format": "date-time" },
+    "idempotency_key": { "type": "string", "minLength": 1 },
+    "expected_revision": { "type": ["integer", "null"], "minimum": 0 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

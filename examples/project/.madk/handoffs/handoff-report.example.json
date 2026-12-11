@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "handoff_example_001",
+  "assignment_id": "asg_example_001",
+  "project_id": "example-renovation-platform",
+  "issue_ref": "example-org/renovation-backend#105",
+  "from_session_id": "session_codex_backend_001",
+  "branch": "feat/issue-105-content-scheduling",
+  "checkpoint_commit": "0123456789abcdef0123456789abcdef01234567",
+  "checkpoint_pushed": true,
+  "completed": ["Added request schema", "Added initial service method"],
+  "remaining": ["Finish persistence integration", "Add endpoint tests"],
+  "changed_files": ["app/schemas/schedule.py", "app/services/schedule.py"],
+  "tests_run": [
+    {"command": "pytest tests/unit/test_schedule_schema.py -q", "result": "passed", "notes": "4 tests passed"}
+  ],
+  "blockers": ["Integration test database is not available in this environment"],
+  "quota_observation_id": null,
+  "created_at": "2026-12-10T12:00:00Z"
+}

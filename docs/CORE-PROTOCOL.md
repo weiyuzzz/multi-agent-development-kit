@@ -1,0 +1,171 @@
+# MADK Core Protocol v1.0 Draft
+
+## 1. Normative language
+
+- **MUST**: required for protocol conformance.
+- **MUST NOT**: prohibited.
+- **SHOULD**: recommended unless a documented reason exists.
+- **MAY**: optional.
+
+## 2. Identity model
+
+MADK MUST distinguish these identifiers:
+
+- `account_id`: stable identity of a platform account;
+- `project_id`: stable identity of a MADK project;
+- `agent_id`: that account's configured member identity inside one project;
+- `session_id`: one running or resumable agent conversation;
+- `assignment_id`: one grant/attempt to execute a task;
+- `issue_ref`: repository-qualified GitHub Issue reference, e.g. `owner/backend#105`;
+- `lease_id`: one temporary execution right for an assignment.
+
+Usernames, model labels, display names, Issue titles, and branch names MUST NOT be used as primary identifiers.
+
+## 3. Five independent state machines
+
+### 3.1 Global Account
+
+`active → suspending → suspended → removed`
+
+- `active`: eligible for new work, subject to membership and project execution rules.
+- `suspending`: no new Active or Reserved work; existing Active work may finish or be handed off.
+- `suspended`: all project execution leases have been released.
+- `removed`: removed from the active global account registry; historical references remain resolvable.
+
+Web admin initiates account lifecycle changes. Project Leaders release work in their own project. Web MUST NOT forcibly release a project's lease.
+
+### 3.2 Project Membership
+
+`enabled | disabled → retiring → removed`
+
+- `enabled`: eligible for assignment.
+- `disabled`: no new work until re-enabled by an authorized actor.
+- `retiring`: no new Active or Reserved work; Reserved authorizations are revoked; current Active work must finish or hand off.
+- `removed`: membership relationship is ended; historical records remain.
+
+Web admin exclusively adds/removes project membership. A Leader may manage project-local operational state and request/mark retirement according to configured permissions, but cannot create or delete the membership relationship.
+
+### 3.3 Session
+
+`created → active ↔ waiting_input → ended`
+
+A Session may be marked `unknown` when its heartbeat/report becomes stale. `unknown` is an observation state, not proof of termination.
+
+- Unknown MUST NOT release an execution lease.
+- An ended Session MUST NOT be reactivated; a new Session ID is registered.
+- MADK V1 does not remotely wake a Session. If the conversation has ended or is waiting for user input, the user must resume it.
+- Duplicate Session detection/enforcement is intentionally out of scope; the user manages that risk.
+
+### 3.4 Assignment
+
+Assignment is one execution attempt for a repository-qualified Issue. GitHub Issue state remains authoritative for the Issue itself.
+
+Typical flow:
+
+`ready → reserved → active → in_review → completed`
+
+Other paths:
+
+- `ready → active` when directly assigned;
+- `active → handed_off` after a valid handoff;
+- `active → blocked` when a documented dependency prevents progress;
+- `in_review → rework_queued → active` for review changes;
+- `reserved → cancelled` when the authorization is revoked by retirement/suspension;
+- any safely unstarted attempt may be cancelled with an audit event.
+
+A handoff to a different Worker creates a new Assignment ID for the same Issue and links it to the previous attempt. The previous attempt remains in history as `handed_off`.
+
+### 3.5 Execution Lease
+
+`held → released`
+
+A lease is acquired when an assignment becomes Active. It is released only after:
+
+- a valid pushed-code handoff; or
+- the Worker creates a PR and completes the required delivery report; or
+- an explicitly authorized cancellation after safe cleanup.
+
+Unknown Session state, inactivity, or a timeout MUST NOT release a lease.
+
+## 4. Worker capacity and account usage
+
+- One Worker has at most one Active Assignment and one Reserved Assignment per project.
+- A platform account may have concurrent Active execution leases in different projects.
+- A platform account MUST NOT hold two Active Assignments in the same project, even if it has multiple registered Project Agent identities there (for example, a Leader identity and a Worker identity).
+- The system does not detect duplicate conversations for a Project Agent; the user manages the number of running Sessions. Per-Worker and per-account-in-project Active limits still apply across those Sessions.
+- The Global Registry maintains a derived usage index of held leases across projects. Project repositories remain authoritative for their own lease records.
+- Reserved does not acquire an execution lease and does not appear in active usage until it starts.
+- The same account's quota is shared across all project memberships.
+
+## 5. Reserved authorization
+
+Reserved means the Leader has pre-authorized the next task. It does not mean the system can wake a Session.
+
+A Worker MAY automatically continue Reserved work only when all conditions hold:
+
+1. the same Session is still actively executing;
+2. the current Active task has reached a safe completion/handoff checkpoint;
+3. dependencies are satisfied;
+4. the Reserved authorization remains valid;
+5. the account and project membership are still eligible;
+6. the Worker has no other Active Assignment in the same project.
+
+An Active lease held by the same account in a different project does not block this transition.
+
+A Reserved task may start while the Leader is reviewing a PR because it was already authorized. The Leader MUST NOT issue a new delegation during its serial PR-review phase.
+
+If the Session has ended or is waiting for user input, user action is required to resume it.
+
+## 6. PR lifecycle
+
+- Worker creates a PR only after required tests and delivery reporting.
+- Creating the PR moves the Assignment to `in_review` and immediately releases its execution lease.
+- PR creation does not mean the Issue is complete.
+- Leader reviews the PR and may merge after quality gates pass.
+- If changes are requested, the work enters a separate Rework Queue.
+- Original Worker is preferred, but if it has another Active task, rework waits or is reassigned; it MUST NOT automatically preempt the current Active task.
+- A Leader-authored PR requires the user's manual review/approval.
+
+## 7. Handoff requirements
+
+A valid handoff MUST include:
+
+- pushed checkpoint Commit SHA;
+- completed work;
+- remaining work;
+- changed files;
+- tests actually run and their results;
+- known blockers;
+- current branch and repository-qualified Issue reference;
+- last known quota observation when available.
+
+A Worker MUST NOT release its lease until the checkpoint is pushed and the report is persisted to the Issue thread and Project MADK Repository history. If pushing is impossible, the Worker reports the blocker and retains the lease until a safe handoff is completed by an authorized recovery process.
+
+## 8. Event envelope
+
+Every state-changing event MUST include:
+
+- `schema_version`;
+- stable `event_id`;
+- `event_type`;
+- `project_id` (or `_global` for global events);
+- `aggregate_type` and `aggregate_id`;
+- `actor_id`;
+- `occurred_at` and `recorded_at`;
+- `idempotency_key`;
+- `expected_revision` when the write is revision-guarded;
+- structured `payload`.
+
+Events are append-only. Current-state snapshots are rebuildable projections, not the event authority.
+
+## 9. Concurrency and external changes
+
+- GitHub changes made by a human are current facts and MUST be observed.
+- Leader MUST NOT silently overwrite a human's change.
+- Conflicting state changes require re-evaluation; high-risk ownership conflicts pause affected dispatch until reconciled.
+- Writes use optimistic concurrency and idempotency keys.
+- A non-fast-forward or stale blob SHA is a conflict, not permission to force-push.
+
+## 10. Versioning
+
+All persisted documents and events carry a schema/protocol version. Breaking state-machine or identity changes require a protocol major version and an explicit migration plan.

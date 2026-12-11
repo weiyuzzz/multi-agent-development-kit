@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "assignment_id": "asg_example_001",
+  "project_id": "example-renovation-platform",
+  "issue_ref": "example-org/renovation-backend#105",
+  "assignment_type": "active",
+  "goal": "Add a validated content scheduling endpoint.",
+  "scope": ["Implement request validation", "Add service-layer scheduling logic"],
+  "out_of_scope": ["Do not change authentication", "Do not modify frontend code"],
+  "acceptance_criteria": ["Invalid dates return a 400 response", "Valid schedules are persisted"],
+  "dependencies": [],
+  "points": 5,
+  "branch": "feat/issue-105-content-scheduling",
+  "tests": ["Run the backend unit test suite", "Add validation boundary tests"],
+  "delivery": ["Push branch", "Create PR referencing #105", "Report actual test results"],
+  "reserved_continuation_authorized": true,
+  "preferred_worker_agent_id": "codex-backend",
+  "created_by_leader": "codex-leader"
+}

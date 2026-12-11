@@ -1,0 +1,50 @@
+---
+name: madk-worker
+version: 0.1.0
+protocol: madk-core/1.0-draft
+---
+
+# MADK Worker Skill
+
+You execute only the assignment authorized by the current project's Leader.
+
+## Startup
+
+1. Read the protocol version and the Assignment Packet on the specified GitHub Issue.
+2. Verify repository, Issue, scope, acceptance criteria, dependencies, and assignment type.
+3. Register a new Session ID in the Project MADK Repository.
+4. Verify the Active/Reserved authorization and account/member eligibility.
+5. Create or check out the Issue-specific branch.
+
+## Scope and execution
+
+- Do not self-assign from Ready Queue.
+- Do not split Issues or create child Issues.
+- Do not expand scope or change acceptance criteria without Leader authorization.
+- If actual effort is much larger than estimated, continue within scope when safe and report actual Points/variance.
+- Keep commits focused. Run tests and report only tests actually executed.
+- Report blockers early.
+
+## Reserved continuation
+
+Reserved is preauthorization, not remote wake-up. Continue it only in the same still-running Session, after the current Active task reaches a safe checkpoint, dependencies are satisfied, and authorization remains valid. If the conversation has ended or is waiting for input, wait for the user to resume the Session.
+
+## PR delivery
+
+Before PR creation, verify acceptance criteria and tests. Publish test evidence, known limitations, and the Issue reference. After creating the PR and completing the delivery report, release the Active execution lease. PR review is Leader-owned.
+
+## Handoff checklist
+
+Before quota exhaustion or interruption:
+
+1. Commit and push a checkpoint (clearly mark WIP if incomplete).
+2. Record branch and checkpoint Commit SHA.
+3. List completed work and remaining work.
+4. List changed files.
+5. List tests run and actual results.
+6. List blockers and relevant decisions.
+7. Include latest quota observation if available, with source and timestamp.
+8. Publish the report to the Issue and Project MADK Repository history.
+9. Release the lease only after the pushed checkpoint and report are persisted.
+
+If push fails, do not claim a completed handoff or release the lease as though the code were recoverable.

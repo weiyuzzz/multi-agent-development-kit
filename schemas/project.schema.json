@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/project-1.0.schema.json",
+  "title": "MADK Project Configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "name", "leader", "repositories", "policies"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "project_id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "leader": {
+      "type": "object",
+      "required": ["agent_id", "mode"],
+      "properties": {
+        "agent_id": { "type": "string", "minLength": 1 },
+        "mode": { "enum": ["manager_only", "manager_and_worker_paused_management", "manager_and_worker_limited"] },
+        "worker_authorized_by": { "type": ["string", "null"] },
+        "worker_authorized_at": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "repositories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["full_name", "role", "default_branch"],
+        "properties": {
+          "full_name": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+          "role": { "enum": ["primary", "frontend", "backend", "mobile", "admin", "other"] },
+          "default_branch": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "policies": {
+      "type": "object",
+      "required": ["max_active_per_worker", "max_reserved_per_worker", "account_usage_index", "max_active_per_account_per_project", "cross_project_active_allowed", "leader_dispatch_mode", "unknown_session_releases_lease"],
+      "properties": {
+        "max_active_per_worker": { "const": 1 },
+        "max_reserved_per_worker": { "const": 1 },
+        "account_usage_index": { "const": "global_registry" },
+        "max_active_per_account_per_project": { "const": 1 },
+        "cross_project_active_allowed": { "const": true },
+        "leader_dispatch_mode": { "const": "serial_during_pr_review" },
+        "unknown_session_releases_lease": { "const": false }
+      },
+      "additionalProperties": false
+    }
+  }
+}

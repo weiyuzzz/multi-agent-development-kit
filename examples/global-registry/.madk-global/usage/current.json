@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "revision": 1,
+  "generated_at": "2026-12-10T00:00:00Z",
+  "active_usage": [
+    {
+      "account_id": "codex-example-001",
+      "project_id": "project-renovation",
+      "assignment_id": "asg-example-101",
+      "lease_id": "lease-example-101",
+      "agent_id": "codex-backend",
+      "session_id": "session-renovation-01",
+      "acquired_at": "2026-12-10T09:00:00Z",
+      "last_project_event_id": "evt-example-101",
+      "project_revision": 12,
+      "last_synced_at": "2026-12-10T09:01:00Z"
+    },
+    {
+      "account_id": "codex-example-001",
+      "project_id": "project-word-island",
+      "assignment_id": "asg-example-202",
+      "lease_id": "lease-example-202",
+      "agent_id": "codex-ui",
+      "session_id": "session-word-island-01",
+      "acquired_at": "2026-12-10T09:05:00Z",
+      "last_project_event_id": "evt-example-202",
+      "project_revision": 7,
+      "last_synced_at": "2026-12-10T09:06:00Z"
+    }
+  ]
+}

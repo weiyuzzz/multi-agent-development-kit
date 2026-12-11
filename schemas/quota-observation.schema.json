@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/quota-observation-1.0.schema.json",
+  "title": "MADK Quota Observation",
+  "type": "object",
+  "required": ["schema_version", "observation_id", "account_id", "project_id", "session_id", "observed_at", "received_at", "confidence", "source"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "observation_id": { "type": "string", "minLength": 1 },
+    "account_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "observed_at": { "type": "string", "format": "date-time" },
+    "received_at": { "type": "string", "format": "date-time" },
+    "remaining_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "confidence": { "enum": ["measured", "reported", "estimated", "unknown"] },
+    "source": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/account-usage-snapshot-1.0.schema.json",
+  "title": "MADK Global Account Usage Snapshot",
+  "type": "object",
+  "required": ["schema_version", "revision", "generated_at", "active_usage"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "active_usage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["account_id", "project_id", "assignment_id", "lease_id", "agent_id", "session_id", "acquired_at", "last_synced_at"],
+        "properties": {
+          "account_id": { "type": "string", "minLength": 1 },
+          "project_id": { "type": "string", "minLength": 1 },
+          "assignment_id": { "type": "string", "minLength": 1 },
+          "lease_id": { "type": "string", "minLength": 1 },
+          "agent_id": { "type": "string", "minLength": 1 },
+          "session_id": { "type": "string", "minLength": 1 },
+          "acquired_at": { "type": "string", "format": "date-time" },
+          "last_project_event_id": { "type": ["string", "null"] },
+          "project_revision": { "type": ["integer", "null"], "minimum": 0 },
+          "last_synced_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

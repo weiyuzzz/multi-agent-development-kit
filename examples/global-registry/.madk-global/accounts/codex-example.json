@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "account_id": "codex-example-001",
+  "platform": "codex",
+  "username": "codex-example",
+  "platform_account_id": "platform-account-placeholder",
+  "status": "active"
+}
