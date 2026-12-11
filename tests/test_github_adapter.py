@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 from copy import deepcopy
+from urllib.parse import unquote
 
 from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
 from madk_core.github_adapter import GitHubProjectAdapter
@@ -95,10 +96,18 @@ class FakeGitHubClient:
         self.comments: list[dict] = []
         self.next_comment_id = 1
         self.commit_sha = CHECKPOINT_SHA
+        self.branch_name = assignment_packet()["branch"]
+        self.branch_head_sha = CHECKPOINT_SHA
+        self.branch_exists = True
+        self.compare_status = "identical"
+        self.compare_too_large = False
+        self.branch_api_error: Exception | None = None
+        self.compare_api_error: Exception | None = None
         self.fail_next_comment = False
         self.inject_event_conflict = False
         self.put_count = 0
         self.get_json_calls: list[tuple[str, dict | None]] = []
+        self.compare_calls: list[str] = []
 
     def get_contents(self, repository: str, path: str, *, ref: str | None = None) -> GitHubFile:
         try:
@@ -163,6 +172,26 @@ class FakeGitHubClient:
             if self.commit_sha and self.commit_sha.startswith(requested):
                 return {"sha": self.commit_sha}
             raise NotFoundError(f"Commit {requested} not found")
+        branch_prefix = f"/repos/{BUSINESS_REPOSITORY}/branches/"
+        if path.startswith(branch_prefix):
+            if self.branch_api_error is not None:
+                raise self.branch_api_error
+            requested_branch = unquote(path[len(branch_prefix):])
+            if not self.branch_exists or requested_branch != self.branch_name:
+                raise NotFoundError(f"Branch {requested_branch} not found")
+            return {
+                "name": self.branch_name,
+                "commit": {"sha": self.branch_head_sha},
+            }
+        compare_prefix = f"/repos/{BUSINESS_REPOSITORY}/compare/"
+        if path.startswith(compare_prefix):
+            self.compare_calls.append(path)
+            if self.compare_api_error is not None:
+                raise self.compare_api_error
+            return {
+                "status": self.compare_status,
+                "too_large": self.compare_too_large,
+            }
         raise NotFoundError(f"Unexpected GET {path}")
 
     def post_json(self, path: str, payload: dict):
@@ -296,6 +325,16 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         result = self.adapter.publish_handoff(report, actor_id="worker-a")
 
         self.assertTrue(result["checkpoint_verified"])
+        self.assertTrue(result["checkpoint_branch_verified"])
+        self.assertEqual(result["branch_head_commit"], CHECKPOINT_SHA)
+        self.assertEqual(result["branch_compare_status"], "identical")
+        self.assertEqual(
+            self.client.compare_calls,
+            [
+                f"/repos/{BUSINESS_REPOSITORY}/compare/"
+                f"{CHECKPOINT_SHA}...{CHECKPOINT_SHA}"
+            ],
+        )
         self.assertTrue(result["comment_created"])
         self.assertEqual(result["event_revision"], 2)
         self.assertEqual(self.adapter.get_handoff_report(report["handoff_id"]), report)
@@ -304,6 +343,101 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             ["assignment.created", "assignment.handed_off"],
         )
         self.assertEqual(len(self.client.comments), 2)
+
+    def test_handoff_accepts_checkpoint_behind_assigned_branch_head(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.branch_head_sha = "b" * 40
+        self.client.compare_status = "behind"
+
+        result = self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertTrue(result["checkpoint_branch_verified"])
+        self.assertEqual(result["branch_compare_status"], "behind")
+        self.assertEqual(
+            self.client.compare_calls[-1],
+            f"/repos/{BUSINESS_REPOSITORY}/compare/"
+            f"{'b' * 40}...{CHECKPOINT_SHA}",
+        )
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created", "assignment.handed_off"],
+        )
+
+    def test_handoff_rejects_checkpoint_ahead_of_assigned_branch(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.branch_head_sha = "b" * 40
+        self.client.compare_status = "ahead"
+
+        with self.assertRaisesRegex(PolicyViolation, "compare status: ahead"):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
+
+    def test_handoff_rejects_diverged_checkpoint(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.branch_head_sha = "b" * 40
+        self.client.compare_status = "diverged"
+
+        with self.assertRaisesRegex(PolicyViolation, "compare status: diverged"):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
+
+    def test_handoff_rejects_missing_assigned_branch(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.branch_exists = False
+
+        with self.assertRaisesRegex(PolicyViolation, "Assigned branch .* was not found"):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(self.client.compare_calls, [])
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
+
+    def test_handoff_surfaces_branch_api_errors(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.branch_api_error = GitHubApiError(
+            "simulated branch API outage", status_code=503, path="/branches"
+        )
+
+        with self.assertRaises(GitHubApiError):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(self.adapter.read_events()[0]["event_type"], "assignment.created")
+
+    def test_handoff_surfaces_compare_api_errors(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.compare_api_error = GitHubApiError(
+            "simulated compare API outage", status_code=503, path="/compare"
+        )
+
+        with self.assertRaises(GitHubApiError):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
+
+    def test_handoff_rejects_oversized_compare_response(self) -> None:
+        self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
+        self.client.compare_too_large = True
+
+        with self.assertRaisesRegex(PolicyViolation, "too large to verify safely"):
+            self.adapter.publish_handoff(handoff_report(), actor_id="worker-a")
+
+        self.assertEqual(
+            [event["event_type"] for event in self.adapter.read_events()],
+            ["assignment.created"],
+        )
 
     def test_repeated_handoff_publish_is_idempotent(self) -> None:
         self.adapter.publish_assignment(assignment_packet(), actor_id="leader-a")
