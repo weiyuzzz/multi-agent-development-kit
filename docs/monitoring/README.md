@@ -18,8 +18,9 @@ in an array. Each element is a response. No network, credentials, clock or stora
 from madk_core.monitoring import query
 from madk_core.monitoring.__main__ import NOW, SNAPSHOT
 
-result = query(SNAPSHOT, "demo", "sessions", detail_id="session-1",
-               as_of=NOW, authorized_projects={"demo"})
+result = query(
+    SNAPSHOT, "demo", "sessions", detail_id="session-1", as_of=NOW, authorized_projects={"demo"}
+)
 ~~~
 
 Proposed GET paths under `/projects/{project_id}` mirror the drill-down in
@@ -65,7 +66,7 @@ a partial snapshot. No implicit joins or ownership changes occur.
   last reported SessionStatus as status and independent control_status
   (unknown by default, running, pause_requested or stopped). Only an explicit
   stop receipt supplies stopped. Neither a receipt nor silence releases a lease.
-* Workers and sessions accept optional heartbeat_at. Times use UTC ISO 8601
+* Non-Host workers and sessions accept optional heartbeat_at. Times use UTC ISO 8601
   with seconds, optional 1–6 fractional digits and Z. At as_of, an age of
   five minutes or more yields stale, a newer observation fresh and null or
   missing heartbeat unknown. This illustrative threshold affects display only.
@@ -93,3 +94,48 @@ Errors contain only version and code, e.g. `{"schema_version":"1.0","error":"for
 
 Identical projected duplicates count once. Conflicts fail the entire queried
 table without choosing a winner. Refresh from authoritative facts before retrying.
+
+## Local Worker Host snapshots (#61)
+
+Attach the latest synthetic Host status object under `host` on a worker row.
+Supply membership, project_id and agent_id from an independent fixture as in
+[check_host_demo.py](check_host_demo.py). Host project and worker must match
+project_id and agent_id exactly within the selected scope. Replace the cached
+observation on refresh. Competing versions can cause a conflict.
+
+Host timing overrides outer heartbeat and availability. Each read computes
+as_of minus heartbeat_at, never time since collection. Unix seconds become
+UTC ISO timestamps with microsecond precision in heartbeat_at and
+host.observed_at. Age strictly greater than host.stale_after_seconds is stale.
+For a ten-second deadline, age 10 is fresh and 11 is stale even when
+host.online_status still reports online. Display top-level availability
+for current liveness. Refreshing observed_at alone cannot revive a heartbeat.
+
+Missing, non-finite or non-positive durations, invalid or pre-epoch timestamps
+and observations outside [heartbeat_at, as_of] yield unknown freshness.
+Unrepresentable values become null. Only Host schema_version 2 supplies trusted timing. Version 1, missing
+versions and unrecognized versions yield unknown freshness without a fallback. Source unknown stays unknown. Explicit stopped remains
+visible and maps to offline regardless of age.
+
+* accepting controls intake. stop_requested records intent. execution_state
+  describes local execution independently of both.
+* current and reserved are nullable pairs of Host task_id and run_id.
+  The project and task_id identify a simulated assignment. Its run_id
+  is stable across restarts and can exist even for reserved work. Neither supplies
+  a GitHub Issue, assignment_id, session_id, authorization or lease transition.
+  Only independently supplied MADK links are displayed. Branches, workspaces,
+  history, logs and credentials are omitted.
+
+Run `python -m pytest -q tests/monitoring/test_host.py` for deterministic
+cache tests. With the #52 heartbeat update checked out separately at ../host, run this from
+the monitoring root in PowerShell with dev dependencies installed.
+
+~~~powershell
+$env:PYTHONPATH = (Resolve-Path ../host/src).Path
+$sample = python ../host/examples/worker-host/demo.py --heartbeat-samples
+$env:PYTHONPATH = (Resolve-Path src).Path
+$sample | python docs/monitoring/check_host_demo.py
+~~~
+
+The checker validates each full status response at its observation instant
+and replays the cached online sample at ages 10, 11, 299 and 300 seconds.
