@@ -59,3 +59,10 @@ new session. Have the trusted operator run `madk github verify-transfer` with
 your new assignment and the previous handoff, following docs/GITHUB-ADAPTER.md.
 Check that your clean checkout matches the full remote checkpoint. Treat a
 failure or an Unknown session as a blocker. A successful check grants no lease.
+
+## Supervised CLI
+
+Follow [the quickstart](../../docs/WORKER-QUICKSTART.md) with an enrolled host operator.
+Use the exact workspace returned by `madk start`. Wait for Leader authorization.
+Show the operator the diff, full commit, and sanitized evidence before publication.
+Only the operator confirms prior stoppage or authorizes publication. Stop after delivery.

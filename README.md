@@ -176,6 +176,8 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - The sample CLI bootstrap writes local .madk files. It does not create or push GitHub repositories.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.
 
+See the [supervised Worker quickstart](docs/WORKER-QUICKSTART.md) for start, handoff and PR submission.
+
 ## Development
 
 ~~~bash
