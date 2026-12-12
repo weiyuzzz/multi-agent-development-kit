@@ -5,36 +5,6 @@ CLI in a trusted terminal, outside the model's environment. No daemon, VPS
 or new OS user is needed. Git may invoke configured helpers. Only use trusted
 Git configuration and repositories. Keep sensitive files outside the workspace.
 
-## Find the correct checkout before pushing
-
-In the actual Worker checkout or linked worktree, run the first command once.
-From a different terminal under the same user and home directory, run the
-second command with the full SHA reported by the Worker. Use an absolute
-packet path accessible to both terminals.
-
-~~~sh
-madk workspace --packet PATH --remember
-madk workspace --packet PATH --expect-commit FULL_SHA
-~~~
-
-The second command prints the checkout root even before the push. It checks
-origin, branch and the requested commit locally. It never pushes, changes
-directories, searches the disk or grants execution rights. Keep stdout private.
-An operator can bind a known trusted path with `--workspace PATH --remember`.
-
-Checkpoint and resume also remember the verified root after success. An
-explicit --workspace takes precedence over the saved root. The current
-directory is used only when neither is supplied. Packet, report and output
-paths remain relative to the invoking terminal. Supply --expect-commit on
-checkpoint or resume to pin the expected HEAD. Missing or mismatched checkouts
-require inspection and a new binding. Separate home directories do not share
-the cache. An older client or an unregistered clone cannot be discovered.
-
-Bindings in ~/.madk/workspaces use a SHA-256 key derived from project, Issue,
-assignment and Worker IDs. They follow schemas/local-workspace.schema.json.
-Removing a binding forgets the path without changing Git or the assignment.
-Only use trusted checkouts and keep this local directory private.
-
 ## Offline rehearsal
 
 From the toolkit repository in an activated virtual environment, run on each OS
@@ -94,3 +64,33 @@ Both local commands check Git state at one instant. They do not authenticate
 the packet, switch branches, acquire or release a lease, run tests on your
 behalf, or prevent a later push. The flag conveys the operator's confirmation,
 not proof of process termination. Do not proceed on ambiguous ownership.
+
+## Find the correct checkout before pushing
+
+In the actual Worker checkout or linked worktree, run the first command once.
+From a different terminal under the same user and home directory, run the
+second command with the full SHA reported by the Worker. Use an absolute
+packet path accessible to both terminals.
+
+~~~sh
+madk workspace --packet PATH --remember
+madk workspace --packet PATH --expect-commit FULL_SHA
+~~~
+
+The second command prints the checkout root even before the push. It checks
+origin, branch and the requested commit locally. It never pushes, changes
+directories, searches the disk or grants execution rights. Keep stdout private.
+An operator can bind a known trusted path with `--workspace PATH --remember`.
+
+Checkpoint and resume also remember the verified root after success. An
+explicit --workspace takes precedence over the saved root. The current
+directory is used only when neither is supplied. Packet, report and output
+paths remain relative to the invoking terminal. Supply --expect-commit on
+checkpoint or resume to pin the expected HEAD. Missing or mismatched checkouts
+require inspection and a new binding. Separate home directories do not share
+the cache. An older client or an unregistered clone cannot be discovered.
+
+Bindings in ~/.madk/workspaces use a SHA-256 key derived from project, Issue,
+assignment and Worker IDs. They follow schemas/local-workspace.schema.json.
+Removing a binding forgets the path without changing Git or the assignment.
+Only use trusted checkouts and keep this local directory private.
