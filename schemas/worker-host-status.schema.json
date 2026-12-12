@@ -8,12 +8,17 @@
     "online_status", "accepting", "stop_requested", "execution_state", "current",
     "reserved", "history", "consecutive_errors", "last_error", "block_reason"
   ],
+  "if": { "properties": { "schema_version": { "const": 2 } } },
+  "then": { "required": ["observed_at", "stale_after_seconds"] },
+  "else": { "not": { "anyOf": [{"required": ["observed_at"]}, {"required": ["stale_after_seconds"]}] } },
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": { "enum": [1, 2] },
     "project": { "type": "string", "minLength": 1 },
     "worker": { "type": "string", "minLength": 1 },
     "capabilities": { "type": "array", "items": { "type": "string" } },
     "heartbeat_at": { "type": ["number", "null"], "description": "Unix time in UTC seconds" },
+    "observed_at": { "type": "number", "description": "Snapshot observation time in UTC Unix seconds" },
+    "stale_after_seconds": { "type": "number", "exclusiveMinimum": 0 },
     "online_status": { "enum": ["online", "unknown", "stopped"] },
     "accepting": { "type": "boolean" },
     "stop_requested": { "type": "boolean" },

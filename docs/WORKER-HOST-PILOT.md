@@ -13,6 +13,14 @@ python examples/worker-host/demo.py
 
 演示脚本用临时状态目录启动真实 Worker Host 子进程，通过 CLI 注入任务和重复通知。它确认停接单后已有任务继续推进，强制结束进程并等到心跳过期，再重启并核对同一执行 ID 与原始启动时间。恢复接单后，新任务在另一个目录执行。脚本最后通过 CLI 请求正常退出并清理临时目录。
 
+为 #61 生成固定时钟下的脱敏 JSON 样本：
+
+~~~text
+python examples/worker-host/demo.py --heartbeat-samples
+~~~
+
+样本由 Host 的状态接口生成，任务工作区字段统一填 `null`。输出包含在线、暂停接单、心跳年龄为 10 秒、11 秒、明确停止和重新上线六个快照。可缓存第一个快照，分别把消费者时钟设为第 10 秒和第 11 秒，验证即使停止采集也会过期。
+
 ## 手动操作
 
 打开两个终端。在第一个终端启动常驻进程。
@@ -49,7 +57,9 @@ python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot -
 
 ## 状态、冲突与恢复
 
-- [状态 JSON Schema](../schemas/worker-host-status.schema.json) 描述 CLI 返回的版本 1 投影。它包含项目、Worker、声明的能力、最后一次心跳（UTC Unix 秒）、接单开关、活跃和预留任务，以及执行历史。心跳过期时，在线和执行状态为 `unknown`，任务记录保持原样。
+- [状态 JSON Schema](../schemas/worker-host-status.schema.json) 同时验证旧版和新版。Host 现在输出版本 2，新增必填的 `observed_at` 和 `stale_after_seconds`。前者是生成快照时的 UTC Unix 秒，后者是正数期限，默认 10 秒。`heartbeat_at` 仍是最后一次心跳的 UTC Unix 秒，未产生心跳时为 `null`。可以继续读取已有 SQLite 状态目录，数据库版本仍为 1。
+- 旧版快照使用 `schema_version: 1`，缺少观测时间和期限。消费者应识别两个版本。缺少来源期限时按未知新鲜度处理。读取缓存的版本 2 快照时，用当前时间减去 `heartbeat_at`，严格超过 `stale_after_seconds` 才过期。来源标记为 `unknown` 或 `stopped` 时继续保留该状态。停接单通过 `accepting=false` 单独表达。心跳过期不会释放执行位。
+- `project` 是项目命名空间，`worker` 是该项目内的 Worker 身份。用 `(project, worker)` 标识状态来源。`task_id` 是项目内的模拟分配 ID，用 `(project, task_id)` 标识任务。`run_id` 是 Host 从该对标识生成的执行关联键，跨同一任务重启保持稳定。预留任务也可有 `run_id`，它只用于关联记录，执行授权和释放需依据各自的来源记录。
 - 采用本项目的单活跃位和单预留位约定。分配按项目和任务 ID 去重。每个任务目录使用由这两个 ID 派生的路径。领取和继续前核对分配身份、所有权、预期分支、当前分支及模拟授权。预留期间只有记录，目录和执行回执在实际开始后才出现。
 - 同一状态目录里的同项目、同 Worker 实例受 SQLite 进程锁保护。模拟分配、领取结果和执行回执在同一 SQLite 写事务中检查和更新。多个项目可共享同一目录，任务状态按项目隔离。协调范围限于使用该共享目录的本机进程。状态目录需位于本地文件系统。
 - 重启先使用同一个执行 ID 核对模拟授权、执行回执和工作目录，再从已提交的进度继续。授权冲突或缺失执行证据时，状态显示 `blocked`，活跃位继续保留。模拟断线时状态显示 `retrying`，第三次连续可恢复错误写入标准错误，重试及计数继续，成功轮询后清零。过期、崩溃或失联都不会触发任务释放。
