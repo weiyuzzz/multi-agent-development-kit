@@ -15,6 +15,7 @@ You execute only the assignment authorized by the current project's Leader.
 3. Register a new Session ID in the Project MADK Repository using madk github register-session. The adapter binds that Session to the authenticated GitHub user or App installation and this Agent's private MADK credential.
 4. Verify the Active/Reserved authorization and account/member eligibility.
 5. Create or check out the Issue-specific branch.
+6. From the actual Worker checkout run `madk workspace --packet PATH --remember` when available. Repeat after a clone or worktree change. Before push verify the path with `madk workspace --packet PATH --expect-commit FULL_SHA`. If the operator uses a different home or sandbox, report the Git root privately for explicit binding. Never include local paths in an Issue or Handoff.
 
 ## Scope and execution
 
