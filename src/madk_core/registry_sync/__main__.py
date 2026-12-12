@@ -1,0 +1,75 @@
+"""Queue and replay local Registry Sync inputs or show one project view."""
+
+import argparse
+import json
+import sqlite3
+from pathlib import Path
+
+from ..event_store import JsonlEventStore
+from ..models import utc_now
+from . import PendingSyncError, RegistrySync
+
+
+def _batch(args):
+    if not args.events.is_file():
+        raise ValueError("Expected an existing Ownership Event JSONL file")
+    for revision, event in enumerate(JsonlEventStore(args.events).read_all(), args.first_revision):
+        expected = event.get("expected_revision")
+        if expected is not None:
+            if type(expected) is not int:
+                raise ValueError("Expected an integer Ownership Event expected_revision")
+            revision = expected + 1
+        yield revision, event
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-dir", type=Path, required=True)
+    commands = parser.add_subparsers(dest="action", required=True)
+    queue = commands.add_parser("queue")
+    queue.add_argument("project")
+    queue.add_argument("events", type=Path)
+    queue.add_argument("--head", type=int, required=True)
+    queue.add_argument("--first-revision", type=int, default=1)
+    queue.add_argument("--synced-at")
+    queue.add_argument("--snapshot", type=Path)
+    offline = commands.add_parser("unavailable")
+    offline.add_argument("project")
+    commands.add_parser("recover")
+    show = commands.add_parser("show")
+    show.add_argument("project")
+    show.add_argument("--generated-at")
+    args = parser.parse_args(argv)
+
+    try:
+        sync = RegistrySync(args.state_dir)
+        if args.action == "queue":
+            snapshot = (
+                json.loads(args.snapshot.read_text(encoding="utf-8")) if args.snapshot else None
+            )
+            if args.snapshot and not isinstance(snapshot, dict):
+                raise ValueError("Expected a Project snapshot object")
+            job_id = sync.enqueue(
+                args.project,
+                _batch(args),
+                through_revision=args.head,
+                synced_at=utc_now() if args.synced_at is None else args.synced_at,
+                snapshot=snapshot,
+            )
+            result = {"job_id": job_id, "state": "pending"}
+        elif args.action == "unavailable":
+            result = {"job_id": sync.enqueue_unavailable(args.project), "state": "pending"}
+        elif args.action == "recover":
+            outcomes = sync.recover()
+            print(json.dumps(outcomes, indent=2))
+            return int(any(job["state"] == "rejected" for job in outcomes))
+        else:
+            result = sync.report(args.project, generated_at=args.generated_at)
+        print(json.dumps(result, indent=2, ensure_ascii=True))
+    except (PendingSyncError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
+        parser.exit(1, f"Registry Sync: {exc}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
