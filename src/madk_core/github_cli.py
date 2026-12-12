@@ -51,6 +51,12 @@ def add_github_subcommands(subparsers: Any) -> None:
         help="Optional assertion checked against the authenticated Agent; never used as identity",
     )
 
+    transfer = commands.add_parser("verify-transfer", help="Check a replacement Worker's context")
+    _add_connection_arguments(transfer)
+    for option in ("issue", "assignment-id", "handoff-id", "session-id"):
+        transfer.add_argument("--" + option, required=True)
+    transfer.add_argument("--output-dir", type=Path, help="New directory for the verified JSON files")
+
     session = commands.add_parser("register-session", help="Register this authenticated Agent's Session")
     _add_connection_arguments(session)
     session.add_argument("--session-id", required=True, help="Unique MADK Session ID")
@@ -191,13 +197,27 @@ def run_github_command(args: argparse.Namespace) -> int:
         ))
         return 0
 
-    if args.github_command in {"publish-assignment", "publish-handoff", "register-session"}:
+    if args.github_command in {"publish-assignment", "publish-handoff", "register-session", "verify-transfer"}:
         credential = os.environ.get(args.agent_credential_env)
         if not credential:
             raise ValueError(
                 f"Agent credential environment variable {args.agent_credential_env!r} is not set"
             )
 
+        if args.github_command == "verify-transfer":
+            result = adapter.verify_transfer(
+                args.issue, args.assignment_id, args.handoff_id, args.session_id,
+                actor_credential=credential,
+            )
+            if args.output_dir is not None:
+                args.output_dir.mkdir(mode=0o700)
+                for key in ("packet", "report"):
+                    with (args.output_dir / f"{key}.json").open("x", encoding="utf-8") as out:
+                        json.dump(result[key], out, ensure_ascii=False, indent=2)
+                result = {"directory": str(args.output_dir), "lease_granted": False,
+                          "requires_leader_confirmation": True}
+            print(json.dumps(result, indent=2))
+            return 0
         if args.github_command == "publish-assignment":
             packet = _load_json_object(args.packet)
             result = adapter.publish_assignment(

@@ -353,3 +353,38 @@ These commands are read-only and do not require a MADK Agent write credential.
 All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
 
 Before connecting a real project, use a disposable Project MADK Repository and disposable Business Repositories. Do not test write operations against a production/customer repository until repository permissions and branch protection have been reviewed.
+
+## Verify a manual Worker transfer
+
+Use a trusted terminal with the replacement Worker's existing GitHub and MADK
+credentials. Never paste credentials into prompts. The Leader checks that the old
+session has stopped, confirms release and capacity, and publishes a **new**
+Active packet for a different Worker on the same Issue and branch. The new
+Worker registers a fresh session. Replace the example IDs and use the same
+Project branch throughout.
+
+~~~sh
+madk github verify-transfer --project-repository owner/project-madk --issue "owner/business#12" --assignment-id asg_next --handoff-id handoff_123456789abc --session-id session-worker-b --output-dir ../transfer
+~~~
+
+This command only reads GitHub. Omit the output directory to print JSON.
+Choose a new directory outside the business checkout. Use its packet.json
+and report.json only on exit code 0. Discard incomplete exports after I/O errors.
+Use the exact remote branch tip in a clean clone. With the portable workspace
+commands installed, run the following from the business checkout after stop
+confirmation.
+
+~~~sh
+madk resume --packet ../transfer/packet.json --report ../transfer/report.json --previous-stopped
+~~~
+
+The supported case is a direct handoff between two Active packets under one
+Leader. The latest three assignment events for the Issue must be creation,
+handoff and replacement creation. Each requires a matching actor, artifact
+and single matching comment. Older events with missing actors, intervening
+assignments, partial writes, closed Issues, abbreviated SHAs and drift require
+Leader review. Do not rewrite history or issue another grant to bypass a failure.
+
+The result is a point-in-time consistency check. It cannot confirm termination,
+enforce exclusive access, change a lease or authorize an automatic takeover.
+Repeat checks if facts change. Unknown sessions remain blocked.

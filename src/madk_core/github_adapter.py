@@ -990,7 +990,7 @@ class GitHubProjectAdapter:
             project_id=config["project_id"],
             aggregate_type="assignment",
             aggregate_id=assignment_id,
-            actor_id=actor_id,
+            actor_id=actor["agent_id"],
             idempotency_key=f"assignment:{assignment_id}:published",
             payload={
                 "issue_ref": issue_ref,
@@ -1136,7 +1136,7 @@ class GitHubProjectAdapter:
             project_id=config["project_id"],
             aggregate_type="assignment",
             aggregate_id=report["assignment_id"],
-            actor_id=actor_id,
+            actor_id=actor["agent_id"],
             idempotency_key=f"handoff:{handoff_id}:recorded",
             payload={
                 "handoff_id": handoff_id,
@@ -1170,6 +1170,109 @@ class GitHubProjectAdapter:
             "checkpoint_branch_verified": True,
             "branch_head_commit": branch_head_sha,
             "branch_compare_status": branch_compare_status,
+        }
+
+    def verify_transfer(
+        self,
+        issue_ref: str,
+        assignment_id: str,
+        handoff_id: str,
+        session_id: str,
+        *,
+        actor_credential: str,
+    ) -> dict[str, Any]:
+        """Read-only preflight. The Leader still controls stop confirmation and leases."""
+        config = self.load_project_config()
+        actor, _ = self._authenticate_actor(actor_credential)
+        self._load_session_for_actor(session_id, project_id=config["project_id"], actor=actor)
+        self.get_issue(issue_ref, allow_closed=False)
+        new = self.get_assignment_packet(issue_ref, assignment_id)
+        worker = actor["agent_id"]
+        leader = config["leader"]["agent_id"]
+        if new.get("preferred_worker_agent_id") != worker:
+            raise PolicyViolation("Replacement packet is assigned to another Worker")
+        if worker == leader and config["leader"]["mode"] == "manager_only":
+            raise PolicyViolation("Manager-only Leader cannot take over work")
+        report = self.get_handoff_report(handoff_id)
+        if report["issue_ref"] != issue_ref or report["project_id"] != config["project_id"]:
+            raise PolicyViolation("Handoff belongs to another Issue or project")
+        old_id = report["assignment_id"]
+        if old_id == assignment_id or report["from_session_id"] == session_id:
+            raise PolicyViolation("Transfer requires a new Assignment and Session")
+        old = self.get_assignment_packet(issue_ref, old_id)
+        previous = old.get("preferred_worker_agent_id")
+        if not previous or previous == worker:
+            raise PolicyViolation("Expected a different previous Worker")
+
+        for packet in (old, new):
+            if (
+                packet["project_id"] != config["project_id"]
+                or packet["branch"] != report["branch"]
+                or packet["assignment_type"] != "active"
+                or packet.get("created_by_leader") != leader
+            ):
+                raise PolicyViolation("Expected matching Active packets from the current Leader")
+
+        # Normal artifact readers tolerate missing projections during retries.
+        # A transfer must wait for all three publications to finish.
+        for kind, key, artifact in (
+            ("assignment", old_id, old),
+            ("handoff", handoff_id, report),
+            ("assignment", assignment_id, new),
+        ):
+            marker = f"<!-- madk:{kind}:{key} -->"
+            check = self._inspect_marker_comments(issue_ref, marker, artifact)
+            if len(check["comment_ids"]) != 1 or not check["equivalent_comment_ids"]:
+                raise ConflictError("Incomplete Issue publication. Reconcile comments first.")
+
+        head, _ = self._verify_checkpoint_branch_ancestry(
+            issue_ref.split("#")[0], report["branch"], report["checkpoint_commit"]
+        )
+        if head != report["checkpoint_commit"]:
+            raise ConflictError("Remote tip moved or checkpoint is abbreviated")
+
+        history = [
+            event
+            for event in self.read_events()
+            if event.get("aggregate_type") == "assignment"
+            and isinstance(event.get("payload"), dict)
+            and event["payload"].get("issue_ref") == issue_ref
+        ]
+        expected = [
+            ("assignment.created", old_id, leader, {"preferred_worker_agent_id": previous}),
+            (
+                "assignment.handed_off",
+                old_id,
+                previous,
+                {
+                    "handoff_id": handoff_id,
+                    "from_session_id": report["from_session_id"],
+                    "checkpoint_commit": head,
+                },
+            ),
+            ("assignment.created", assignment_id, leader, {"preferred_worker_agent_id": worker}),
+        ]
+        if len(history) < 3:
+            raise ConflictError("Missing assignment history")
+        for event, (kind, key, author, fields) in zip(history[-3:], expected, strict=True):
+            fields["branch"] = report["branch"]
+            if kind == "assignment.created":
+                fields["assignment_type"] = "active"
+            if (
+                event.get("project_id") != config["project_id"]
+                or event.get("event_type") != kind
+                or event.get("aggregate_id") != key
+                or event.get("actor_id") != author
+                or any(event["payload"].get(k) != v for k, v in fields.items())
+            ):
+                raise ConflictError(
+                    "Stale or inconsistent transfer history. Ask the Leader to review."
+                )
+        return {
+            "packet": new,
+            "report": report,
+            "lease_granted": False,
+            "requires_leader_confirmation": True,
         }
 
     def _verify_checkpoint_branch_ancestry(
