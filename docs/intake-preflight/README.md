@@ -1,0 +1,44 @@
+# Worker 领取前检查与本地工作区（MADK-52-R3）
+
+试点将现有 Assignment Packet 校验、Worker Host 公开状态和模拟分配源连起来。在确认接单条件后，从明确指定的临时本地 Git 仓库准备一个独立 checkout。输出只记录准备或复核结果，正式领取、租约和任务执行仍由各自的权威流程管理。
+
+## 复现
+
+在 macOS、Linux 或 Windows 上，从仓库根目录使用 Python 3.11+ 和本地 Git 运行以下命令。
+
+~~~text
+python -m pip install -e .
+python docs/intake-preflight/demo.py
+~~~
+
+演示在临时目录创建合成 Git 仓库和 Worker Host 状态。Host 用公开的源适配器观察心跳与分配，演示期间关闭派发。脚本打开独立的领取前检查进程，依次验证以下行为。
+
+1. 按固定提交准备 checkout。相同通知返回 `duplicate`，不会复制第二份。
+2. 模拟源断开时返回 `source_unavailable`，既有目录保留。
+3. 在 Git 克隆后、准备回执提交前硬退出子进程。重开 Host 后重新投递只返回 `reconciliation_required`，显式复核通过后恢复原 checkout。
+4. 已修改的 checkout 和未绑定的目录都被拒绝。原文件保留，Host 当前任务始终为空。
+
+## 接口与判定
+
+已有本地模拟 Host、合成 Packet 与可信本地 Git 绑定时，可以使用以下入口。示例中的 `TIP_SHA` 由合成授权提供，应替换为完整提交 SHA。
+
+~~~text
+python -m madk_core.intake_preflight prepare --host-state-dir ./host-state --state-dir ./intake-state --project demo-project --worker demo-worker --packet ./packet.json --repository demo/project --source ./source --expected-commit TIP_SHA
+~~~
+
+复核时用 `reconcile` 替换 `prepare`，其余参数保持一致。Python 接口对应 `IntakePreflight.prepare(packet, binding)` 和 `reconcile(packet, binding)`。两条命令均返回 [结果 Schema](../../schemas/intake-preflight/result.schema.json) 定义的 JSON。
+
+| outcome | 含义 |
+| --- | --- |
+| `prepared` | 模拟分配及 Git 复核通过，新的独立 checkout 已准备。 |
+| `duplicate` | 该交付已经有准备记录，未再创建目录。返回原 `run_id`。 |
+| `reconciled` | 原准备记录与现有目录、文件及当前模拟授权一致。 |
+| `blocked` | 当前无法准备或复核。用 `reason` 区分身份错误、断线、分支漂移、目录冲突等情况。 |
+
+Packet 必须属于当前项目、指向配置的仓库并指定当前 Worker。只接受 Active Packet，且合成 Offer 必须仍为该 Worker 的有效 Active 授权。Host 需要在线、接单开启、无当前占用，并处于可接单的空闲状态。以前处理过的任务、同一任务的预留槽、未知心跳和不可用源都会阻止新准备。任何一个分配 ID 的 Packet、来源路径或固定提交发生变化都会被识别为冲突。
+
+`--repository` 是操作者提供的合成仓库映射。它与 Packet 中的仓库名核对，`--source` 必须是进行离线校验的本地 Git 仓库根目录。准备前和返回结果前都重新核对分支头与授权。Git 只启用本地文件传输，禁用 hooks、模板和子模块递归。 在 Windows 上，预检通过 Git 命令行选项启用长路径支持，配置仅对该调用生效。 对象先复制到同一状态目录内的较浅临时目录，再将 Git 元数据移入工作区并检出。复核对照原始来源、分支、SHA 与工作树状态，检查未跟踪文件和被忽略的文件。已有 checkout 中检测到可能引入外部过滤器的 Git 配置时直接阻止复核。
+
+`run_id` 沿用 Host 的项目及分配标识哈希。独立状态目录保存版本 1 的 SQLite 准备记录，工作区的专属标记用于证明目录来自该记录。显式复核可恢复已经克隆且证据齐备的 checkout。标记不存在、克隆不完整或目录已变化时，需要操作者核对。本试点会保留现场，供后续检查。工作区路径只用于本地诊断，避免写入公开报告。
+
+本轮使用已知本地合成仓库，工作区目录由本地操作者管理。这个独立适配器保留现有 Worker Host 入口，正式派发接线、真实授权与依赖的权威验证由后续评审决定。
