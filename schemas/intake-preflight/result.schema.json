@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/intake-preflight-result-1.0.schema.json",
+  "title": "MADK Local Intake Preflight Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "outcome", "reason", "run_id", "workspace"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "outcome": {"enum": ["prepared", "reconciled", "duplicate", "blocked"]},
+    "reason": {"type": ["string", "null"], "minLength": 1},
+    "run_id": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "workspace": {"type": ["string", "null"], "minLength": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"outcome": {"const": "blocked"}}},
+      "then": {"properties": {"reason": {"type": "string"}, "workspace": {"type": "null"}}},
+      "else": {"properties": {"reason": {"type": "null"}, "run_id": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"outcome": {"enum": ["prepared", "reconciled"]}}},
+      "then": {"properties": {"workspace": {"type": "string"}}},
+      "else": {"properties": {"workspace": {"type": "null"}}}
+    }
+  ]
+}
