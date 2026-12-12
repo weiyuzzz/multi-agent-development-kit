@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic Worker Host and LocalSession binding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "target", "task_id", "run_id", "first"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "target": {"$ref": "#/$defs/target"},
+    "task_id": {"$ref": "#/$defs/id"},
+    "run_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "first": {
+      "type": ["null", "object"],
+      "additionalProperties": false,
+      "required": ["target", "command_id", "action", "channel", "message"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "command_id": {"$ref": "#/$defs/id"},
+        "action": {"enum": ["pause", "resume"]},
+        "channel": {"enum": ["direct", "leader"]},
+        "message": {"type": "string"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "\\S"},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "agent_id", "assignment_id", "session_id"],
+      "properties": {
+        "project_id": {"$ref": "#/$defs/id"},
+        "agent_id": {"$ref": "#/$defs/id"},
+        "assignment_id": {"$ref": "#/$defs/id"},
+        "session_id": {"$ref": "#/$defs/id"}
+      }
+    }
+  }
+}
