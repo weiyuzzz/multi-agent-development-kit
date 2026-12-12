@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +47,7 @@ def report_synthetic_git_failure(monkeypatch):
         "config",
         "init",
         "ls-files",
+        "read-tree",
         "rev-parse",
         "show-ref",
         "status",
@@ -76,9 +78,57 @@ def report_synthetic_git_failure(monkeypatch):
                 b"cannot handle": "transport-failed",
             }
             categories = sorted({label for pattern, label in patterns.items() if pattern in error})
+            safe_words = {
+                b"fatal",
+                b"error",
+                b"warning",
+                b"invalid",
+                b"argument",
+                b"cannot",
+                b"could",
+                b"unable",
+                b"failed",
+                b"create",
+                b"open",
+                b"write",
+                b"read",
+                b"mkdir",
+                b"checkout",
+                b"work",
+                b"tree",
+                b"file",
+                b"directory",
+                b"path",
+                b"long",
+                b"not",
+                b"found",
+                b"permission",
+                b"denied",
+                b"index",
+                b"pack",
+                b"input",
+                b"output",
+                b"temporary",
+                b"working",
+                b"current",
+                b"chdir",
+                b"exceeds",
+                b"copy",
+                b"access",
+                b"bad",
+                b"filename",
+                b"limit",
+                b"length",
+                b"too",
+            }
+            # Letter-only vocabulary keeps useful error terms without leaking a complete path.
+            keywords = b" ".join(
+                token for token in re.findall(rb"[a-z]+", error) if token in safe_words
+            ).decode("ascii")
             print(
                 f"synthetic Git {action}: exit={result.returncode} "
-                f"cwd_chars={len(str(kwargs['cwd']))} categories={','.join(categories) or 'other'}"
+                f"cwd_chars={len(str(kwargs['cwd']))} categories={','.join(categories) or 'other'} "
+                f"keywords={keywords}"
             )
         return result
 

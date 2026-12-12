@@ -79,17 +79,20 @@ def check_source(source: Path, branch: str, commit: str) -> None:
 
 def clone(source: Path, target: Path, branch: str) -> None:
     git(
-        target.parent,
+        target.parent.parent,
         "clone",
         "--template=",
         "--no-local",
         "--single-branch",
+        "--no-checkout",
         "--no-recurse-submodules",
         f"--branch={branch}",
         "--",
         str(source),
         str(target),
     )
+    # Populate only this new checkout, with long-path support set for this command too.
+    git(target, "read-tree", "-m", "-u", "HEAD")
 
 
 def verify_checkout(checkout: Path, source: Path, branch: str, commit: str) -> None:
