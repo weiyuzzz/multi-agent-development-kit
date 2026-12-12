@@ -154,3 +154,28 @@ python -m madk_core.sync_host --state-dir $state github-status
 [输出](../../schemas/sync-host/public-metadata.schema.json) 中 last_checked_at 表示最近一次检查，repository_updated_at 是公开仓库返回的更新时间，last_successful_sync_at 是本机最近成功接收该元数据的 UTC 时间。仅将状态和三个时间写入 public-metadata/metadata.db，不存原始响应。仓库可达性不能证明项目同步成功。检查不会生成 Ownership Events、修改项目游标或更改租约。
 
 Windows 10 19045 / Python 3.11.9 实测匿名 GET 成功，模拟离线保留旧记录，重新启用后刷新成功。断网通过本地暂停和模拟请求超时验证，未断开系统网络。自动化测试不依赖真实 GitHub。未安装服务、开启端口或验证生产接入。
+
+## MADK-26-R3 · 匿名只读检查诊断
+
+github-check 保留原有 status 和退出码，新增 [error_code](../../schemas/sync-host/public-metadata.schema.json)。github-status 读取本地最近一次结果，不发起网络请求。首次打开 R2 缓存时自动添加可空列，原记录及时间戳保留。未检查、主动离线、检查成功和缺少历史诊断的 R2 记录均返回 null。一次新的失败会替换上次诊断，成功后清除错误码。使用旧版严格 Schema 的读取端需同时更新。
+
+| error_code | 触发条件 | 核对建议 |
+| --- | --- | --- |
+| dns_error | 地址解析失败，包括临时 DNS 错误 | 核对同一运行环境的域名解析状态 |
+| timeout | 连接或读取超时 | 核对当时网络可用性，稍后再手动检查 |
+| tls_error | TLS 握手或证书校验失败 | 核对系统时钟和受信任证书配置，保持验证开启 |
+| rate_limited | HTTP 429，或 403 同时带有 X-RateLimit-Remaining 为 0 或非空 Retry-After | 暂停请求，待限流解除 |
+| http_error | 其他非 200 状态，含普通 403 和重定向 | 核对仓库公开状态和服务公告 |
+| invalid_response | HTTP 协议、响应大小、JSON、仓库身份或时间校验失败 | 核对接口契约，保留上次有效结果 |
+| network_error | 其他连接错误，例如连接重置 | 联系网络管理员核对当前环境的访问策略 |
+
+失败时 status 为 unavailable，last_checked_at 更新，last_successful_sync_at 和 repository_updated_at 保留。错误码只说明当前 Python 进程的检查结果。其他客户端成功无法说明本进程已经同步，也不能据此判定网络故障的根因。没有明确限流信号的 403 统一归入 http_error。
+
+检查仍只访问固定仓库，不读取凭据，不跟随跳转，不回退到 curl，不更换 DNS、代理或 TLS 策略。只保存固定错误码，不输出原始异常、响应头或响应体。HTTP 非 200 时不读取响应体。
+
+从仓库根目录运行以下命令即可离线复验。测试模拟临时 DNS 失败、连接超时、证书异常、HTTP 错误、格式错误、失败后的缓存重读及恢复。测试不需要访问 GitHub 或修改操作系统网络。
+
+~~~powershell
+python -m pytest -q tests/sync_host/test_metadata.py
+python -m pytest -q tests/sync_host
+~~~

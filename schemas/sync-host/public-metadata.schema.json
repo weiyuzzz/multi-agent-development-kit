@@ -7,6 +7,7 @@
     "source",
     "repository",
     "status",
+    "error_code",
     "last_checked_at",
     "repository_updated_at",
     "last_successful_sync_at"
@@ -49,6 +50,36 @@
         "null"
       ],
       "format": "date-time"
+    },
+    "error_code": {
+      "enum": [
+        null,
+        "dns_error",
+        "timeout",
+        "tls_error",
+        "rate_limited",
+        "http_error",
+        "network_error",
+        "invalid_response"
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "enum": [
+          "unchecked",
+          "offline",
+          "reachable"
+        ]
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "error_code": {
+        "type": "null"
+      }
     }
   }
 }
