@@ -1,19 +1,27 @@
 # Live GitHub Integration Acceptance
 
-This runbook describes an opt-in end-to-end test of the current manual GitHub Adapter against **two private, disposable repositories**. The normal test suite remains offline and secret-free.
+This runbook describes an opt-in end-to-end test of the current manual GitHub Adapter against **a private Project repository and a separate private or explicitly approved public Business repository**. The normal test suite remains offline and secret-free.
 
-The live test creates one disposable Business Issue and MADK artifacts/comments in the Project MADK Repository. It does not create repositories, change Business source files, push branches, change branch protection, or run against the Toolkit repository. It closes the test Issue and removes only the temporary duplicate/conflicting comments it injected. The canonical Assignment/Handoff comments and append-only Project MADK events/artifacts are intentionally retained as audit evidence.
+The live test creates one disposable Business Issue with comments, plus MADK artifacts in the private Project repository. It does not create repositories, change Business source files, push branches, change branch protection, or run against the Toolkit repository. It closes the test Issue and removes only the temporary duplicate/conflicting comments it injected. The canonical Assignment/Handoff comments and append-only Project MADK events/artifacts are intentionally retained as audit evidence.
 
-## 1. Create two disposable private repositories
+## 1. Create two disposable repositories
 
 Create these manually in GitHub (the runner does not request repository-creation or administration permissions):
 
 - OWNER/madk-live-project — Project MADK Repository.
 - OWNER/madk-live-business — Business Repository.
 
-Keep them private. Do not point the runner at a production/customer repository. The two repository names must be different.
+Keep Project private. Business defaults to private. For a public Business fixture,
+use synthetic project and agent IDs and only data you can publish. The Issue,
+usernames, full packet, report, file names, session ID and checkpoint remain
+visible even after closure. Never put the private repository name or confidential
+work details in a public fixture. Public read access alone cannot publish changes.
+Invite each participating GitHub user to both fixtures and accept the invitations.
+Grant access only to trusted operators. Project Contents write access permits
+direct changes outside MADK. Keep production accounts and customer work separate.
+Do not point the runner at a production/customer repository. The two repository names must be different.
 
-The minimum token permissions are:
+Each role needs the following permissions for this test.
 
 | Repository | Permission | Access |
 |---|---|---|
@@ -32,7 +40,7 @@ Use the examples in examples/live-github-fixture/project/.madk/ as templates. Re
 The Project MADK repository must contain:
 
 - .madk/project.yml — project identity, configured Leader, Business Repository allowlist, and the protocol's required concurrency policies.
-- .madk/agents.yml — one enabled Leader, one enabled Worker, and one disabled Worker identity. All three entries bind to the numeric GitHub user ID returned by the same user-bound test token; each has a distinct credential_sha256.
+- .madk/agents.yml — one enabled Leader, one enabled Worker, and one disabled Worker identity. Set github_user_id to the GitHub user for that Agent. IDs may repeat. Each Agent requires a distinct credential_sha256. The disabled entry needs no token.
 - .madk/live-test-fixture.json — explicit opt-in marker naming the exact Project and Business repositories and setting allow_mutations to true.
 
 Generate two enabled Agent secrets locally:
@@ -44,7 +52,28 @@ madk github generate-agent-credential --agent-id live-worker
 
 For the disabled fixture identity, generate a third secret and retain only its SHA-256 digest in agents.yml; discard the raw secret. The test never authenticates as the disabled Agent. Keep the Leader and Worker raw credentials only in your local secret manager or shell environment. Never commit them.
 
-Get the numeric GitHub user ID for the token identity with an authenticated GET /user call (for example, gh api user --jq .id after logging into the same GitHub user). Use that integer for github_user_id in all three fixture Agent entries.
+For each device, use an authenticated GET /user with its own token to obtain
+the numeric GitHub user ID. Configure each Worker separately, including additional
+devices such as live-worker-mac and live-worker-windows. Keep the same account_id
+for Agents sharing a model account. GitHub user ID and model account are independent.
+
+### Recommended for separate devices
+
+On each trusted device, set its own GITHUB_TOKEN and MADK_AGENT_CREDENTIAL
+privately. Confirm the expected identity before registering a session. For example
+
+~~~sh
+madk github whoami --project-repository OWNER/madk-live-project --actor-id live-worker-mac
+~~~
+
+Use the correct --project-branch where applicable. This reads the private
+registry and displays only project ID, Agent ID, GitHub user ID and Leader status.
+It does not verify write permission. Follow [Manual handoff](MANUAL-HANDOFF.md)
+for real device transfers. Do not copy other operators' secrets between machines.
+
+The automated test below runs in one trusted process with synthetic test
+identities. It covers one Leader and one selected Worker per run. It cannot
+demonstrate two physical devices taking turns or the full PR lifecycle.
 
 ## 3. Prepare the Business repository checkpoint branches
 
@@ -53,17 +82,31 @@ The live test does not need Business Contents write permission. Pre-create the f
 1. madk-live/checkpoint: create a first test-only commit and record its full 40-character SHA as checkpoint_commit; then add a second test-only commit on the same branch. The recorded checkpoint must be an ancestor of the branch head, so GitHub's compare API returns behind when comparing branch_head...checkpoint_commit.
 2. madk-live/diverged: branch from the Business default branch and create a separate test-only commit. Record its full SHA as diverged_checkpoint_commit. This commit must not be reachable from madk-live/checkpoint; GitHub's compare API should return diverged when comparing madk-live/checkpoint's head to this SHA.
 
-Create .madk-live-test-fixture.json in the Business repository's default branch using examples/live-github-fixture/business/.madk-live-test-fixture.json as a template. Fill in the exact repository names, handoff_branch, checkpoint_commit, and diverged_checkpoint_commit.
+Create .madk-live-test-fixture.json in the Business repository's default branch using examples/live-github-fixture/business/.madk-live-test-fixture.json as a template. Fill in business_repository, handoff_branch, checkpoint_commit, and diverged_checkpoint_commit.
+For private Business include project_repository. For public Business omit that
+key entirely before committing. The private Project marker must still name both
+repositories and allow mutations.
 
 These branches and commits are fixture inputs. The test runner only reads them and never pushes to or deletes them.
 
 ## 4. Configure local environment variables
 
-Required variables:
+Choose exactly one authentication mode before running the automated fixture.
+
+- Shared GitHub user. Set MADK_LIVE_GITHUB_TOKEN only.
+- Per-role GitHub users. Unset MADK_LIVE_GITHUB_TOKEN. Set both
+  MADK_LIVE_LEADER_GITHUB_TOKEN and MADK_LIVE_WORKER_GITHUB_TOKEN from a trusted
+  test secret store. Each token must match its Agent's registered GitHub ID.
+  Both modes require distinct MADK credentials.
+
+For a public Business fixture also set MADK_LIVE_PUBLIC_BUSINESS to the exact
+OWNER/name of that fixture. This additional opt-in applies to the automated
+test. Normal CLI publication posts the complete document to the target Issue.
+
+Shared configuration for either mode
 
 | Variable | Purpose |
 |---|---|
-| MADK_LIVE_GITHUB_TOKEN | User-bound GitHub token with the permissions above |
 | MADK_LIVE_PROJECT_REPOSITORY | Exact OWNER/madk-live-project name |
 | MADK_LIVE_BUSINESS_REPOSITORY | Exact OWNER/madk-live-business name |
 | MADK_LIVE_APPROVED_REPOSITORIES | Comma-separated list containing exactly those two repository names |
@@ -78,7 +121,7 @@ Optional Agent/branch variables:
 - MADK_LIVE_DISABLED_AGENT_ID (default live-disabled-worker)
 - MADK_LIVE_PROJECT_BRANCH (omit to use the Project MADK default branch)
 
-PowerShell example:
+Shared-user PowerShell example
 
 ~~~powershell
 $env:MADK_LIVE_GITHUB_TOKEN = $env:GITHUB_TOKEN
@@ -91,7 +134,7 @@ $env:MADK_LIVE_WORKER_CREDENTIAL = "SET_FROM_YOUR_LOCAL_SECRET_STORE"
 $env:MADK_LIVE_PROJECT_BRANCH = "madk-state" # only if using a dedicated state branch
 ~~~
 
-macOS/Linux example:
+Shared-user macOS/Linux example
 
 ~~~bash
 export MADK_LIVE_GITHUB_TOKEN="$GITHUB_TOKEN"
@@ -118,12 +161,12 @@ python -m pytest -q -m live tests/integration/test_github_live.py
 
 The runner fails closed unless:
 
-- both repositories are private and distinct;
+- the repositories are distinct, Project is private and public Business has explicit approval;
 - the exact two repository names are explicitly approved;
 - the confirmation value matches exactly;
 - both repositories contain their expected fixture marker files;
 - the Project config allowlists the Business repository;
-- the authenticated GitHub user matches the Leader, Worker, and disabled fixture Agent entries;
+- each enabled role matches its own GitHub user and the disabled identity is present;
 - the Leader and Worker secrets match their stored SHA-256 digests;
 - the checkpoint branch/commit and diverged commit have the expected ancestry relationship.
 
@@ -138,10 +181,10 @@ The runner automatically:
 - leaves the canonical Assignment/Handoff comments in the closed Issue;
 - leaves append-only Project MADK Ownership Events, Session records, and immutable Assignment/Handoff artifacts intact.
 
-Retaining the canonical audit records is intentional. Repeated runs use unique IDs and create a new Issue. For a completely clean fixture, archive/delete both disposable repositories and create a fresh pair manually. Revoke the test token and rotate or discard local Agent credentials when finished.
+Retaining the canonical audit records is intentional. Repeated runs use unique IDs and create a new Issue. For a completely clean fixture, archive/delete both disposable repositories and create a fresh pair manually. Revoke the test tokens and rotate or discard local Agent credentials when finished.
 
 The runner never deletes repositories, branches, commits, or Project MADK event history.
 
 ## 7. Normal CI behavior
 
-The existing Ubuntu/Windows and Python 3.11/3.12 CI matrix remains secret-free. The live test is marked live and skips unless MADK_LIVE_GITHUB_TOKEN is present. No live credentials are stored in GitHub Actions, and the default python -m pytest -q run does not perform network writes.
+The existing Ubuntu/Windows/macOS and Python 3.11/3.12 CI matrix remains secret-free. The live test is marked live and skips when no live token variables are set. No live credentials are stored in GitHub Actions, and operators with live variables set should use python -m pytest -q -m "not live" for offline runs.

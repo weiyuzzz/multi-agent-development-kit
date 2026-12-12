@@ -1,4 +1,5 @@
-# Template only. Replace the GitHub user ID and all credential digests.
+# Replace each numeric GitHub user ID and all credential digests.
+# Reuse a user ID only for Agents sharing that GitHub login.
 # Generate unique credentials with:
 #   madk github generate-agent-credential --agent-id live-leader
 #   madk github generate-agent-credential --agent-id live-worker
@@ -14,7 +15,7 @@ agents:
     status: enabled
   - agent_id: live-worker
     account_id: live-worker-account
-    github_user_id: 12345678
+    github_user_id: 23456789
     credential_sha256: "REPLACE_WITH_LIVE_WORKER_SHA256"
     status: enabled
   - agent_id: live-disabled-worker

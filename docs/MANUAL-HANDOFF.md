@@ -22,7 +22,10 @@ It needs no credentials and does not contact GitHub.
 
 ## Transfer one Issue between two devices
 
-Use private disposable fixtures for #22. For setup, sessions, authenticated
+Use a private Project and a separate disposable Business repository for #22.
+For a public Business repository the full assignment and handoff are public.
+Use only synthetic data. See [live setup](LIVE-GITHUB-ACCEPTANCE.md) for
+per-device identity checks and public fixture rules. For setup, sessions, authenticated
 publication and recovery see [GitHub Adapter](GITHUB-ADAPTER.md).
 Use the same Project branch for all operations. Examples assume its default.
 Replace the paths and IDs. Keep packet and report JSON outside the business clone.

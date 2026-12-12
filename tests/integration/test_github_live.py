@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -20,7 +19,6 @@ from madk_core.github_client import GitHubClient
 _CONFIRMATION = "I_APPROVE_DISPOSABLE_REPOSITORY_MUTATIONS"
 _PROTECTED_REPOSITORIES = {"weiyuzzz/multi-agent-development-kit"}
 _REQUIRED_ENV = (
-    "MADK_LIVE_GITHUB_TOKEN",
     "MADK_LIVE_PROJECT_REPOSITORY",
     "MADK_LIVE_BUSINESS_REPOSITORY",
     "MADK_LIVE_APPROVED_REPOSITORIES",
@@ -31,14 +29,21 @@ _REQUIRED_ENV = (
 
 
 def _required_environment() -> dict[str, str]:
-    if not os.environ.get("MADK_LIVE_GITHUB_TOKEN"):
-        pytest.skip("Live GitHub acceptance is opt-in; MADK_LIVE_GITHUB_TOKEN is not set.")
-
-    missing = [name for name in _REQUIRED_ENV if not os.environ.get(name)]
+    shared = "MADK_LIVE_GITHUB_TOKEN"
+    pair = ("MADK_LIVE_LEADER_GITHUB_TOKEN", "MADK_LIVE_WORKER_GITHUB_TOKEN")
+    split = any(name in os.environ for name in pair)
+    if not split and not os.environ.get(shared):
+        pytest.skip("Live GitHub acceptance is opt-in. No live GitHub token configured.")
+    if split and os.environ.get(shared):
+        pytest.fail("Choose shared or separate role tokens, never both.")
+    required = _REQUIRED_ENV + (pair if split else (shared,))
+    missing = [name for name in required if not os.environ.get(name, "").strip()]
     if missing:
         pytest.fail("Live GitHub acceptance is partially configured; missing: " + ", ".join(missing))
-
-    values = {name: os.environ[name].strip() for name in _REQUIRED_ENV}
+    values = {name: os.environ[name].strip() for name in required}
+    if not split:
+        for name in pair:
+            values[name] = values[shared]
     if values["MADK_LIVE_CONFIRM"] != _CONFIRMATION:
         pytest.fail("Live GitHub writes require the exact disposable-repository confirmation value.")
 
@@ -89,30 +94,17 @@ def _load_json_fixture(client: GitHubClient, repository: str, path: str, *, ref:
     return value
 
 
-def _agent(
-    registry: dict[str, Any],
-    *,
-    agent_id: str,
-    credential: str | None,
-    github_user_id: int,
-    expected_status: str,
-) -> dict[str, Any]:
-    matches = [
-        item for item in registry.get("agents", [])
-        if isinstance(item, dict) and item.get("agent_id") == agent_id
-    ]
-    if len(matches) != 1:
-        pytest.fail(f"Fixture Agent Registry must contain exactly one entry for {agent_id!r}.")
-    result = matches[0]
-    if result.get("status") != expected_status:
-        pytest.fail(f"Fixture Agent {agent_id!r} must have status {expected_status!r}.")
-    if result.get("github_user_id") != github_user_id:
-        pytest.fail(f"Fixture Agent {agent_id!r} must be bound to the authenticated GitHub user ID.")
-    if credential is not None:
-        digest = hashlib.sha256(credential.encode("utf-8")).hexdigest()
-        if result.get("credential_sha256") != digest:
-            pytest.fail(f"The private credential supplied for Agent {agent_id!r} does not match its stored digest.")
-    return result
+def _business_visibility(client: GitHubClient, repository: str) -> str:
+    metadata = client.get_json(f"/repos/{_repo_path(repository)}")
+    if not isinstance(metadata, dict) or str(metadata.get("full_name")).casefold() != repository.casefold():
+        pytest.fail("Business repository does not match the approved name.")
+    if metadata.get("private") is True and metadata.get("visibility") == "private":
+        return "private"
+    if metadata.get("private") is False and metadata.get("visibility") == "public":
+        if os.environ.get("MADK_LIVE_PUBLIC_BUSINESS") == repository:
+            return "public"
+        pytest.fail("Public Business Issues require explicit MADK_LIVE_PUBLIC_BUSINESS approval.")
+    pytest.fail("Unsupported or inconsistent Business visibility.")
 
 
 def _timestamp() -> str:
@@ -148,16 +140,20 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
     worker_id = os.environ.get("MADK_LIVE_WORKER_AGENT_ID", "live-worker")
     disabled_worker_id = os.environ.get("MADK_LIVE_DISABLED_AGENT_ID", "live-disabled-worker")
 
-    client = GitHubClient(env["MADK_LIVE_GITHUB_TOKEN"], timeout=30.0)
-    user = client.get_json("/user")
-    github_user_id = user.get("id") if isinstance(user, dict) else None
-    if isinstance(github_user_id, bool) or not isinstance(github_user_id, int):
-        pytest.fail("The live GitHub token must authenticate as a user-bound token with a numeric user ID.")
-
-    project_metadata = client.get_json(f"/repos/{_repo_path(project_repository)}")
-    business_metadata = client.get_json(f"/repos/{_repo_path(business_repository)}")
-    if project_metadata.get("private") is not True or business_metadata.get("private") is not True:
-        pytest.fail("Both live fixture repositories must be private repositories.")
+    client = GitHubClient(env["MADK_LIVE_LEADER_GITHUB_TOKEN"], timeout=30.0)
+    worker_client = GitHubClient(env["MADK_LIVE_WORKER_GITHUB_TOKEN"], timeout=30.0)
+    adapter = GitHubProjectAdapter(client, project_repository, project_branch=project_branch)
+    worker = GitHubProjectAdapter(worker_client, project_repository, project_branch=project_branch)
+    leader_credential = env["MADK_LIVE_LEADER_CREDENTIAL"]
+    worker_credential = env["MADK_LIVE_WORKER_CREDENTIAL"]
+    leader_identity = adapter.check_identity(leader_credential, leader_id)
+    worker_identity = worker.check_identity(worker_credential, worker_id)
+    if (not leader_identity["is_leader"] or worker_identity["is_leader"]
+            or leader_identity["project_id"] != worker_identity["project_id"]):
+        pytest.fail("Unexpected Leader or Worker project binding.")
+    visibility = _business_visibility(client, business_repository)
+    if _business_visibility(worker_client, business_repository) != visibility:
+        pytest.fail("Business repository visibility changed during preflight.")
 
     project_marker = _load_json_fixture(
         client, project_repository, ".madk/live-test-fixture.json", ref=project_branch
@@ -175,16 +171,12 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
     )
     if (
         business_marker.get("fixture_type") != "madk-live-business-fixture"
-        or business_marker.get("project_repository") != project_repository
+        or (visibility == "private" and business_marker.get("project_repository") != project_repository)
+        or (visibility == "public" and "project_repository" in business_marker)
         or business_marker.get("business_repository") != business_repository
     ):
         pytest.fail("Business fixture marker does not match the explicitly approved repositories.")
 
-    adapter = GitHubProjectAdapter(
-        client,
-        project_repository,
-        project_branch=project_branch,
-    )
     config = adapter.load_project_config()
     with pytest.raises(PolicyViolation, match="not allowed"):
         adapter.get_issue("unapproved-owner/not-in-allowlist#1")
@@ -194,34 +186,11 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
     }:
         pytest.fail("The Business fixture repository is not in the Project MADK allowlist.")
 
-    leader_credential = env["MADK_LIVE_LEADER_CREDENTIAL"]
-    worker_credential = env["MADK_LIVE_WORKER_CREDENTIAL"]
-    _agent(
-        registry,
-        agent_id=leader_id,
-        credential=leader_credential,
-        github_user_id=github_user_id,
-        expected_status="enabled",
-    )
-    _agent(
-        registry,
-        agent_id=worker_id,
-        credential=worker_credential,
-        github_user_id=github_user_id,
-        expected_status="enabled",
-    )
-    _agent(
-        registry,
-        agent_id=disabled_worker_id,
-        credential=None,
-        github_user_id=github_user_id,
-        expected_status="disabled",
-    )
-    if len({
-        next(item["credential_sha256"] for item in registry["agents"] if item["agent_id"] == agent_id)
-        for agent_id in (leader_id, worker_id, disabled_worker_id)
-    }) != 3:
-        pytest.fail("Leader, Worker, and disabled fixture Agent credentials must have unique digests.")
+    # The registry validator already enforces unique IDs and credential digests.
+    # The disabled identity never authenticates or supplies a token.
+    if not any(a["agent_id"] == disabled_worker_id and a["status"] == "disabled"
+               for a in registry["agents"]):
+        pytest.fail("Expected a disabled fixture Worker.")
 
     handoff_branch = business_marker.get("handoff_branch")
     checkpoint_sha = business_marker.get("checkpoint_commit")
@@ -286,7 +255,7 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
         adapter.get_issue(issue_ref, allow_closed=False)
 
         session_id = f"live-session-{run_id}"
-        session_result = adapter.register_session(
+        session_result = worker.register_session(
             session_id,
             actor_credential=worker_credential,
             actor_id=worker_id,
@@ -314,12 +283,12 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
         }
 
         with pytest.raises(PolicyViolation):
-            adapter.register_session(
+            worker.register_session(
                 f"invalid-session-{run_id}",
                 actor_credential="invalid-live-agent-credential",
             )
         with pytest.raises(PolicyViolation):
-            adapter.publish_assignment(
+            worker.publish_assignment(
                 packet,
                 actor_credential=worker_credential,
                 actor_id=worker_id,
@@ -400,13 +369,13 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
             checkpoint_commit=diverged_checkpoint_sha,
         )
         with pytest.raises(PolicyViolation, match="not reachable"):
-            adapter.publish_handoff(
+            worker.publish_handoff(
                 invalid_checkpoint_report,
                 actor_credential=worker_credential,
                 actor_id=worker_id,
             )
 
-        handoff_result = adapter.publish_handoff(
+        handoff_result = worker.publish_handoff(
             handoff_template,
             actor_credential=worker_credential,
             actor_id=worker_id,

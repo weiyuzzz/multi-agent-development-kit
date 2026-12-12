@@ -75,6 +75,29 @@ class GitHubProjectAdapter:
         self.max_conflict_retries = max_conflict_retries
         self.event_partition_size_bytes = event_partition_size_bytes
 
+    def require_private_project(self) -> None:
+        """Check the actual destination before writing administrative state."""
+        metadata = self.client.get_json(f"/repos/{_quote_repo(self.project_repository)}")
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("private") is not True
+            or metadata.get("visibility") != "private"
+            or str(metadata.get("full_name")).casefold() != self.project_repository.casefold()
+        ):
+            raise PolicyViolation("Expected the named private Project MADK repository")
+
+    def check_identity(self, credential: str, expected_agent: str | None = None) -> dict[str, Any]:
+        """Return non-secret fields only. Read access does not imply write access."""
+        self.require_private_project()
+        actor, _ = self._authenticate_actor(credential, expected_agent)
+        config = self.load_project_config()
+        return {
+            "project_id": config["project_id"],
+            "agent_id": actor["agent_id"],
+            "github_user_id": actor["authenticated_github_user_id"],
+            "is_leader": config["leader"]["agent_id"] == actor["agent_id"],
+        }
+
     def load_project_config(self) -> dict[str, Any]:
         candidates = [self.config_path] if self.config_path else [
             ".madk/project.yml",
@@ -632,6 +655,7 @@ class GitHubProjectAdapter:
 
     def migrate_event_log(self) -> dict[str, Any]:
         """Idempotently migrate the legacy JSONL file into bounded v2 partitions."""
+        self.require_private_project()
         project_id = self.load_project_config()["project_id"]
         for attempt in range(self.max_conflict_retries):
             try:
@@ -1182,6 +1206,7 @@ class GitHubProjectAdapter:
         actor_credential: str,
     ) -> dict[str, Any]:
         """Read-only preflight. The Leader still controls stop confirmation and leases."""
+        self.require_private_project()
         config = self.load_project_config()
         actor, _ = self._authenticate_actor(actor_credential)
         self._load_session_for_actor(session_id, project_id=config["project_id"], actor=actor)
