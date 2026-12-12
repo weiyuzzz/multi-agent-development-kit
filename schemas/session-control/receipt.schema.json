@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline command receipt and session observation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "command", "issued_at", "worker", "leader", "attempts", "decision", "session_state", "lease"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "\\S"}
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "command_id", "channel", "action", "message"],
+      "properties": {
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["project_id", "agent_id", "assignment_id", "session_id"],
+          "properties": {
+            "project_id": {"$ref": "#/$defs/id"},
+            "agent_id": {"$ref": "#/$defs/id"},
+            "assignment_id": {"$ref": "#/$defs/id"},
+            "session_id": {"$ref": "#/$defs/id"}
+          }
+        },
+        "command_id": {"$ref": "#/$defs/id"},
+        "channel": {"enum": ["leader", "direct"]},
+        "action": {"$ref": "#/$defs/id"},
+        "message": {"type": "string"}
+      }
+    },
+    "issued_at": {"type": "string", "format": "date-time", "pattern": "(Z|[+]00:00)$"},
+    "worker": {"enum": ["sent", "pending", "awaiting_approval", "confirmed", "failed", "rejected", "unknown", "unsupported", "cancelled"]},
+    "leader": {"enum": ["known", "synced", "failed"]},
+    "attempts": {"type": "integer", "minimum": 0},
+    "decision": {"enum": [null, "approve", "deny"]},
+    "session_state": {"enum": ["running", "pause_requested", "paused", "unknown"]},
+    "lease": {"const": "held"}
+  }
+}

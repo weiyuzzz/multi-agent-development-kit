@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic recovery session binding",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_id",
+    "agent_id",
+    "assignment_id",
+    "session_id"
+  ],
+  "properties": {
+    "project_id": {
+      "$ref": "#/$defs/id"
+    },
+    "agent_id": {
+      "$ref": "#/$defs/id"
+    },
+    "assignment_id": {
+      "$ref": "#/$defs/id"
+    },
+    "session_id": {
+      "$ref": "#/$defs/id"
+    }
+  }
+}
