@@ -273,6 +273,8 @@ def test_prepare_and_reconcile_with_a_long_git_checkout_path(pilot):
     run_id = identity_key(PROJECT, packet["assignment_id"])
     target = state / "workspaces" / run_id / "checkout"
     assert len(str(target / filename)) > 260
+    pack = target / ".git" / "objects" / "pack" / ("pack-" + "a" * 40 + ".pack")
+    assert len(str(pack)) > 260
 
     store.offer(offer())
     service = IntakePreflight(state, control, clock=clock)

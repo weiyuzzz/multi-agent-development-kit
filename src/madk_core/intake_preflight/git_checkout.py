@@ -3,6 +3,7 @@
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class CheckoutBlocked(Exception):
@@ -78,20 +79,28 @@ def check_source(source: Path, branch: str, commit: str) -> None:
 
 
 def clone(source: Path, target: Path, branch: str) -> None:
-    git(
-        target.parent.parent,
-        "clone",
-        "--template=",
-        "--no-local",
-        "--single-branch",
-        "--no-checkout",
-        "--no-recurse-submodules",
-        f"--branch={branch}",
-        "--",
-        str(source),
-        str(target),
-    )
-    # Populate only this new checkout, with long-path support set for this command too.
+    # Copy objects above the per-assignment directory so the pack helper does
+    # not have to create its temporary packfiles below the full checkout path.
+    with TemporaryDirectory(prefix="git-", dir=target.parent.parent) as staging:
+        directory = Path(staging)
+        git(
+            directory,
+            "clone",
+            "--template=",
+            "--no-local",
+            "--single-branch",
+            "--no-checkout",
+            "--no-recurse-submodules",
+            f"--branch={branch}",
+            "--",
+            str(source),
+            "objects",
+        )
+        try:
+            target.mkdir(mode=0o700)
+        except FileExistsError:
+            raise CheckoutBlocked("workspace_exists") from None
+        (directory / "objects" / ".git").rename(target / ".git")
     git(target, "read-tree", "-m", "-u", "HEAD")
 
 
