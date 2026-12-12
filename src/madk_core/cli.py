@@ -13,6 +13,7 @@ from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
 from .workspace import add_workspace_commands, run_workspace_command
+from .worker import add_worker_commands, run_worker
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -80,6 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_github_subcommands(sub)
     add_workspace_commands(sub)
+    add_worker_commands(sub)
     return parser
 
 
@@ -125,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in ("workspace", "checkpoint", "resume"):
             return run_workspace_command(args)
+        if args.command in ("start", "handoff", "submit"):
+            return run_worker(args)
         if args.command == "github":
             return run_github_command(args)
     except (OSError, ValueError, RuntimeError, MadkError) as exc:

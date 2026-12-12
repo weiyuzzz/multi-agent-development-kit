@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/worker-delivery-1.0.schema.json",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "handoff_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assignment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "issue_ref": {
+      "type": "string",
+      "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+    },
+    "from_session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checkpoint_commit": {
+      "type": "string",
+      "minLength": 7
+    },
+    "completed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "remaining": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "changed_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tests_run": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "command",
+          "result"
+        ],
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "schema_version",
+    "assignment_id",
+    "project_id",
+    "issue_ref",
+    "from_session_id",
+    "branch",
+    "checkpoint_commit",
+    "completed",
+    "changed_files",
+    "tests_run"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "handoff_id",
+        "remaining",
+        "blockers",
+        "created_at"
+      ]
+    },
+    {
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "handoff_id"
+            ]
+          },
+          {
+            "required": [
+              "remaining"
+            ]
+          },
+          {
+            "required": [
+              "blockers"
+            ]
+          },
+          {
+            "required": [
+              "created_at"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,367 @@
+"""Supervised Worker commands. The Leader retains execution and review authority."""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from .device import GhClient, device_secret
+from .errors import PolicyViolation
+from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
+from .issue_ref import validate_issue_ref
+from .workspace import _binding, _check_origin, _check_tip, _git, _remember
+
+
+def add_worker_commands(commands):
+    start = commands.add_parser(
+        "start", help="Register a supervised Worker and check out its assigned branch"
+    )
+    start.add_argument("session", help="New unique Session ID, reused only to retry this operation")
+    start.add_argument("--project-repository", required=True)
+    start.add_argument("--device", required=True)
+    start.add_argument("--issue", required=True)
+    start.add_argument(
+        "--workspace", type=Path, help="Trusted existing checkout or new clone destination"
+    )
+    start.add_argument(
+        "--previous-stopped", action="store_true", help="Leader confirmed safe takeover"
+    )
+    for command in ("handoff", "submit"):
+        deliver = commands.add_parser(
+            command, help=f"Preview {command} or publish the specified commit"
+        )
+        deliver.add_argument("session")
+        deliver.add_argument("--completed", action="append", required=True)
+        deliver.add_argument(
+            "--test", nargs=2, action="append", required=True, metavar=("COMMAND", "RESULT")
+        )
+        deliver.add_argument(
+            "--publish", metavar="FULL_SHA", help="Push this commit and publish the report"
+        )
+        if command == "handoff":
+            deliver.add_argument("--remaining", action="append", required=True)
+            deliver.add_argument("--blocker", action="append", default=[])
+
+
+def _require(condition, message):
+    if not condition:
+        raise PolicyViolation(message)
+
+
+def _save_once(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="utf-8") as out:
+            json.dump(data, out, indent=2)
+    except FileExistsError:
+        _require(
+            json.loads(path.read_text(encoding="utf-8")) == data,
+            "Saved operation differs. Review the original session before retrying.",
+        )
+
+
+def _current(adapter, issue, actor, *, retry=None):
+    adapter.get_issue(issue, allow_closed=False)
+    config = adapter.load_project_config()
+    history = [
+        e
+        for e in adapter.read_events()
+        if e["aggregate_type"] == "assignment" and e["payload"].get("issue_ref") == issue
+    ]
+    _require(history, "No Leader assignment for this Issue")
+    last = history[-1]
+    if retry and last["event_type"] == "assignment.handed_off":
+        _require(
+            last["payload"].get("handoff_id") == retry and last["actor_id"] == actor["agent_id"],
+            "A different handoff is already recorded",
+        )
+        history = history[:-1]
+    _require(
+        history and history[-1]["event_type"] == "assignment.created",
+        "No current assignment. Ask the Leader to reconcile.",
+    )
+    event = history[-1]
+    packet = adapter.get_assignment_packet(issue, event["aggregate_id"])
+    leader = config["leader"]["agent_id"]
+    _require(
+        event["project_id"] == packet["project_id"] == config["project_id"]
+        and event["actor_id"] == packet.get("created_by_leader") == leader
+        and actor["agent_id"] == packet.get("preferred_worker_agent_id") != leader
+        and packet["assignment_type"] == "active"
+        and all(
+            event["payload"].get(k) == packet[k]
+            for k in ("branch", "preferred_worker_agent_id", "assignment_type")
+        ),
+        "Expected a matching Active assignment for this Worker",
+    )
+    marker = f"<!-- madk:assignment:{packet['assignment_id']} -->"
+    check = adapter._inspect_marker_comments(issue, marker, packet)
+    _require(
+        len(check["comment_ids"]) == 1 and check["equivalent_comment_ids"],
+        "Reconcile the assignment comment first",
+    )
+    prev = None
+    if len(history) > 1:
+        _require(
+            history[-2]["event_type"] == "assignment.handed_off", "Ambiguous ownership history"
+        )
+        prev = history[-2]["payload"].get("handoff_id")
+        _require(prev, "Missing predecessor handoff")
+    return packet, prev
+
+
+def _business(adapter, packet):
+    repo = packet["issue_ref"].split("#")[0]
+    _require(all(part not in {".", ".."} for part in repo.split("/")), "Invalid repository")
+    meta = adapter.client.get_json(f"/repos/{repo}")
+    _require(
+        meta.get("full_name") == repo
+        and meta.get("default_branch")
+        and packet["branch"] != meta["default_branch"],
+        "Repository mismatch or default branch",
+    )
+    return repo, meta["default_branch"]
+
+
+def _remote_url(repo):
+    return f"https://github.com/{repo}.git"
+
+
+def _checkout(root, repo, branch):
+    if not root.exists():
+        root.parent.mkdir(parents=True, exist_ok=True)
+        _git(
+            root.parent,
+            "clone",
+            "--single-branch",
+            "--branch",
+            branch,
+            "--",
+            _remote_url(repo),
+            str(root),
+        )
+    _require(
+        Path(_git(root, "rev-parse", "--show-toplevel")).resolve() == root,
+        "Use the exact checkout root",
+    )
+    _check_origin(root, repo)
+    _require(_git(root, "symbolic-ref", "HEAD") == "refs/heads/" + branch, "Wrong checkout branch")
+    return _git(root, "rev-parse", "--verify", "HEAD")
+
+
+def _start(args, folder):
+    issue = validate_issue_ref(args.issue)
+    adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
+    secret = device_secret(adapter, args.device)
+    actor, _ = adapter._authenticate_actor(secret, args.device)
+    packet, prev = _current(adapter, issue, actor)
+    _require(
+        not prev or args.previous_stopped,
+        "Leader must confirm the prior session stopped. Use --previous-stopped after confirmation.",
+    )
+    repo, base = _business(adapter, packet)
+    _require(not _pulls(adapter, repo, packet["branch"]), "Existing PR. Ask the Leader to review.")
+    root = (args.workspace or folder / "repo").resolve()
+    _require(
+        not folder.resolve().is_relative_to(root), "Keep session metadata outside the checkout"
+    )
+    head = _checkout(root, repo, packet["branch"])
+    _check_tip(root, head, "refs/heads/" + packet["branch"])
+    context = {
+        "schema_version": "1.0",
+        "project": args.project_repository,
+        "session": args.session,
+        "device": args.device,
+        "root": str(root),
+        "base": base,
+        "checkpoint": head,
+        "packet": packet,
+    }
+    context_path = folder / "context.json"
+    if context_path.exists():
+        _require(
+            json.loads(context_path.read_text(encoding="utf-8")) == context,
+            "Session already bound to another checkout or commit",
+        )
+    adapter.register_session(args.session, actor_credential=secret, actor_id=args.device)
+    report = None
+    if prev:
+        report = adapter.verify_transfer(
+            issue, packet["assignment_id"], prev, args.session, actor_credential=secret
+        )["report"]
+        _require(report["checkpoint_commit"] == head, "Checkout differs from verified handoff")
+        _save_once(folder / "report.json", report)
+    _require(_current(adapter, issue, actor) == (packet, prev), "Assignment changed during startup")
+    _save_once(folder / "packet.json", packet)
+    _remember(_binding(packet), root)
+    _save_once(context_path, context)
+    return {
+        "workspace": str(root),
+        "packet": str(folder / "packet.json"),
+        "session": args.session,
+        "head": head,
+        "assignment": packet,
+        "handoff": report,
+        "lease_granted": False,
+    }
+
+
+def _pulls(adapter, repo, branch):
+    path = f"/repos/{repo}/pulls"
+    matches = adapter.client.get_json(
+        path, params={"state": "all", "head": repo.split("/")[0] + ":" + branch}
+    )
+    _require(isinstance(matches, list) and len(matches) <= 1, "Ambiguous PR history")
+    return matches
+
+
+def _pull(adapter, repo, branch, base, head, title, body, *, create=False):
+    path = f"/repos/{repo}/pulls"
+    matches = _pulls(adapter, repo, branch)
+    if matches:
+        pr = matches[0]
+    elif create:
+        pr = adapter.client.post_json(
+            path, {"head": branch, "base": base, "title": title, "body": body}
+        )
+    else:
+        return None
+    _require(
+        pr["state"] == "open"
+        and pr["head"]["sha"] == head
+        and pr["head"]["ref"] == branch
+        and pr["head"]["repo"]["full_name"] == repo
+        and pr["base"]["ref"] == base
+        and pr.get("body") == body
+        and pr.get("title") == title,
+        "Branch already has a different or closed PR. Ask the Leader to review.",
+    )
+    return pr["html_url"]
+
+
+def _deliver(args, folder):
+    ctx = json.loads((folder / "context.json").read_text(encoding="utf-8"))
+    _require(ctx["schema_version"] == "1.0" and args.session == ctx["session"], "Session mismatch")
+    adapter = GitHubProjectAdapter(GhClient(), ctx["project"])
+    secret = device_secret(adapter, ctx["device"])
+    actor, _ = adapter._authenticate_actor(secret, ctx["device"])
+    issue = validate_issue_ref(ctx["packet"]["issue_ref"])
+    adapter._load_session_for_actor(
+        args.session, project_id=ctx["packet"]["project_id"], actor=actor
+    )
+    receipt = folder / "delivery.json"
+    saved = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else None
+    retry = saved.get("handoff_id") if saved else None
+    packet, _ = _current(adapter, issue, actor, retry=retry)
+    _require(ctx["packet"] == packet, "Assignment changed since start")
+    repo, base = _business(adapter, packet)
+    _require(base == ctx["base"], "Base branch changed")
+    branch = packet["branch"]
+    root = Path(ctx["root"])
+    _require(root.is_dir(), "Missing checkout. Do not substitute another clone.")
+    head = _checkout(root, repo, branch)
+    _require(args.publish is None or args.publish == head, "Publish requires the exact local HEAD")
+    _require(
+        not _git(
+            root, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"
+        ),
+        "Commit or clean local changes before delivery",
+    )
+    start = ctx["checkpoint"]
+    _git(root, "merge-base", "--is-ancestor", start, head)
+    _git(root, "diff", "--check", start, head)
+    files = (
+        _git(
+            root,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            start,
+            head,
+        )
+        .rstrip("\0")
+        .split("\0")
+    )
+    _require(files != [""], "No changes since start")
+    evidence = args.completed + [item for pair in args.test for item in pair]
+    if args.command == "handoff":
+        evidence += args.remaining + args.blocker
+    _require(all(entry.strip() for entry in evidence), "Provide non-empty delivery evidence")
+    tests = [{"command": command, "result": result} for command, result in args.test]
+    report = {
+        "schema_version": "1.0",
+        "assignment_id": packet["assignment_id"],
+        "project_id": packet["project_id"],
+        "issue_ref": issue,
+        "from_session_id": args.session,
+        "branch": branch,
+        "checkpoint_commit": head,
+        "changed_files": files,
+        "completed": args.completed,
+        "tests_run": tests,
+    }
+    handoff = args.command == "handoff"
+    if handoff:
+        report.update(
+            handoff_id=retry or "handoff_" + uuid4().hex,
+            remaining=args.remaining,
+            blockers=args.blocker,
+            created_at=saved["created_at"] if retry else datetime.now(UTC).isoformat(),
+        )
+    elif saved and retry:
+        raise PolicyViolation("This session already has a handoff")
+    if saved:
+        _require(saved == report, "Delivery changed. Retry with the original evidence and commit.")
+    title = "Deliver " + issue
+    body = (
+        f"Closes {issue}\n\n~~~json\n" + json.dumps(report, ensure_ascii=False, indent=2) + "\n~~~"
+    )
+    existing = _pull(adapter, repo, branch, base, head, title, body)
+    _require(not handoff or not existing, "PR already exists")
+    ref = "refs/heads/" + branch
+    url = _remote_url(repo)
+    remote = _git(root, "ls-remote", "--exit-code", "--refs", url, ref)
+    _require(
+        remote in (f"{start}\t{ref}", f"{head}\t{ref}"),
+        "Remote branch moved. Reconcile with the Leader.",
+    )
+    if args.publish is None:
+        return {"preview": report, "published": False, "existing_pr": existing}
+    _require(
+        _current(adapter, issue, actor, retry=retry)[0] == packet, "Assignment changed before push"
+    )
+    _save_once(receipt, report)
+    if remote != f"{head}\t{ref}":
+        _git(root, "push", "--no-follow-tags", url, f"{head}:{ref}")
+    _check_tip(root, head, ref)
+    _require(
+        _current(adapter, issue, actor, retry=retry)[0] == packet, "Assignment changed during push"
+    )
+    if handoff:
+        report["checkpoint_pushed"] = True
+        _validate_handoff_report(report)
+        result = adapter.publish_handoff(report, actor_credential=secret, actor_id=ctx["device"])
+        _require(
+            adapter.reconcile_issue_comments(issue)["status"] == "clean",
+            "Reconcile Issue comments before release",
+        )
+    else:
+        result = {"pr": _pull(adapter, repo, branch, base, head, title, body, create=True)}
+    return {
+        "delivery": result,
+        "commit": head,
+        "requires_leader_review": True,
+        "lease_released": False,
+    }
+
+
+def run_worker(args):
+    _validate_id(args.session, "session_id")
+    folder = Path.home() / ".madk" / "runs" / hashlib.sha256(args.session.encode()).hexdigest()
+    result = _start(args, folder) if args.command == "start" else _deliver(args, folder)
+    print(json.dumps(result, indent=2))
+    return 0
