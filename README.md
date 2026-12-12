@@ -77,6 +77,10 @@ PowerShell users can put the madk init arguments on one line.
 
 ## GitHub Adapter
 
+[Enroll a pre-approved device](docs/DEVICE-ENROLLMENT.md) from a trusted
+terminal with GitHub CLI and the optional device dependencies. Pending entries
+cannot authenticate. Existing environment-based workflows still work.
+
 Keep the Project repository private. Business repositories may be private or
 public. Issue comments contain complete assignment and handoff documents.
 For [multi-account setup](docs/LIVE-GITHUB-ACCEPTANCE.md), check each device
