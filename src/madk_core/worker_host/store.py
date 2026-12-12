@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import astuple
@@ -10,13 +11,15 @@ from pathlib import Path
 
 from .adapters import Offer
 
-SCHEMA = """
+DEFAULT_STALE_AFTER_SECONDS = 10
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS workers (
     project TEXT NOT NULL,
     worker TEXT NOT NULL,
     capabilities TEXT NOT NULL DEFAULT '[]',
     heartbeat REAL,
-    stale_after REAL NOT NULL DEFAULT 10,
+    stale_after REAL NOT NULL DEFAULT {DEFAULT_STALE_AFTER_SECONDS},
     running INTEGER NOT NULL DEFAULT 0,
     accepting INTEGER NOT NULL DEFAULT 1,
     stop_requested INTEGER NOT NULL DEFAULT 0,
@@ -168,7 +171,7 @@ class HostControl:
                 f"UPDATE workers SET {changes[action]} WHERE project = ? AND worker = ?", self.key
             )
 
-    def status(self, now: float) -> dict:
+    def status(self, now: float | None = None) -> dict:
         with closing(self.store.connect()) as db:
             db.execute("BEGIN")
             host = db.execute(
@@ -184,11 +187,13 @@ class HostControl:
                 """,
                 self.key,
             ).fetchall()
+        observed_at = time.time() if now is None else now
         heartbeat = host["heartbeat"] if host else None
+        stale_after = host["stale_after"] if host else DEFAULT_STALE_AFTER_SECONDS
         online = "stopped"
         execution = host["execution_state"] if host else "idle"
         if host and host["running"]:
-            online = "online" if now - heartbeat <= host["stale_after"] else "unknown"
+            online = "online" if observed_at - heartbeat <= stale_after else "unknown"
             if online == "unknown":
                 execution = "unknown"
 
@@ -200,11 +205,13 @@ class HostControl:
             }
 
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "project": self.key[0],
             "worker": self.key[1],
             "capabilities": json.loads(host["capabilities"]) if host else [],
             "heartbeat_at": heartbeat,
+            "observed_at": observed_at,
+            "stale_after_seconds": stale_after,
             "online_status": online,
             "accepting": bool(host["accepting"]) if host else True,
             "stop_requested": bool(host["stop_requested"]) if host else False,

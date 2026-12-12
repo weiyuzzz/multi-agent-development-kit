@@ -2,13 +2,14 @@
 
 import json
 import logging
+import math
 import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 
 from .adapters import AssignmentSource, Executor, LocalSource, MockExecutor, Offer, RecoverableError
-from .store import HostControl, identity_key
+from .store import DEFAULT_STALE_AFTER_SECONDS, HostControl, identity_key
 
 LOG = logging.getLogger(__name__)
 
@@ -19,12 +20,14 @@ class WorkerHost:
         control: HostControl,
         *,
         interval: float = 1,
-        stale_after: float = 10,
+        stale_after: float = DEFAULT_STALE_AFTER_SECONDS,
         capabilities: tuple[str, ...] = (),
         clock: Callable[[], float] = time.time,
         source: Callable[[sqlite3.Connection], AssignmentSource] = LocalSource,
         executor: Callable[[sqlite3.Connection], Executor] = MockExecutor,
     ):
+        if not math.isfinite(stale_after) or stale_after <= 0:
+            raise ValueError("stale_after must be a finite positive number")
         self.control = control
         self.store = control.store
         self.project, self.worker = control.key

@@ -1,11 +1,16 @@
 """Start, interrupt, recover, and stop a real local Worker Host pilot process."""
 
+import argparse
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from madk_core.worker_host.adapters import Offer
+from madk_core.worker_host.service import WorkerHost
+from madk_core.worker_host.store import HostControl, StateStore
 
 
 def demo(root: Path) -> None:
@@ -112,6 +117,64 @@ def demo(root: Path) -> None:
             process.wait(timeout=10)
 
 
+def heartbeat_samples(root: Path) -> dict:
+    """Generate deterministic Host snapshots for an offline monitoring consumer."""
+    now = 1_700_000_000.0
+    store = StateStore(root)
+    control = HostControl(store, "demo", "worker-a")
+    host = WorkerHost(control, clock=lambda: now, capabilities=("simulation",))
+    store.offer(Offer("demo", "demo-1", "worker-a", "feature/demo-1", "worker-a", "feature/demo-1"))
+    store.offer(
+        Offer(
+            "demo",
+            "demo-2",
+            "worker-a",
+            "feature/demo-2",
+            "worker-a",
+            "feature/demo-2",
+            grant="reserved",
+        )
+    )
+
+    def sample() -> dict:
+        status = control.status(now)
+        for task in [status["current"], status["reserved"], *status["history"]]:
+            if task is not None:
+                task["workspace"] = None
+        return status
+
+    snapshots = {}
+    with host.session():
+        host.poll()
+        snapshots["online"] = sample()
+        control.request("pause")
+        now += 1
+        snapshots["paused"] = sample()
+        now += 9
+        snapshots["age_10_seconds"] = sample()
+        now += 1
+        snapshots["age_11_seconds"] = sample()
+        host.poll()
+        control.request("stop")
+    snapshots["stopped"] = sample()
+    now += 1
+    with host.session():
+        host.poll()
+        snapshots["reconnected"] = sample()
+    return snapshots
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--heartbeat-samples",
+        action="store_true",
+        help="emit deterministic, path-redacted JSON snapshots instead of running the subprocess demo",
+    )
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="madk-worker-host-demo-") as directory:
-        demo(Path(directory).resolve())
+        root = Path(directory).resolve()
+        if args.heartbeat_samples:
+            print(json.dumps(heartbeat_samples(root), indent=2))
+        else:
+            demo(root)

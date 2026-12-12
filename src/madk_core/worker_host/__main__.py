@@ -6,12 +6,11 @@ import logging
 import math
 import signal
 import sqlite3
-import time
 from pathlib import Path
 
 from .adapters import Offer
 from .service import WorkerHost
-from .store import HostAlreadyRunning, HostControl, StateStore
+from .store import DEFAULT_STALE_AFTER_SECONDS, HostAlreadyRunning, HostControl, StateStore
 
 
 def _positive_seconds(value: str) -> float:
@@ -44,7 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(required=True, dest="command")
     run = commands.add_parser("run", help="run the foreground service until stopped")
     run.add_argument("--interval", type=_positive_seconds, default=1)
-    run.add_argument("--stale-after", type=_positive_seconds, default=10)
+    run.add_argument("--stale-after", type=_positive_seconds, default=DEFAULT_STALE_AFTER_SECONDS)
     run.add_argument("--capability", type=_label, action="append", default=[])
     commands.add_parser("status", help="print local JSON status")
     commands.add_parser("pause", help="stop taking new work")
@@ -98,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                 for sig, handler in previous.items():
                     signal.signal(sig, handler)
         elif args.command == "status":
-            print(json.dumps(control.status(time.time()), ensure_ascii=True, indent=2))
+            print(json.dumps(control.status(), ensure_ascii=True, indent=2))
         elif args.command in ("pause", "resume", "stop"):
             control.request(args.command)
         elif args.command == "offer":

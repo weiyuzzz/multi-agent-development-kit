@@ -126,11 +126,17 @@ def test_stale_heartbeat_and_offline_keep_execution_and_report_at_three(pilot, c
         host.poll()
         original = control.status(clock())["current"]
         clock.now = 110
-        assert control.status(clock())["online_status"] == "online"
+        boundary = control.status(clock())
+        assert boundary["online_status"] == "online"
+        assert boundary["heartbeat_at"] == 100
+        assert boundary["observed_at"] == 110
+        assert boundary["stale_after_seconds"] == 10
         clock.now = 111
         stale = control.status(clock())
         assert stale["online_status"] == "unknown"
         assert stale["execution_state"] == "unknown"
+        assert stale["heartbeat_at"] == 100
+        assert stale["observed_at"] == 111
         assert stale["current"] == original
         store.set_online(False)
         for _ in range(4):
@@ -215,12 +221,98 @@ def test_restart_with_missing_evidence_never_restarts_or_releases(pilot, fault, 
         assert status["current"] == original
 
 
+def test_custom_heartbeat_deadline_during_pause_stop_and_restart(pilot):
+    clock, store, control, _ = pilot
+    host = WorkerHost(control, clock=clock, stale_after=4.5)
+    store.offer(offer())
+    with host.session():
+        host.poll()
+        original = control.status(clock())["current"]
+        control.request("pause")
+        clock.now = 104.5
+        boundary = control.status(clock())
+        assert not boundary["accepting"]
+        assert boundary["online_status"] == "online"
+        assert boundary["stale_after_seconds"] == 4.5
+        assert boundary["observed_at"] == 104.5
+        clock.now = 104.75
+        stale = control.status(clock())
+        assert stale["online_status"] == "unknown"
+        assert stale["current"] == original
+        host.poll()
+        control.request("stop")
+        assert not host.poll()
+
+    stopped = control.status(clock())
+    assert stopped["stale_after_seconds"] == 4.5
+    assert stopped["heartbeat_at"] == stopped["observed_at"] == 104.75
+    assert stopped["online_status"] == "stopped"
+    assert stopped["current"]["run_id"] == original["run_id"]
+
+    clock.now = 106
+    with host.session():
+        host.poll()
+        recovered = control.status(clock())
+        assert recovered["online_status"] == "online"
+        assert not recovered["accepting"]
+        assert recovered["heartbeat_at"] == recovered["observed_at"] == 106
+        assert recovered["current"]["run_id"] == original["run_id"]
+        assert recovered["current"]["steps_done"] == stopped["current"]["steps_done"] + 1
+
+
+def test_heartbeat_sample_demo_matches_schema_and_redacts_workspace():
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
+    result = subprocess.run(
+        [sys.executable, str(REPO / "examples" / "worker-host" / "demo.py"), "--heartbeat-samples"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=10,
+        check=True,
+    )
+    samples = json.loads(result.stdout)
+    schema = json.loads((REPO / "schemas" / "worker-host-status.schema.json").read_text())
+    validator = Draft202012Validator(schema)
+    for sample in samples.values():
+        validator.validate(sample)
+        assert sample["current"]["workspace"] is None
+        assert sample["reserved"]["workspace"] is None
+        assert sample["history"] == []
+    assert samples["age_10_seconds"]["observed_at"] - samples["online"]["heartbeat_at"] == 10
+    assert samples["age_10_seconds"]["online_status"] == "online"
+    assert samples["age_11_seconds"]["observed_at"] - samples["online"]["heartbeat_at"] == 11
+    assert samples["age_11_seconds"]["online_status"] == "unknown"
+    assert samples["stopped"]["online_status"] == "stopped"
+    assert samples["stopped"]["observed_at"] == samples["stopped"]["heartbeat_at"]
+    assert samples["reconnected"]["online_status"] == "online"
+    assert samples["reconnected"]["current"]["run_id"] == samples["online"]["current"]["run_id"]
+
+
 def test_stop_checkpoints_unfinished_work_and_status_matches_schema(pilot):
     clock, store, control, host = pilot
     schema = json.loads((REPO / "schemas" / "worker-host-status.schema.json").read_text())
     validator = Draft202012Validator(schema)
     validator.check_schema(schema)
-    validator.validate(control.status(clock()))
+    initial = control.status(clock())
+    validator.validate(initial)
+    assert initial["schema_version"] == 2
+    assert initial["heartbeat_at"] is None
+    assert initial["observed_at"] == clock()
+    assert initial["stale_after_seconds"] == 10
+    for field in ("observed_at", "stale_after_seconds"):
+        partial = {key: value for key, value in initial.items() if key != field}
+        assert not validator.is_valid(partial)
+    assert not validator.is_valid({**initial, "stale_after_seconds": 0})
+    legacy = {
+        key: value
+        for key, value in initial.items()
+        if key
+        not in (
+            "observed_at",
+            "stale_after_seconds",
+        )
+    }
+    validator.validate({**legacy, "schema_version": 1})
     store.offer(offer())
     with host.session():
         host.poll()
