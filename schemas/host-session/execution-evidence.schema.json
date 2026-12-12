@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline single task evidence v1 (shape only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "events"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "events": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["type", "task_id", "seq", "elapsed_ms"],
+        "properties": {
+          "task_id": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+          "seq": {"type": "integer", "minimum": 1},
+          "elapsed_ms": {"$ref": "#/$defs/count"}
+        },
+        "oneOf": [
+          {"properties": {"type": {"enum": ["submitted", "running"]}}},
+          {
+            "required": ["status", "reply"],
+            "properties": {
+              "type": {"const": "terminal"},
+              "status": {"enum": ["succeeded", "failed", "cancelled"]},
+              "reply": {"type": "string"}
+            }
+          },
+          {
+            "required": ["complete", "submissions", "attempts", "executions", "tool_calls", "files_changed"],
+            "properties": {
+              "type": {"const": "audit"},
+              "complete": {"const": true},
+              "submissions": {"$ref": "#/$defs/count"},
+              "attempts": {"$ref": "#/$defs/count"},
+              "executions": {"$ref": "#/$defs/count"},
+              "tool_calls": {"$ref": "#/$defs/count"},
+              "files_changed": {"$ref": "#/$defs/count"}
+            }
+          }
+        ],
+        "unevaluatedProperties": false
+      }
+    }
+  },
+  "$defs": {"count": {"type": "integer", "minimum": 0}}
+}
