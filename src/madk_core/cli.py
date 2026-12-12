@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
                 idempotency_keys.add(event["idempotency_key"])
             print(f"Event log is valid ({len(events)} events).")
             return 0
-        if args.command in ("checkpoint", "resume"):
+        if args.command in ("workspace", "checkpoint", "resume"):
             return run_workspace_command(args)
         if args.command == "github":
             return run_github_command(args)

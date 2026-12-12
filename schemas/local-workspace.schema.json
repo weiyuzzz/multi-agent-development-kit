@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/local-workspace-1.0.schema.json",
+  "title": "Device-local assignment checkout",
+  "type": "object",
+  "required": ["schema_version", "root"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "root": {"type": "string", "minLength": 1, "description": "Absolute Git worktree root on this device"}
+  },
+  "additionalProperties": false
+}
