@@ -388,3 +388,54 @@ Leader review. Do not rewrite history or issue another grant to bypass a failure
 The result is a point-in-time consistency check. It cannot confirm termination,
 enforce exclusive access, change a lease or authorize an automatic takeover.
 Repeat checks if facts change. Unknown sessions remain blocked.
+
+## Supervised PR delivery
+
+Follow the [Worker and Leader commands](WORKER-QUICKSTART.md#leader-verification-and-release).
+The supervised adapter implements the delivery prerequisite of ADR-0003 in
+two authenticated operations. The in-memory reference engine is unchanged.
+
+1. Preview performs no publication. With explicit publish approval, submit
+   pushes the reviewed checkpoint and creates or reuses the matching open PR.
+   The assigned Worker publishes the immutable
+   `.madk/deliveries/<assignment_id>.json` (see
+   [schema](../schemas/delivery-report.schema.json)) and then records
+   `assignment.delivered`. The event binds the SHA-256 of the compact,
+   key-sorted UTF-8 JSON report, PR URL, Issue, branch, Session and checkpoint.
+   The PR body displays the evidence. No new Issue marker is required.
+2. The current Leader uses `verify-delivery` for read-only reconciliation.
+   Both publication and verification check Active ownership, Agent and Session
+   registration, Issue projections, open same-repository PR and default base,
+   title and evidence, and an identical comparison between the assigned
+   branch tip and full PR checkpoint. Even a fast-forward beyond it blocks release.
+   After a transfer, publication, verification and release also read the preceding
+   handoff report and check its full checkpoint against the final commit.
+   An unrelated replacement history fails even when the PR and branch agree.
+3. `release-delivery` repeats validation and records the Leader's explicit
+   stop attestation for that Session and SHA in one `lease.released` event
+   with reason `pr_created`. The supervised adapter has no lease acquisition
+   API. Its release aggregate ID is `delivery-<assignment_id>`, scoped to
+   the single supervised attempt. It does not grant a lease, end a remote
+   process, update another service, merge the PR or close the Issue.
+   The Leader must obtain positive operator confirmation. Registration, a URL,
+   silence and Unknown state cannot establish stoppage.
+
+The event keys are `assignment.delivered:<assignment_id>` and
+`lease.released:<assignment_id>`. Retry the identical submit after an
+interruption between PR, report and event. A report alone cannot authorize
+release. A delivery blocks a competing handoff or replacement even after
+release. The supervised workflow supports a new Active attempt on the same
+Issue only after a handoff to a different Worker on the same branch. A
+released PR remains in review. Direct redispatch on a fresh branch is
+unsupported until a separate rework transition exists. Identical retries
+of an existing publication remain safe.
+After an uncertain release, use verify-delivery before retrying. If evidence
+is missing or changed, stop and reconcile the project history, Issue and PR
+with the Leader. Never overwrite the report or invent another assignment ID
+to bypass a conflict.
+
+The event partition uses optimistic SHA checks. Each conflict retry checks
+ownership and remote evidence again. GitHub cannot atomically lock the
+business branch, PR, registry and Project event file together. Keep the branch
+stable during release and verify again afterwards. If drift is detected after
+the write, pause dispatch and inspect the recorded event before proceeding.

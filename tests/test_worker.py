@@ -37,6 +37,26 @@ class Api(FakeGitHubClient):
             return {"full_name": BUSINESS_REPOSITORY, "default_branch": "main"}
         if path.endswith("/pulls"):
             return self.pulls
+        if "/compare/" in path:
+            tip, checkpoint = path.rsplit("/", 1)[1].split("...")
+            reachable = (
+                subprocess.run(
+                    [
+                        "git",
+                        "--git-dir",
+                        str(self.remote),
+                        "merge-base",
+                        "--is-ancestor",
+                        checkpoint,
+                        tip,
+                    ],
+                    check=False,
+                ).returncode
+                == 0
+            )
+            self.compare_status = (
+                "identical" if tip == checkpoint else "behind" if reachable else "diverged"
+            )
         if "/commits/" in path or "/branches/" in path:
             self.branch_head_sha = self.commit_sha = subprocess.check_output(
                 [
@@ -172,6 +192,10 @@ def test_supervised_end_to_end(fixture, capsys):
     client.lose_response = True
     assert main(SUBMIT + ["--publish", final]) == 2
     assert main(SUBMIT + ["--publish", final]) == 0
+    assert main(SUBMIT + ["--publish", final]) == 0
+    review = fixture.verify_delivery("replacement", actor_credential=LEADER_CREDENTIAL)
+    assert review["delivery_persisted"] and not review["lease_released"]
+    assert review["report"]["checkpoint_commit"] == final
     assert len(client.pulls) == 1
     assert client.pulls[0]["head"]["sha"] == final
     for path in Path.home().glob(".madk/runs/*/*.json"):

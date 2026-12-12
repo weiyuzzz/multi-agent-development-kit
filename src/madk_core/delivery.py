@@ -1,0 +1,423 @@
+"""Evidence shared by supervised submit and independent Leader verification."""
+
+import hashlib
+import json
+import re
+
+from .errors import ConflictError, PolicyViolation
+from .issue_ref import validate_issue_ref
+from .models import OwnershipEvent
+
+
+def _require(condition, message):
+    if not condition:
+        raise PolicyViolation(message)
+
+
+def _business(adapter, packet):
+    repo = packet["issue_ref"].split("#")[0]
+    _require(all(part not in {".", ".."} for part in repo.split("/")), "Invalid repository")
+    meta = adapter.client.get_json(f"/repos/{repo}")
+    _require(
+        isinstance(meta, dict)
+        and meta.get("full_name") == repo
+        and meta.get("default_branch")
+        and packet["branch"] != meta["default_branch"],
+        "Repository mismatch or default branch",
+    )
+    return repo, meta["default_branch"]
+
+
+def _pulls(adapter, repo, branch):
+    path = f"/repos/{repo}/pulls"
+    matches = adapter.client.get_json(
+        path, params={"state": "all", "head": repo.split("/")[0] + ":" + branch}
+    )
+    _require(isinstance(matches, list) and len(matches) <= 1, "Ambiguous PR history")
+    return matches
+
+
+def _pull(adapter, repo, branch, base, head, title, body, *, create=False):
+    path = f"/repos/{repo}/pulls"
+    matches = _pulls(adapter, repo, branch)
+    if matches:
+        pr = matches[0]
+    elif create:
+        pr = adapter.client.post_json(
+            path, {"head": branch, "base": base, "title": title, "body": body}
+        )
+    else:
+        return None
+    _require(
+        isinstance(pr, dict)
+        and isinstance(pr.get("head"), dict)
+        and isinstance(pr["head"].get("repo"), dict)
+        and isinstance(pr.get("base"), dict),
+        "Incomplete PR response",
+    )
+    _require(
+        _text(pr.get("html_url"))
+        and not pr.get("merged_at")
+        and not pr.get("merged")
+        and pr.get("state") == "open"
+        and pr["head"].get("sha") == head
+        and pr["head"].get("ref") == branch
+        and pr["head"]["repo"].get("full_name") == repo
+        and pr["base"].get("ref") == base
+        and pr.get("body") == body
+        and pr.get("title") == title,
+        "Branch already has a different or closed PR. Ask the Leader to review.",
+    )
+    return pr["html_url"]
+
+
+def pr_text(report):
+    if "handoff_id" not in report:
+        report = {k: report[k] for k in _FIELDS}
+        report["tests_run"] = [
+            {"command": t["command"], "result": t["result"]} for t in report["tests_run"]
+        ]
+    issue = report["issue_ref"]
+    body = (
+        f"Closes {issue}\n\n~~~json\n" + json.dumps(report, ensure_ascii=False, indent=2) + "\n~~~"
+    )
+    return "Deliver " + issue, body
+
+
+# Preserve the original submit PR formatting even after sorted JSON storage.
+_FIELDS = (
+    "schema_version",
+    "assignment_id",
+    "project_id",
+    "issue_ref",
+    "from_session_id",
+    "branch",
+    "checkpoint_commit",
+    "changed_files",
+    "completed",
+    "tests_run",
+)
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _validate(doc, key):
+    _require(
+        isinstance(doc, dict) and set(doc) == {*_FIELDS, "base", "pr_url"},
+        "Incomplete delivery report",
+    )
+    _require(
+        all(_text(doc[k]) for k in (*_FIELDS[:7], "base", "pr_url"))
+        and doc["schema_version"] == "1.0"
+        and doc["assignment_id"] == key
+        and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", doc["checkpoint_commit"]),
+        "Invalid delivery identity or checkpoint",
+    )
+    validate_issue_ref(doc["issue_ref"])
+    for field in ("changed_files", "completed", "tests_run"):
+        values = doc[field]
+        _require(isinstance(values, list) and values, f"Missing {field}")
+        for value in values:
+            if field == "tests_run":
+                _require(
+                    isinstance(value, dict)
+                    and set(value) == {"command", "result"}
+                    and all(map(_text, value.values())),
+                    "Incomplete test evidence",
+                )
+            else:
+                _require(_text(value), f"Invalid {field}")
+
+
+def predecessor(history, created):
+    """An Issue starts once. Only a same-branch handoff opens another attempt."""
+    if not history:
+        return None
+    if len(history) % 2:
+        raise ConflictError("An Active assignment requires a completed handoff before replacement")
+    for index in range(0, len(history), 2):
+        old, handoff = history[index : index + 2]
+        following = history[index + 2] if index + 2 < len(history) else created
+        fields = handoff["payload"]
+        if not (
+            old["event_type"] == following["event_type"] == "assignment.created"
+            and handoff["event_type"] == "assignment.handed_off"
+            and old["aggregate_id"] == handoff["aggregate_id"] != following["aggregate_id"]
+            and old["project_id"] == handoff["project_id"] == following["project_id"]
+            and old["actor_id"] == following["actor_id"]
+            and old["payload"].get("assignment_type")
+            == following["payload"].get("assignment_type")
+            == "active"
+            and old["payload"].get("preferred_worker_agent_id")
+            == handoff["actor_id"]
+            != following["payload"].get("preferred_worker_agent_id")
+            and fields.get("branch")
+            == old["payload"].get("branch")
+            == following["payload"].get("branch")
+            and fields.get("handoff_id")
+            and re.fullmatch(
+                r"[a-f0-9]{40}(?:[a-f0-9]{24})?", fields.get("checkpoint_commit") or ""
+            )
+        ):
+            raise ConflictError("Expected an Active transfer on the handed-off branch")
+    return history[-1]
+
+
+def guard_transition(event, events):
+    if event["event_type"] not in {"assignment.created", "assignment.handed_off"}:
+        return
+    issue = event["payload"]["issue_ref"]
+    history = [
+        e
+        for e in events
+        if e["aggregate_type"] == "assignment" and e["payload"].get("issue_ref") == issue
+    ]
+    if event["event_type"] == "assignment.created":
+        predecessor(history, event)
+    elif (
+        not history
+        or history[-1]["event_type"] != "assignment.created"
+        or history[-1]["aggregate_id"] != event["aggregate_id"]
+    ):
+        raise ConflictError("Only the current assignment can hand off")
+    else:
+        predecessor(history[:-1], history[-1])
+
+
+def _verify_predecessor(adapter, event, doc):
+    fields = event["payload"]
+    report = adapter.get_handoff_report(fields["handoff_id"])
+    if (
+        report["assignment_id"] != event["aggregate_id"]
+        or report["from_session_id"] == doc["from_session_id"]
+        or any(report[k] != doc[k] for k in ("project_id", "issue_ref", "branch"))
+        or any(report[k] != fields.get(k) for k in ("checkpoint_commit", "from_session_id"))
+    ):
+        raise ConflictError("Inconsistent predecessor handoff")
+    checkpoint = report["checkpoint_commit"]
+    final = doc["checkpoint_commit"]
+    repo = doc["issue_ref"].split("#")[0]
+    tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], checkpoint)
+    _require(
+        tip == final and status == ("identical" if checkpoint == final else "behind"),
+        "Handoff checkpoint must be an ancestor of the final commit",
+    )
+
+
+def _history(adapter, events, doc, worker, leader, payload):
+    key, sid, issue = doc["assignment_id"], doc["from_session_id"], doc["issue_ref"]
+    registrations = [
+        e for e in events if e["aggregate_type"] == "session" and e["aggregate_id"] == sid
+    ]
+    _require(
+        len(registrations) == 1
+        and registrations[0]["event_type"] == "session.registered"
+        and registrations[0]["project_id"] == doc["project_id"]
+        and registrations[0]["actor_id"] == worker["agent_id"],
+        "Missing or uncertain Session",
+    )
+    binding = registrations[0]["payload"]
+    kind = binding.get("github_identity_type")
+    _require(
+        kind in ("user", "installation")
+        and worker.get(f"github_{kind}_id")
+        and worker[f"github_{kind}_id"] == binding.get("github_identity_id"),
+        "Session identity changed",
+    )
+    session = adapter._load_session_for_actor(
+        sid,
+        project_id=doc["project_id"],
+        actor={
+            **worker,
+            "authenticated_identity_type": kind,
+            "authenticated_identity_id": binding["github_identity_id"],
+        },
+    )
+    _require(
+        all(
+            binding.get(k) == session[k]
+            for k in (
+                "session_id",
+                "agent_id",
+                "account_id",
+                "github_identity_type",
+                "github_identity_id",
+            )
+        )
+        and session.get("status", "active") == "active",
+        "Inconsistent Session registration",
+    )
+
+    history = [
+        e
+        for e in events
+        if (
+            e["aggregate_type"] == "assignment"
+            and (e["aggregate_id"] == key or e["payload"].get("issue_ref") == issue)
+            or e["aggregate_type"] == "execution_lease"
+            and e["payload"].get("assignment_id") == key
+        )
+    ]
+    start = next((i for i, e in enumerate(history) if e["aggregate_id"] == key), None)
+    _require(start is not None, "Missing assignment")
+    previous = predecessor(history[:start], history[start])
+    if previous:
+        _verify_predecessor(adapter, previous, doc)
+    current = history[start:]
+    created = current[0]
+    _require(
+        created["event_type"] == "assignment.created"
+        and all(e["project_id"] == doc["project_id"] for e in current)
+        and created["actor_id"] == leader
+        and created["payload"].get("assignment_type") == "active"
+        and created["payload"].get("preferred_worker_agent_id") == worker["agent_id"]
+        and created["payload"].get("branch") == doc["branch"]
+        and created["payload"].get("issue_ref") == issue,
+        "Invalid Active ownership",
+    )
+    expected = [
+        ("assignment.delivered", "assignment", key, worker["agent_id"], payload),
+        (
+            "lease.released",
+            "execution_lease",
+            "delivery-" + key,
+            leader,
+            dict(payload, reason="pr_created", stopped_session=sid),
+        ),
+    ]
+    if len(current) > 3:
+        raise ConflictError("New ownership events after delivery")
+    for e, spec in zip(current[1:], expected):
+        if (
+            tuple(
+                e[k]
+                for k in ("event_type", "aggregate_type", "aggregate_id", "actor_id", "payload")
+            )
+            != spec
+            or e["idempotency_key"] != f"{spec[0]}:{key}"
+        ):
+            raise ConflictError("Stale ownership or conflicting delivery")
+    return len(current) - 1, expected
+
+
+def process(adapter, key, credential, *, document=None, confirmation=None):
+    """Publish, read back or release. Never trust a local receipt as remote evidence."""
+    path = f".madk/deliveries/{key}.json"
+    publishing = document is not None
+    adapter.require_private_project()
+    actor, registry = adapter._authenticate_actor(credential)
+    config = adapter.load_project_config()
+    leader = config["leader"]["agent_id"]
+    if not publishing:
+        _require(actor["agent_id"] == leader, "Only the current Leader can verify or release")
+        document = json.loads(
+            adapter.client.get_contents(
+                adapter.project_repository, path, ref=adapter.project_branch
+            ).content
+        )
+    doc = document
+    _validate(doc, key)
+    issue, sid, head = doc["issue_ref"], doc["from_session_id"], doc["checkpoint_commit"]
+    if confirmation is not None:
+        _require(confirmation == (sid, head), "Confirm stopped Session and reviewed checkpoint")
+    adapter.get_issue(issue, allow_closed=False)
+    packet = adapter.get_assignment_packet(issue, key)
+    worker = adapter._registered_agent(registry, packet.get("preferred_worker_agent_id"))
+    _require(
+        packet["project_id"] == doc["project_id"] == config["project_id"]
+        and packet["branch"] == doc["branch"]
+        and packet["assignment_type"] == "active"
+        and packet.get("created_by_leader") == leader != worker["agent_id"],
+        "Invalid assignment",
+    )
+    if publishing:
+        _require(actor["agent_id"] == worker["agent_id"], "Only assigned Worker can deliver")
+        adapter._load_session_for_actor(sid, project_id=doc["project_id"], actor=actor)
+    payload = {
+        k: doc[k]
+        for k in (
+            "assignment_id",
+            "issue_ref",
+            "branch",
+            "checkpoint_commit",
+            "from_session_id",
+            "pr_url",
+        )
+    }
+    payload["report_sha256"] = hashlib.sha256(
+        json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    def check(events):
+        stage, expected = _history(adapter, events, doc, worker, leader, payload)
+        _require(publishing or stage >= 1, "Missing delivery event")
+        _require(
+            adapter.reconcile_issue_comments(issue)["status"] == "clean",
+            "Reconcile Issue comments first",
+        )
+        repo, base = _business(adapter, packet)
+        title, body = pr_text(doc)
+        _require(
+            base == doc["base"]
+            and _pull(adapter, repo, doc["branch"], base, head, title, body) == doc["pr_url"],
+            "PR or base changed",
+        )
+        tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], head)
+        _require(tip == head and status == "identical", "Remote branch moved")
+        return stage, expected
+
+    stage, expected = check(adapter.read_events())
+
+    def confirm_artifact():
+        stored = json.loads(
+            adapter.client.get_contents(
+                adapter.project_repository, path, ref=adapter.project_branch
+            ).content
+        )
+        _require(stored == doc, "Stored delivery changed")
+
+    if publishing and stage:
+        confirm_artifact()
+    elif publishing:
+        adapter._write_immutable_json(path, doc, f"Record MADK delivery {key}")
+    if (publishing and stage == 0) or (confirmation and stage == 1):
+        kind, aggregate, identifier, author, data = expected[stage]
+        event = OwnershipEvent.create(
+            event_type=kind,
+            project_id=doc["project_id"],
+            aggregate_type=aggregate,
+            aggregate_id=identifier,
+            actor_id=author,
+            idempotency_key=f"{kind}:{key}",
+            payload=data,
+        )
+
+        def guard(events):
+            current_actor, current_registry = adapter._authenticate_actor(credential)
+            _require(
+                current_actor == actor
+                and current_registry == registry
+                and adapter.load_project_config() == config
+                and adapter.get_assignment_packet(issue, key) == packet,
+                "Authority changed during publication",
+            )
+            adapter.get_issue(issue, allow_closed=False)
+            confirm_artifact()
+            current_stage, _ = check(events)
+            if current_stage != stage and not any(
+                e["idempotency_key"] == event.idempotency_key for e in events
+            ):
+                raise ConflictError("Delivery state changed during publication")
+
+        adapter._append_event(event.to_dict(), guard=guard)
+        stage, _ = _history(adapter, adapter.read_events(), doc, worker, leader, payload)
+        _require(stage >= (1 if publishing else 2), "Unconfirmed delivery state")
+    return {
+        "pr": doc["pr_url"],
+        "report": doc,
+        "delivery_path": path,
+        "delivery_persisted": True,
+        "lease_released": stage == 2,
+    }
