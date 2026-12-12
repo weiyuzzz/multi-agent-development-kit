@@ -408,6 +408,9 @@ two authenticated operations. The in-memory reference engine is unchanged.
    registration, Issue projections, open same-repository PR and default base,
    title and evidence, and an identical comparison between the assigned
    branch tip and full PR checkpoint. Even a fast-forward beyond it blocks release.
+   After a transfer, publication, verification and release also read the preceding
+   handoff report and check its full checkpoint against the final commit.
+   An unrelated replacement history fails even when the PR and branch agree.
 3. `release-delivery` repeats validation and records the Leader's explicit
    stop attestation for that Session and SHA in one `lease.released` event
    with reason `pr_created`. The supervised adapter has no lease acquisition
@@ -420,7 +423,12 @@ two authenticated operations. The in-memory reference engine is unchanged.
 The event keys are `assignment.delivered:<assignment_id>` and
 `lease.released:<assignment_id>`. Retry the identical submit after an
 interruption between PR, report and event. A report alone cannot authorize
-release. A pending delivery blocks a competing handoff or replacement.
+release. A delivery blocks a competing handoff or replacement even after
+release. The supervised workflow supports a new Active attempt on the same
+Issue only after a handoff to a different Worker on the same branch. A
+released PR remains in review. Direct redispatch on a fresh branch is
+unsupported until a separate rework transition exists. Identical retries
+of an existing publication remain safe.
 After an uncertain release, use verify-delivery before retrying. If evidence
 is missing or changed, stop and reconcile the project history, Issue and PR
 with the Leader. Never overwrite the report or invent another assignment ID

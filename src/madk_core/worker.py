@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from .delivery import _business, _pull, _pulls, _require, pr_text
+from .delivery import _business, _pull, _pulls, _require, pr_text, predecessor
 from .device import GhClient, device_secret
 from .errors import PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
@@ -107,14 +107,8 @@ def _current(adapter, issue, actor, *, retry=None, submit=None):
         len(check["comment_ids"]) == 1 and check["equivalent_comment_ids"],
         "Reconcile the assignment comment first",
     )
-    prev = None
-    if len(history) > 1:
-        _require(
-            history[-2]["event_type"] == "assignment.handed_off", "Ambiguous ownership history"
-        )
-        prev = history[-2]["payload"].get("handoff_id")
-        _require(prev, "Missing predecessor handoff")
-    return packet, prev
+    previous = predecessor(history[:-1], event)
+    return packet, previous["payload"]["handoff_id"] if previous else None
 
 
 def _remote_url(repo):

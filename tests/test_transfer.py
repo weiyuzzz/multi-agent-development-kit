@@ -73,10 +73,14 @@ def test_partial_publication(transfer):
         verify(transfer)
 
 
-def test_superseded_assignment(transfer):
-    transfer.publish_assignment(
-        assignment_packet() | {"assignment_id": "asg_later"}, actor_credential=LEADER_CREDENTIAL
-    )
+def test_superseded_assignment(transfer, monkeypatch):
+    later = assignment_packet() | {"assignment_id": "asg_later"}
+    with pytest.raises(ConflictError):
+        transfer.publish_assignment(later, actor_credential=LEADER_CREDENTIAL)
+    # Simulate an older publisher writing the now-forbidden transition.
+    with monkeypatch.context() as legacy:
+        legacy.setattr("madk_core.delivery.guard_transition", lambda *_: None)
+        transfer.publish_assignment(later, actor_credential=LEADER_CREDENTIAL)
     with pytest.raises(ConflictError, match="Stale"):
         verify(transfer)
 

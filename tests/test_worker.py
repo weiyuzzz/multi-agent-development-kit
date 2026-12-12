@@ -37,6 +37,26 @@ class Api(FakeGitHubClient):
             return {"full_name": BUSINESS_REPOSITORY, "default_branch": "main"}
         if path.endswith("/pulls"):
             return self.pulls
+        if "/compare/" in path:
+            tip, checkpoint = path.rsplit("/", 1)[1].split("...")
+            reachable = (
+                subprocess.run(
+                    [
+                        "git",
+                        "--git-dir",
+                        str(self.remote),
+                        "merge-base",
+                        "--is-ancestor",
+                        checkpoint,
+                        tip,
+                    ],
+                    check=False,
+                ).returncode
+                == 0
+            )
+            self.compare_status = (
+                "identical" if tip == checkpoint else "behind" if reachable else "diverged"
+            )
         if "/commits/" in path or "/branches/" in path:
             self.branch_head_sha = self.commit_sha = subprocess.check_output(
                 [

@@ -1025,6 +1025,11 @@ class GitHubProjectAdapter:
                 "preferred_worker_agent_id": packet.get("preferred_worker_agent_id"),
             },
         )
+        # Reject unsupported dispatch even before legacy-log migration. The append
+        # repeats the check against each CAS snapshot after resolving retries.
+        history = self.read_events()
+        if not any(e["idempotency_key"] == event.idempotency_key for e in history):
+            delivery.guard_transition(event.to_dict(), history)
         revision = self._append_event(event.to_dict())
         assignment_path = f".madk/assignments/{assignment_id}.json"
         self._write_immutable_json(

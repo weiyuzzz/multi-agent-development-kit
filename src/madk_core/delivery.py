@@ -131,23 +131,79 @@ def _validate(doc, key):
                 _require(_text(value), f"Invalid {field}")
 
 
+def predecessor(history, created):
+    """An Issue starts once. Only a same-branch handoff opens another attempt."""
+    if not history:
+        return None
+    if len(history) % 2:
+        raise ConflictError("An Active assignment requires a completed handoff before replacement")
+    for index in range(0, len(history), 2):
+        old, handoff = history[index : index + 2]
+        following = history[index + 2] if index + 2 < len(history) else created
+        fields = handoff["payload"]
+        if not (
+            old["event_type"] == following["event_type"] == "assignment.created"
+            and handoff["event_type"] == "assignment.handed_off"
+            and old["aggregate_id"] == handoff["aggregate_id"] != following["aggregate_id"]
+            and old["project_id"] == handoff["project_id"] == following["project_id"]
+            and old["actor_id"] == following["actor_id"]
+            and old["payload"].get("assignment_type")
+            == following["payload"].get("assignment_type")
+            == "active"
+            and old["payload"].get("preferred_worker_agent_id")
+            == handoff["actor_id"]
+            != following["payload"].get("preferred_worker_agent_id")
+            and fields.get("branch")
+            == old["payload"].get("branch")
+            == following["payload"].get("branch")
+            and fields.get("handoff_id")
+            and re.fullmatch(
+                r"[a-f0-9]{40}(?:[a-f0-9]{24})?", fields.get("checkpoint_commit") or ""
+            )
+        ):
+            raise ConflictError("Expected an Active transfer on the handed-off branch")
+    return history[-1]
+
+
 def guard_transition(event, events):
-    """Serialize competing handoff/dispatch against pending delivery on the same log."""
     if event["event_type"] not in {"assignment.created", "assignment.handed_off"}:
         return
     issue = event["payload"]["issue_ref"]
-    pending = set()
-    for e in events:
-        if e["payload"].get("issue_ref") != issue:
-            continue
-        if e["event_type"] == "assignment.delivered":
-            pending.add(e["aggregate_id"])
-            if e["aggregate_id"] == event["aggregate_id"]:
-                raise ConflictError("Assignment already delivered")
-        elif e["event_type"] == "lease.released":
-            pending.discard(e["payload"].get("assignment_id"))
-    if pending:
-        raise ConflictError("Reconcile pending delivery before changing ownership")
+    history = [
+        e
+        for e in events
+        if e["aggregate_type"] == "assignment" and e["payload"].get("issue_ref") == issue
+    ]
+    if event["event_type"] == "assignment.created":
+        predecessor(history, event)
+    elif (
+        not history
+        or history[-1]["event_type"] != "assignment.created"
+        or history[-1]["aggregate_id"] != event["aggregate_id"]
+    ):
+        raise ConflictError("Only the current assignment can hand off")
+    else:
+        predecessor(history[:-1], history[-1])
+
+
+def _verify_predecessor(adapter, event, doc):
+    fields = event["payload"]
+    report = adapter.get_handoff_report(fields["handoff_id"])
+    if (
+        report["assignment_id"] != event["aggregate_id"]
+        or report["from_session_id"] == doc["from_session_id"]
+        or any(report[k] != doc[k] for k in ("project_id", "issue_ref", "branch"))
+        or any(report[k] != fields.get(k) for k in ("checkpoint_commit", "from_session_id"))
+    ):
+        raise ConflictError("Inconsistent predecessor handoff")
+    checkpoint = report["checkpoint_commit"]
+    final = doc["checkpoint_commit"]
+    repo = doc["issue_ref"].split("#")[0]
+    tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], checkpoint)
+    _require(
+        tip == final and status == ("identical" if checkpoint == final else "behind"),
+        "Handoff checkpoint must be an ancestor of the final commit",
+    )
 
 
 def _history(adapter, events, doc, worker, leader, payload):
@@ -205,11 +261,10 @@ def _history(adapter, events, doc, worker, leader, payload):
         )
     ]
     start = next((i for i, e in enumerate(history) if e["aggregate_id"] == key), None)
-    _require(
-        start is not None
-        and (not start or history[start - 1]["event_type"] == "assignment.handed_off"),
-        "Missing or ambiguous assignment",
-    )
+    _require(start is not None, "Missing assignment")
+    previous = predecessor(history[:start], history[start])
+    if previous:
+        _verify_predecessor(adapter, previous, doc)
     current = history[start:]
     created = current[0]
     _require(

@@ -15,7 +15,7 @@ from test_github_adapter import (
     handoff_report,
 )
 
-from madk_core import github_cli
+from madk_core import github_cli, worker
 from madk_core.cli import main
 from madk_core.delivery import pr_text
 from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
@@ -272,9 +272,15 @@ def test_concurrent_same_delivery(project, monkeypatch):
     assert counts(adapter) == (1, 0)
 
 
-def test_superseded_assignment(project):
+def test_superseded_assignment(project, monkeypatch):
     adapter, _ = project
-    adapter.publish_assignment(assignment_packet() | {"assignment_id": "new"}, **LEADER)
+    later = assignment_packet() | {"assignment_id": "new"}
+    with pytest.raises(ConflictError):
+        adapter.publish_assignment(later, **LEADER)
+    # Preserve the stale-reader test against history written by an older adapter.
+    with monkeypatch.context() as legacy:
+        legacy.setattr("madk_core.delivery.guard_transition", lambda *_: None)
+        adapter.publish_assignment(later, **LEADER)
     with pytest.raises(ConflictError):
         publish(project)
     assert (PROJECT_REPOSITORY, PATH) not in adapter.client.files
@@ -288,4 +294,88 @@ def test_foreign_session(project):
     adapter.client.pr["body"] = pr_text(report)[1]
     with pytest.raises(PolicyViolation):
         publish(project)
+    assert counts(adapter) == (0, 0)
+
+
+def test_release_does_not_authorize_redispatch(project):
+    adapter, report = project
+    publish(project)
+    adapter.release_delivery(KEY, **LEADER, **STOP)
+    client = adapter.client
+    before = client.put_count, len(client.comments)
+    fresh = assignment_packet() | {"assignment_id": "fresh", "branch": "fresh-branch"}
+    for _ in range(2):
+        with pytest.raises(ConflictError):
+            adapter.publish_assignment(fresh, **LEADER)
+        with pytest.raises(PolicyViolation):
+            worker._current(adapter, report["issue_ref"], {"agent_id": "worker-a"})
+        adapter.publish_assignment(assignment_packet(), **LEADER)
+        assert publish(project)["lease_released"]
+        assert adapter.release_delivery(KEY, **LEADER, **STOP)["lease_released"]
+    assert before == (client.put_count, len(client.comments))
+    assert counts(adapter) == (1, 1)
+
+
+@pytest.fixture
+def transferred(project, monkeypatch):
+    adapter, report = project
+    client = adapter.client
+    adapter.publish_handoff(handoff_report(), actor_credential=WORKER_CREDENTIAL)
+    packet = assignment_packet() | {
+        "assignment_id": "next",
+        "preferred_worker_agent_id": "worker-b",
+    }
+    for _ in range(2):
+        adapter.publish_assignment(packet, **LEADER)
+    assert worker._current(adapter, report["issue_ref"], {"agent_id": "worker-b"}) == (
+        packet,
+        handoff_report()["handoff_id"],
+    )
+    adapter.register_session("session-b", actor_credential=WORKER_B_CREDENTIAL)
+    client.branch_head_sha = "b" * 40
+    report.update(
+        assignment_id="next", from_session_id="session-b", checkpoint_commit=client.branch_head_sha
+    )
+    client.pr["head"]["sha"] = client.branch_head_sha
+    client.pr["body"] = pr_text(report)[1]
+    original = client.get_json
+    client.ancestry = "behind"
+
+    def compare(path, *, params=None):
+        response = original(path, params=params)
+        if path.endswith("/compare/" + client.branch_head_sha + "..." + CHECKPOINT_SHA):
+            return {"status": client.ancestry}
+        return response
+
+    monkeypatch.setattr(client, "get_json", compare)
+    return adapter, report
+
+
+def test_transferred_delivery_rechecks_ancestry(transferred):
+    adapter, report = transferred
+    client = adapter.client
+    for _ in range(2):
+        adapter.publish_delivery(report, URL, "main", actor_credential=WORKER_B_CREDENTIAL)
+    assert not adapter.verify_delivery("next", **LEADER)["lease_released"]
+    stop = {"stopped_session": "session-b", "checkpoint": report["checkpoint_commit"]}
+    client.ancestry = "diverged"
+    with pytest.raises(PolicyViolation):
+        adapter.verify_delivery("next", **LEADER)
+    with pytest.raises(PolicyViolation):
+        adapter.release_delivery("next", **LEADER, **stop)
+    assert counts(adapter) == (1, 0)
+    client.ancestry = "behind"
+    for _ in range(2):
+        assert adapter.release_delivery("next", **LEADER, **stop)["lease_released"]
+    assert counts(adapter) == (1, 1)
+
+
+@pytest.mark.parametrize("status", ["diverged", "ahead", "identical", "unknown"])
+def test_unrelated_checkpoint_blocks_publication(transferred, status):
+    adapter, report = transferred
+    adapter.client.ancestry = status
+    before = adapter.client.put_count
+    with pytest.raises(PolicyViolation):
+        adapter.publish_delivery(report, URL, "main", actor_credential=WORKER_B_CREDENTIAL)
+    assert adapter.client.put_count == before
     assert counts(adapter) == (0, 0)
