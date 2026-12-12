@@ -52,6 +52,8 @@ The GitHub Adapter is an early manual integration layer. It is not a hosted coor
 
 ## Quick start
 
+Start with [madk doctor](docs/DOCTOR.md) to diagnose Git, proxy and device setup.
+
 For a supervised switch between devices, see [Manual handoff](docs/MANUAL-HANDOFF.md). Use the same CLI on Windows, macOS and Linux.
 
 Python 3.11 or newer is required.
