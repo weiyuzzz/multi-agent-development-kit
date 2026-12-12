@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "project_id": "demo",
+  "as_of": "2023-11-14T22:13:20Z",
+  "resource": "workers",
+  "data": [
+    {
+      "project_id": "demo",
+      "agent_id": "worker-a",
+      "heartbeat_at": "2023-11-14T22:13:20Z",
+      "freshness": "fresh",
+      "availability": "online",
+      "host": {
+        "observed_at": "2023-11-14T22:13:20Z",
+        "stale_after_seconds": 10.0,
+        "online_status": "online",
+        "accepting": true,
+        "stop_requested": false,
+        "execution_state": "running",
+        "current": {
+          "task_id": "demo-1",
+          "run_id": "d426cde1af8bd011b8d44c3979fc9118d2130592f16d73d1c4e4ce3ff1c152ef"
+        },
+        "reserved": {
+          "task_id": "demo-2",
+          "run_id": "fb1d20591c3ede4d87550fbc1ad1b1f03a5cdfb60f2108bb30a0b1ae68d2c5fe"
+        }
+      },
+      "assignment_id": null,
+      "membership": "enabled",
+      "quota_remaining_percent": "unknown"
+    }
+  ]
+}

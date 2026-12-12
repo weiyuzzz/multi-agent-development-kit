@@ -43,3 +43,25 @@ data.ts 中 Provider.load 返回初始模型。真实接入需将静态目录、
 在执行队列点开首条任务，选择“直达 Worker”，输入普通指令并确认。在线执行者回执显示已确认，Leader 的首次同步故意模拟失败。选择“仅重试同步”并确认，原编号保留，同步变为成功。也可选择“Leader 转达”。勾选范围或权限变更或命中示例关键词时保持待确认，原型不会执行指令或扩权。关键词仅作演示，实际权限需由后端判定。
 
 后续将事件分钟桶、执行记录和变更文件由模拟数据替换为接口返回。指令接口需提供唯一指令 ID、通道、目标分配、确认状态、Leader 同步结果。单独的同步重试接口只接收原指令 ID 和幂等键，禁止再次下发执行请求。
+
+## 本地只读快照（#28 第一轮）
+
+在侧栏选择「导入快照」（手机先打开菜单），填写预期项目 ID `demo`，从 [samples](samples) 选择一个 JSON 文件。可在 [桌面](screenshots/import-1440.png) 和 [手机](screenshots/import-390.png) 截图中查看第 11 秒的结果。
+
+- 只接受单个 UTF-8 JSON 文件，最多 1 MiB。使用仓库 [响应 Schema](../schemas/monitoring/response.schema.json) 校验 v1 `workers` 成功响应。项目 ID 必须与输入和每一行一致，执行者编号不得重复。原始 Host 数据、其他资源、响应数组及错误响应均不接受。
+- 表单用于核对下一份文件。导入失败会提示原因并保留上一份有效快照。项目名和 UTC 时间以记录上方的快照信息为准。文件仅在浏览器内存中处理，离开导入页即清除。模拟工作台的日志计时器在此期间暂停，无任务或账号写入入口。
+- 快照时间 `as_of` 是历史观测时点。对比 `cached-10.json` 和 `cached-11.json`，同一心跳在第 10 秒仍有效，第 11 秒已过期。上次任务和执行状态不证明目前仍在运行。没有可信期限的 Host、未知来源和已经过期的记录不能显示在线。明确停止保留停止状态。无 Host 时使用 #56 的 300 秒边界。
+- 另外提供 online、paused、stopped、reconnected 和 empty 样本。暂停接单与停止执行独立。任何状态均不授予或释放执行权。项目 ID 校验不能验证来源或身份，正式鉴权和管理 API 仍依赖 #27。仅使用脱敏演示数据。
+
+在仓库根目录安装 Python 开发依赖后运行以下命令。脚本调用 #63 的固定时钟演示 `examples/worker-host/demo.py --heartbeat-samples`，按 #64 的 [复验方式](../docs/monitoring/check_host_demo.py) 查询并校验监控响应。仅写入七个样本文件。
+
+~~~sh
+python -m pip install -e ".[dev,yaml]"
+python web/generate_snapshots.py
+cd web
+npm ci
+npm run build
+npm test -- snapshot.spec.ts
+~~~
+
+如需重新拍摄导入页截图，在最后一步设置环境变量 `CAPTURE=1`。Windows 可通过 `CHROMIUM_PATH` 指定本地 Chromium 可执行文件。

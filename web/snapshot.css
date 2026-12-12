@@ -1,0 +1,168 @@
+.snapshot nav button:last-child {
+    margin-left: auto;
+}
+.snapBody {
+    max-width: 1064px;
+    margin: 0 auto;
+    padding: 48px var(--pad);
+    overflow-wrap: anywhere;
+}
+.snapBody h1,
+.snapBody h2,
+.snapBody p,
+.snapBody dd {
+    margin: 0;
+}
+.snapBody h1,
+.snapBody h1 span,
+.snapMeta,
+.snapHeading,
+.snapForm,
+.snapTrail {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.snapBody h1 span {
+    font-size: 13px;
+    color: var(--sub);
+    gap: 5px;
+    font-weight: 500;
+}
+.snapBody h2 {
+    font-size: 17px;
+}
+.snapBody p,
+.snapBody dt,
+.snapTrail {
+    color: var(--sub);
+    margin-top: 8px;
+}
+.snapForm {
+    margin: 26px 0;
+    align-items: flex-end;
+    gap: 10px;
+}
+.snapForm label {
+    font-weight: 600;
+    font-size: 13px;
+}
+.snapForm input {
+    display: block;
+    width: 270px;
+    margin-top: 6px;
+    font-weight: 400;
+}
+.snapForm button,
+.snapForm input {
+    min-height: 44px;
+    padding-inline: 14px;
+}
+.snapForm button {
+    background: var(--ink);
+    color: var(--paper);
+}
+.snapForm button:hover:not(:disabled) {
+    background: var(--ink);
+    opacity: 0.85;
+}
+.snapForm button:disabled {
+    background: var(--soft);
+    color: var(--sub);
+    cursor: not-allowed;
+}
+.snapMeta {
+    border-top: 1px solid var(--line);
+    padding-top: 28px;
+    justify-content: space-between;
+}
+.snapBody .snapNote,
+.snapEmpty {
+    background: var(--soft);
+    padding: 14px 16px;
+    border-left: 3px solid var(--sub);
+}
+.snapBody .snapNote {
+    margin: 16px 0 32px;
+    color: var(--ink);
+}
+.snapBody .snapCount {
+    font-size: 14px;
+    color: var(--sub);
+    padding-bottom: 10px;
+}
+.snapBody article {
+    border-top: 1px solid var(--line);
+    padding: 22px 0;
+}
+.snapHeading {
+    justify-content: space-between;
+}
+.snapHeading .warning {
+    color: var(--amber);
+}
+.snapHeading .good {
+    color: var(--green);
+}
+.snapHeading .muted {
+    color: var(--sub);
+}
+.snapBody dl {
+    display: grid;
+    grid-template-columns: 1.45fr 0.8fr 1.15fr 0.8fr;
+    gap: 14px;
+    margin: 14px 0 18px;
+}
+.snapBody dt,
+.snapTrail {
+    font-size: 13px;
+}
+.snapBody dd {
+    margin-top: 4px;
+    font-weight: 550;
+}
+.snapTrail {
+    gap: 6px 28px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 20px;
+}
+.snapBody [role="alert"] {
+    color: var(--red);
+    margin: 0 0 20px;
+}
+@media (max-width: 760px) {
+    .snapBody {
+        padding-top: 24px;
+    }
+    .snapBody dl {
+        grid-template-columns: 1.5fr 1fr;
+    }
+    .snapMeta {
+        gap: 5px;
+        padding-top: 18px;
+    }
+    .snapForm {
+        margin: 18px 0;
+        flex-wrap: nowrap;
+    }
+    .snapForm label {
+        flex: 1;
+        min-width: 0;
+    }
+    .snapForm button {
+        padding-inline: 9px;
+    }
+    .snapBody .snapNote {
+        margin: 12px 0 22px;
+    }
+    .snapBody article {
+        padding: 16px 0;
+    }
+    .snapTrail span:first-child {
+        width: 100%;
+    }
+}
+.snapForm input[hidden] {
+    display: none;
+}

@@ -1,8 +1,10 @@
+import { SnapshotView } from "./SnapshotView";
 import { ActivityChart } from "./ActivityChart";
 import React from "react";
 import { useState, useEffect, useRef, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
+    FileInput,
     LayoutDashboard,
     Folders,
     Bot,
@@ -122,6 +124,7 @@ function avatar(i: number) {
 }
 type Change = (data: Model) => void;
 function App({ initial }: { initial: Model }) {
+    const [importing, showImport] = useState(false);
     const [via, route] = useState("直达 Worker"),
         [changeScope, flag] = useState(false),
         [stamp, sync] = useState(clock),
@@ -187,7 +190,7 @@ function App({ initial }: { initial: Model }) {
         }
     }, [notice]);
     useEffect(() => {
-        if (!live) return;
+        if (!live || importing) return;
         const id = setInterval(
             () =>
                 set((old) => {
@@ -216,7 +219,7 @@ function App({ initial }: { initial: Model }) {
             5000,
         );
         return () => clearInterval(id);
-    }, [live]);
+    }, [live, importing]);
     function confirm(
         title: string,
         change: Change,
@@ -521,6 +524,14 @@ function App({ initial }: { initial: Model }) {
             ),
         });
     }
+    if (importing)
+        return (
+            <SnapshotView
+                dark={dark}
+                mode={mode}
+                leave={() => showImport(false)}
+            />
+        );
     return (
         <div className={(dark ? "dark " : "") + (menu ? "flip" : "")}>
             {menu && (
@@ -559,6 +570,15 @@ function App({ initial }: { initial: Model }) {
                         </div>
                     );
                 })}
+                <button
+                    onClick={() => {
+                        toggle(false);
+                        showImport(true);
+                    }}
+                >
+                    <FileInput />
+                    导入快照
+                </button>
                 <footer>
                     <b>管</b>
                     <span>
