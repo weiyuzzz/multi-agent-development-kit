@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import load_document, validate_project_config
+from .doctor import add_doctor, doctor
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
@@ -65,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="madk", description="Multi-Agent Development Kit tools")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    add_doctor(sub)
     init = sub.add_parser("init", help="Create a starter .madk directory")
     init.add_argument("path", type=Path)
     init.add_argument("--project-id", required=True)
@@ -86,6 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "doctor":
+            return doctor(args)
         if args.command == "init":
             init_project(
                 args.path,
