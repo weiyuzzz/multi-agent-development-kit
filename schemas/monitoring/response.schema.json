@@ -107,6 +107,9 @@
               "const": "unknown"
             }
           ]
+        },
+        "host": {
+          "$ref": "#/$defs/host"
         }
       }
     },
@@ -235,6 +238,100 @@
             "pause_requested",
             "stopped",
             "unknown"
+          ]
+        }
+      }
+    },
+    "hostTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "run_id"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/id"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observed_at",
+        "stale_after_seconds",
+        "online_status",
+        "accepting",
+        "stop_requested",
+        "execution_state",
+        "current",
+        "reserved"
+      ],
+      "properties": {
+        "observed_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale_after_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "online_status": {
+          "enum": [
+            "online",
+            "unknown",
+            "stopped"
+          ]
+        },
+        "accepting": {
+          "type": "boolean"
+        },
+        "stop_requested": {
+          "type": "boolean"
+        },
+        "execution_state": {
+          "enum": [
+            "idle",
+            "checking",
+            "running",
+            "retrying",
+            "blocked",
+            "unknown",
+            "checkpointed"
+          ]
+        },
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hostTask"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reserved": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hostTask"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       }

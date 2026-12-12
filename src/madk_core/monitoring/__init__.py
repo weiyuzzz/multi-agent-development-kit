@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 
 from madk_core.enums import AssignmentStatus, LeaseStatus, MembershipStatus, SessionStatus
 
+from .host import host_fields
+
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _ISSUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#[1-9][0-9]*")
 
@@ -31,14 +33,17 @@ def _worker(row, now):
     quota = row.get("quota_remaining_percent", "unknown")
     if quota != "unknown" and (type(quota) is not int or not 0 <= quota <= 100):
         raise ValueError
-    beat = _heartbeat(row, now)
-    availability = row.get("availability", "unknown")
-    if availability not in ("online", "offline", "unknown"):
-        raise ValueError
+    if "host" in row:
+        beat = host_fields(row, now)
+    else:
+        beat = _heartbeat(row, now)
+        availability = row.get("availability", "unknown")
+        if availability not in ("online", "offline", "unknown"):
+            raise ValueError
+        beat["availability"] = availability if beat["freshness"] == "fresh" else "unknown"
     current = row.get("assignment_id")
     return dict(
         **beat,
-        availability=availability if beat["freshness"] == "fresh" else "unknown",
         assignment_id=None if current is None else _id(current),
         membership=MembershipStatus(row["membership"]).value,
         quota_remaining_percent=quota,
