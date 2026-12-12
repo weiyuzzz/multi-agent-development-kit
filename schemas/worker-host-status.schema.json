@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local Worker Host status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "project", "worker", "capabilities", "heartbeat_at",
+    "online_status", "accepting", "stop_requested", "execution_state", "current",
+    "reserved", "history", "consecutive_errors", "last_error", "block_reason"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "project": { "type": "string", "minLength": 1 },
+    "worker": { "type": "string", "minLength": 1 },
+    "capabilities": { "type": "array", "items": { "type": "string" } },
+    "heartbeat_at": { "type": ["number", "null"], "description": "Unix time in UTC seconds" },
+    "online_status": { "enum": ["online", "unknown", "stopped"] },
+    "accepting": { "type": "boolean" },
+    "stop_requested": { "type": "boolean" },
+    "execution_state": {
+      "enum": ["idle", "checking", "running", "retrying", "blocked", "unknown", "checkpointed"]
+    },
+    "current": {
+      "anyOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/task", "properties": { "state": { "const": "running" } } }
+      ]
+    },
+    "reserved": {
+      "anyOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/task", "properties": { "state": { "const": "reserved" } } }
+      ]
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/task",
+        "properties": { "state": { "enum": ["completed", "revoked"] } }
+      }
+    },
+    "consecutive_errors": { "type": "integer", "minimum": 0 },
+    "last_error": { "type": ["string", "null"] },
+    "block_reason": { "type": ["string", "null"] }
+  },
+  "$defs": {
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "branch", "run_id", "state", "started_at", "steps_done", "workspace"],
+      "properties": {
+        "task_id": { "type": "string" },
+        "branch": { "type": "string" },
+        "run_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "state": { "enum": ["running", "reserved", "completed", "revoked"] },
+        "started_at": { "type": ["number", "null"] },
+        "steps_done": { "type": "integer", "minimum": 0 },
+        "workspace": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

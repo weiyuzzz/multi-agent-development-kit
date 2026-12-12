@@ -1,0 +1,79 @@
+# Worker 常驻服务试点（#52）
+
+Worker Host 是通用的前台常驻 Python 进程，可由操作者留在终端或交给本地进程管理器。一个实例使用指定项目和 Worker 身份，仅观察本机 SQLite 中的模拟分配。模拟执行器每次轮询推进一个计数，并为任务创建独立目录。空闲期间只更新心跳。本试点沿用 MADK 的项目及身份边界、活跃和预留容量、Unknown 状态约定，未来的真实执行和远程交互单独评审。
+
+## 运行演示
+
+在 macOS、Linux 或 Windows 上，使用 Python 3.11+。在源码根目录执行以下命令。`python` 应指向所用虚拟环境的解释器。
+
+~~~text
+python -m pip install -e .
+python examples/worker-host/demo.py
+~~~
+
+演示脚本用临时状态目录启动真实 Worker Host 子进程，通过 CLI 注入任务和重复通知。它确认停接单后已有任务继续推进，强制结束进程并等到心跳过期，再重启并核对同一执行 ID 与原始启动时间。恢复接单后，新任务在另一个目录执行。脚本最后通过 CLI 请求正常退出并清理临时目录。
+
+## 手动操作
+
+打开两个终端。在第一个终端启动常驻进程。
+
+~~~text
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a run --interval 0.5 --stale-after 5 --capability simulation
+~~~
+
+在第二个终端执行以下操作。身份、项目和状态目录需要与第一个终端一致。
+
+~~~text
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a status
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a offer task-1 --branch feature/pilot-1 --steps 60
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a offer task-1 --branch feature/pilot-1 --steps 60
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a offer task-2 --branch feature/pilot-2 --reserved
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a pause
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a status
+python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot --worker worker-a stop
+~~~
+
+用原先的 `run` 命令重启，再执行 `status` 可看到恢复后的状态。接单开关会跨重启保存。用 `resume` 重新接单。
+
+| 子命令 | 行为 |
+| --- | --- |
+| `run` / `status` | 轮询并更新心跳，或读取本地 JSON 状态。可以重复传入 `--capability` 声明能力。 |
+| `pause` / `resume` | 控制新领取和预留转活跃。已有工作在授权有效、来源可用时继续。 |
+| `stop` | 当前轮询到达安全检查点后退出并保留未完成任务。同一终端也支持 Ctrl+C。 |
+| `offer ID --branch BRANCH` | 模拟分配。用 `--owner`、`--observed-branch` 或 `--unauthorized` 注入错误的验证事实。相同通知返回 `duplicate`。同一 ID 的矛盾通知返回 `conflict`。 |
+| `activate ID` | 对预留任务显式授予 Active 模拟授权。Worker 在活跃位空闲、接单打开且授权复核通过后才执行。 |
+| `revoke ID` | 模拟显式撤销。正在执行的任务收到停止回执后才腾出活跃位。 |
+| `source offline\|online` | 模拟整个状态目录的任务源失联和恢复。Worker 心跳继续，并在失联期间保留活跃位及预留位。 |
+
+如需登录启动，可手动把上面的 `run` 命令和固定的工作目录配置到当前用户的 macOS 登录项、Windows 任务计划程序（登录时触发）或 Linux 桌面自启动设置。撤销时先用 `stop` 正常退出，再移除或禁用自己添加的条目。试点默认从终端按需启动。
+
+## 状态、冲突与恢复
+
+- [状态 JSON Schema](../schemas/worker-host-status.schema.json) 描述 CLI 返回的版本 1 投影。它包含项目、Worker、声明的能力、最后一次心跳（UTC Unix 秒）、接单开关、活跃和预留任务，以及执行历史。心跳过期时，在线和执行状态为 `unknown`，任务记录保持原样。
+- 采用本项目的单活跃位和单预留位约定。分配按项目和任务 ID 去重。每个任务目录使用由这两个 ID 派生的路径。领取和继续前核对分配身份、所有权、预期分支、当前分支及模拟授权。预留期间只有记录，目录和执行回执在实际开始后才出现。
+- 同一状态目录里的同项目、同 Worker 实例受 SQLite 进程锁保护。模拟分配、领取结果和执行回执在同一 SQLite 写事务中检查和更新。多个项目可共享同一目录，任务状态按项目隔离。协调范围限于使用该共享目录的本机进程。状态目录需位于本地文件系统。
+- 重启先使用同一个执行 ID 核对模拟授权、执行回执和工作目录，再从已提交的进度继续。授权冲突或缺失执行证据时，状态显示 `blocked`，活跃位继续保留。模拟断线时状态显示 `retrying`，第三次连续可恢复错误写入标准错误，重试及计数继续，成功轮询后清零。过期、崩溃或失联都不会触发任务释放。
+- `worker-host.sqlite3` 使用 SQLite `user_version=1`。状态查询从模拟分配过程的记录、回执和运行状态即时生成，无需维护独立快照。SQLite 也承载本次模拟的数据源及启动证据。要延续一次演示，应保留整个状态目录。用新目录可通过重新投递启动全新的模拟。目录应由本地操作者独占管理，命令参数仅填写模拟标签。
+
+## 后续集成边界
+
+`AssignmentSource` 和 `Executor` 是轮询服务的适配器边界。Codex App Server 接入需要为稳定执行 ID 提供可核对的启动、查询、继续和停止能力，并处理外部调用结果不明的情况。本地事务覆盖模拟源和执行器。真实分配需由远程权威来源处理授权、并发和恢复。
+
+`HostControl` 提供可供 Web API 包装的状态和控制操作。接入 API 时需单独处理身份验证、项目权限及本机路径的披露。真实 GitHub 领取、租约、交付及发布由相应协议和后续工作负责。
+
+## 验证命令
+
+~~~text
+python -m pip install -e ".[dev,yaml]"
+python -m pytest -q
+python -m compileall -q src tests
+python examples/worker-host/demo.py
+~~~
+
+自动化测试覆盖双进程争抢、重复通知、身份和项目错误、所有权和分支不匹配、无授权、单活跃和单预留、心跳过期、断线恢复、三次错误上报、撤销与冲突、执行事务回滚、进程崩溃恢复、缺失执行证据、独立目录和优雅退出。
+
+## 本地验收记录
+
+- 平台为 macOS 27.2.1（arm64）。Python 3.11.15 和 3.12.13 分别运行了全套测试，各有 203 项通过、23 个子测试通过，并按默认方式跳过 1 项需要真实 GitHub 写入的测试。两版 Python 均通过 `compileall`。
+- 两版 Python 均运行了真实常驻进程演示并以退出码 0 结束。观察到在线空闲、重复投递只生成一次执行、暂停接单期间当前任务继续推进、强制结束后心跳过期变为 Unknown、重启后从同一执行 ID 和原启动时间继续、恢复接单后第二个任务在独立目录完成、正常停止后状态仍可查询。
+- 本轮尚未在 Windows 或 Linux 实机验证。登录启动为手动配置选项，本轮未启用。
