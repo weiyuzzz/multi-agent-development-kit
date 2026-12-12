@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "phase",
+    "offline",
+    "heartbeat_at",
+    "pending",
+    "last_observed_at",
+    "last_successful_sync_at",
+    "generation"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "phase": {
+      "enum": [
+        "stopped",
+        "running",
+        "interrupted",
+        "stopping",
+        "stale",
+        "rebuilding",
+        "failed"
+      ]
+    },
+    "offline": {
+      "type": "boolean"
+    },
+    "heartbeat_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "pending": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "last_successful_sync_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

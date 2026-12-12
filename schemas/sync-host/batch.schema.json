@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project",
+    "events",
+    "head",
+    "snapshot"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 1
+          },
+          {
+            "$ref": "../event.schema.json"
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "head": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "snapshot": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}
