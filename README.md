@@ -17,7 +17,7 @@ MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and othe
 - a standard-library GitHub REST client;
 - a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, verifies checkpoint ancestry against the assigned branch head, and detects/reconciles duplicate Issue markers;
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
-- JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows with Python 3.11/3.12.
+- JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows/macOS with Python 3.11/3.12.
 
 The GitHub Adapter is an early manual integration layer. It is not a hosted coordinator or a GitHub App integration. The Web dashboard, GitHub App installation/OAuth flow, webhooks, Global Registry synchronization, platform-specific quota readers, and automatic session wake-up are not implemented.
 
@@ -51,6 +51,8 @@ The GitHub Adapter is an early manual integration layer. It is not a hosted coor
 ~~~
 
 ## Quick start
+
+For a supervised switch between devices, see [Manual handoff](docs/MANUAL-HANDOFF.md). Use the same CLI on Windows, macOS and Linux.
 
 Python 3.11 or newer is required.
 
