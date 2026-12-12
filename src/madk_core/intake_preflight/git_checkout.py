@@ -27,6 +27,8 @@ def git(root: Path, *args: str) -> str:
                 "-c",
                 "core.fsmonitor=false",
                 "-c",
+                "core.longpaths=true",
+                "-c",
                 "protocol.allow=never",
                 "-c",
                 "protocol.file.allow=always",

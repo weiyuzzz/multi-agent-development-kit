@@ -207,6 +207,32 @@ def test_workspace_is_independent_and_reopened_deterministically(pilot):
     assert separately_prepared.workspace != first.workspace
 
 
+def test_prepare_and_reconcile_with_a_long_git_checkout_path(pilot):
+    clock, store, control, preflight, binding, packet = pilot
+    filename = "fixture-" + "x" * 70 + ".txt"
+    (binding.source / filename).write_text("synthetic long path\n")
+    git(binding.source, "add", "--", filename)
+    git(binding.source, *COMMIT_OPTIONS, "commit", "-m", "Synthetic long path fixture")
+    pinned = replace(binding, expected_commit=git(binding.source, "rev-parse", "HEAD"))
+
+    # Keep Python-owned receipt paths below the legacy Windows limit while Git
+    # must create a tracked file above it (as well as its own packed objects).
+    parent = preflight.root.parent
+    name = "long state " + "x" * max(8, 139 - len(str(parent / "long state ")))
+    state = parent / name
+    run_id = identity_key(PROJECT, packet["assignment_id"])
+    target = state / "workspaces" / run_id / "checkout"
+    assert len(str(target / filename)) > 260
+
+    store.offer(offer())
+    service = IntakePreflight(state, control, clock=clock)
+    prepared = service.prepare(packet, pinned)
+    assert (prepared.outcome, prepared.reason) == ("prepared", None)
+    assert Path(prepared.workspace) == target
+    assert "core.longpaths=" not in git(target, "config", "--local", "--list")
+    assert service.reconcile(packet, pinned).outcome == "reconciled"
+
+
 def test_paused_disconnected_and_stale_host_cannot_reclaim(pilot):
     clock, store, control, preflight, binding, packet = pilot
     store.offer(offer())
