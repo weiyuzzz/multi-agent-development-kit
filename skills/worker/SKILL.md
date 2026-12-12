@@ -50,3 +50,11 @@ Before quota exhaustion or interruption:
 If the GitHub Adapter is installed, prepare a Handoff Report JSON file and run madk github publish-handoff with the Project MADK Repository. The adapter derives your Agent identity from the authenticated GitHub user or App installation plus your private MADK credential, verifies that you are the Worker assigned to this Assignment, checks that from_session_id belongs to your registered Session, verifies the checkpoint commit and branch ancestry, persists the report, and posts it to the Issue. Do not pass another Agent's credential or edit the project Agent Registry. Confirm success before claiming the handoff is complete.
 
 If push fails, do not claim a completed handoff or release the lease as though the code were recoverable.
+
+## Supervised transfer to a different Worker
+
+Ask the Leader to confirm stop and release before taking over. Register your own
+new session. Have the trusted operator run `madk github verify-transfer` with
+your new assignment and the previous handoff, following docs/GITHUB-ADAPTER.md.
+Check that your clean checkout matches the full remote checkpoint. Treat a
+failure or an Unknown session as a blocker. A successful check grants no lease.

@@ -72,3 +72,9 @@ While reviewing a PR, do not issue new delegations or split new work. You may pr
 ## Assignment Packet template
 
 Include: protocol version, Assignment ID, project ID, repository-qualified Issue, Active/Reserved, goal, in-scope files/areas, out-of-scope changes, acceptance criteria, dependencies, Points, branch, test requirements, delivery requirements, and whether same-session Reserved continuation is authorized.
+
+For a direct manual transfer, verify the pushed checkpoint, complete report and
+comment, prior session stop, safe release and replacement capacity. Record the
+old assignment and handoff IDs in the Issue note. Publish a new Active packet
+for the next Worker on the same branch. Ask the replacement to verify the
+transfer before editing. Pause if a newer event or commit appears.
