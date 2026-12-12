@@ -30,7 +30,7 @@ The GitHub Adapter is an early manual integration layer. It is not a hosted coor
 5. The Global Registry tracks every active usage lease for an account, but does not impose a cross-project concurrency lock. The same account may run work in different projects concurrently; each project remains independently governed.
 6. An account may have multiple configured Agent identities in a project, but it cannot hold two Active assignments in the same project. Duplicate conversation detection is not attempted; the user manages session count.
 7. Unknown Session state never releases an execution lease automatically.
-8. Creating a PR releases the Worker execution lease; PR review remains a separate lifecycle.
+8. PR delivery requires a report. In the supervised adapter the Leader confirms stoppage and releases execution separately from PR review.
 9. Handoffs require a pushed checkpoint Commit and a structured report.
 10. Project state is persisted in its Project MADK Repository; business Issues and PRs remain in their business repositories.
 11. Web is an administrative dashboard and global account manager, not the task dispatcher.
@@ -176,7 +176,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - The sample CLI bootstrap writes local .madk files. It does not create or push GitHub repositories.
 - Quota values must come from a trustworthy platform adapter or explicit user report. MADK must never invent exact percentages.
 
-See the [supervised Worker quickstart](docs/WORKER-QUICKSTART.md) for start, handoff and PR submission.
+See the [supervised Worker quickstart](docs/WORKER-QUICKSTART.md) for start, handoff, PR submission and authenticated Leader verification and release.
 
 ## Development
 

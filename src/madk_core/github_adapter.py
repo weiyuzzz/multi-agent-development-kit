@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
+from . import delivery
 from .config import validate_project_config
 from .errors import ConflictError, NotFoundError, PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
@@ -1196,6 +1197,29 @@ class GitHubProjectAdapter:
             "branch_compare_status": branch_compare_status,
         }
 
+    def publish_delivery(
+        self, report: dict[str, Any], pr_url: str, base: str, *, actor_credential: str
+    ) -> dict[str, Any]:
+        if not isinstance(report, dict):
+            raise PolicyViolation("Expected a delivery report")
+        _validate_id(report.get("assignment_id"), "assignment_id")
+        document = dict(report, pr_url=pr_url, base=base)
+        return delivery.process(self, report["assignment_id"], actor_credential, document=document)
+
+    def verify_delivery(
+        self, assignment_id: str, *, actor_credential: str
+    ) -> dict[str, Any]:
+        _validate_id(assignment_id, "assignment_id")
+        return delivery.process(self, assignment_id, actor_credential)
+
+    def release_delivery(
+        self, assignment_id: str, *, stopped_session: str, checkpoint: str, actor_credential: str
+    ) -> dict[str, Any]:
+        _validate_id(assignment_id, "assignment_id")
+        return delivery.process(
+            self, assignment_id, actor_credential, confirmation=(stopped_session, checkpoint)
+        )
+
     def verify_transfer(
         self,
         issue_ref: str,
@@ -1425,7 +1449,7 @@ class GitHubProjectAdapter:
             )
         return repository, int(raw_number), config
 
-    def _append_event(self, event: dict[str, Any]) -> int:
+    def _append_event(self, event: dict[str, Any], *, guard=None) -> int:
         required = {
             "schema_version",
             "event_id",
@@ -1459,6 +1483,8 @@ class GitHubProjectAdapter:
             if event["project_id"] != manifest["project_id"]:
                 raise PolicyViolation("Ownership Event project_id does not match the Event manifest")
 
+            if guard:
+                guard(existing)
             for current in existing:
                 if current.get("idempotency_key") == event["idempotency_key"]:
                     if any(current.get(key) != event.get(key) for key in semantic_fields):
@@ -1471,6 +1497,7 @@ class GitHubProjectAdapter:
                         f"Ownership Event ID {event['event_id']} already exists with another idempotency key"
                     )
 
+            delivery.guard_transition(event, existing)
             active_partition, active_file = partitions[-1]
             if active_partition["state"] == "sealed":
                 try:

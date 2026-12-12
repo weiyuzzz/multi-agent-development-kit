@@ -60,6 +60,14 @@ def add_github_subcommands(subparsers: Any) -> None:
     _add_connection_arguments(identity)
     identity.add_argument("--actor-id", help="Assert the expected Agent ID")
 
+    for name in ("verify-delivery", "release-delivery"):
+        command = commands.add_parser(name, help="Check delivery or attest stoppage and release")
+        _add_connection_arguments(command)
+        command.add_argument("--assignment-id", required=True)
+        if name == "release-delivery":
+            command.add_argument("--stopped-session", required=True, help="Session confirmed stopped by Leader")
+            command.add_argument("--checkpoint", required=True, help="Reviewed full commit SHA")
+
     transfer = commands.add_parser("verify-transfer", help="Check a replacement Worker's context")
     _add_connection_arguments(transfer)
     for option in ("issue", "assignment-id", "handoff-id", "session-id"):
@@ -163,6 +171,19 @@ def run_github_command(args: argparse.Namespace) -> int:
     )
     credential = (device_secret(adapter, args.device) if args.device
                   else os.environ.get(args.agent_credential_env))
+
+    if args.github_command in {"verify-delivery", "release-delivery"}:
+        if not credential:
+            raise ValueError("Missing private Agent credential")
+        if args.github_command == "verify-delivery":
+            result = adapter.verify_delivery(args.assignment_id, actor_credential=credential)
+        else:
+            result = adapter.release_delivery(
+                args.assignment_id, stopped_session=args.stopped_session,
+                checkpoint=args.checkpoint, actor_credential=credential,
+            )
+        print(json.dumps(result, indent=2))
+        return 0
 
     if args.github_command == "whoami":
         if not credential:

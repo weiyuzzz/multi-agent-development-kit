@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from .delivery import _business, _pull, _pulls, _require, pr_text
 from .device import GhClient, device_secret
 from .errors import PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
@@ -44,11 +45,6 @@ def add_worker_commands(commands):
             deliver.add_argument("--blocker", action="append", default=[])
 
 
-def _require(condition, message):
-    if not condition:
-        raise PolicyViolation(message)
-
-
 def _save_once(path, data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -61,7 +57,7 @@ def _save_once(path, data):
         )
 
 
-def _current(adapter, issue, actor, *, retry=None):
+def _current(adapter, issue, actor, *, retry=None, submit=None):
     adapter.get_issue(issue, allow_closed=False)
     config = adapter.load_project_config()
     history = [
@@ -71,6 +67,16 @@ def _current(adapter, issue, actor, *, retry=None):
     ]
     _require(history, "No Leader assignment for this Issue")
     last = history[-1]
+    if submit and last["event_type"] == "assignment.delivered":
+        _require(
+            last["actor_id"] == actor["agent_id"]
+            and last["aggregate_id"] == submit["assignment_id"]
+            and last["payload"]["from_session_id"] == submit["from_session_id"]
+            and last["payload"]["checkpoint_commit"] == submit["checkpoint_commit"],
+            "Different delivery already recorded",
+        )
+        _require(_pulls(adapter, issue.split("#")[0], submit["branch"]), "Missing delivered PR")
+        history = history[:-1]
     if retry and last["event_type"] == "assignment.handed_off":
         _require(
             last["payload"].get("handoff_id") == retry and last["actor_id"] == actor["agent_id"],
@@ -109,19 +115,6 @@ def _current(adapter, issue, actor, *, retry=None):
         prev = history[-2]["payload"].get("handoff_id")
         _require(prev, "Missing predecessor handoff")
     return packet, prev
-
-
-def _business(adapter, packet):
-    repo = packet["issue_ref"].split("#")[0]
-    _require(all(part not in {".", ".."} for part in repo.split("/")), "Invalid repository")
-    meta = adapter.client.get_json(f"/repos/{repo}")
-    _require(
-        meta.get("full_name") == repo
-        and meta.get("default_branch")
-        and packet["branch"] != meta["default_branch"],
-        "Repository mismatch or default branch",
-    )
-    return repo, meta["default_branch"]
 
 
 def _remote_url(repo):
@@ -207,39 +200,6 @@ def _start(args, folder):
     }
 
 
-def _pulls(adapter, repo, branch):
-    path = f"/repos/{repo}/pulls"
-    matches = adapter.client.get_json(
-        path, params={"state": "all", "head": repo.split("/")[0] + ":" + branch}
-    )
-    _require(isinstance(matches, list) and len(matches) <= 1, "Ambiguous PR history")
-    return matches
-
-
-def _pull(adapter, repo, branch, base, head, title, body, *, create=False):
-    path = f"/repos/{repo}/pulls"
-    matches = _pulls(adapter, repo, branch)
-    if matches:
-        pr = matches[0]
-    elif create:
-        pr = adapter.client.post_json(
-            path, {"head": branch, "base": base, "title": title, "body": body}
-        )
-    else:
-        return None
-    _require(
-        pr["state"] == "open"
-        and pr["head"]["sha"] == head
-        and pr["head"]["ref"] == branch
-        and pr["head"]["repo"]["full_name"] == repo
-        and pr["base"]["ref"] == base
-        and pr.get("body") == body
-        and pr.get("title") == title,
-        "Branch already has a different or closed PR. Ask the Leader to review.",
-    )
-    return pr["html_url"]
-
-
 def _deliver(args, folder):
     ctx = json.loads((folder / "context.json").read_text(encoding="utf-8"))
     _require(ctx["schema_version"] == "1.0" and args.session == ctx["session"], "Session mismatch")
@@ -253,7 +213,8 @@ def _deliver(args, folder):
     receipt = folder / "delivery.json"
     saved = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else None
     retry = saved.get("handoff_id") if saved else None
-    packet, _ = _current(adapter, issue, actor, retry=retry)
+    submit = saved if args.command == "submit" and not retry else None
+    packet, _ = _current(adapter, issue, actor, retry=retry, submit=submit)
     _require(ctx["packet"] == packet, "Assignment changed since start")
     repo, base = _business(adapter, packet)
     _require(base == ctx["base"], "Base branch changed")
@@ -316,10 +277,7 @@ def _deliver(args, folder):
         raise PolicyViolation("This session already has a handoff")
     if saved:
         _require(saved == report, "Delivery changed. Retry with the original evidence and commit.")
-    title = "Deliver " + issue
-    body = (
-        f"Closes {issue}\n\n~~~json\n" + json.dumps(report, ensure_ascii=False, indent=2) + "\n~~~"
-    )
+    title, body = pr_text(report)
     existing = _pull(adapter, repo, branch, base, head, title, body)
     _require(not handoff or not existing, "PR already exists")
     ref = "refs/heads/" + branch
@@ -329,17 +287,21 @@ def _deliver(args, folder):
         remote in (f"{start}\t{ref}", f"{head}\t{ref}"),
         "Remote branch moved. Reconcile with the Leader.",
     )
+    if existing:
+        _require(remote == f"{head}\t{ref}", "Remote branch moved after PR creation")
     if args.publish is None:
         return {"preview": report, "published": False, "existing_pr": existing}
     _require(
-        _current(adapter, issue, actor, retry=retry)[0] == packet, "Assignment changed before push"
+        _current(adapter, issue, actor, retry=retry, submit=submit)[0] == packet,
+        "Assignment changed before push",
     )
     _save_once(receipt, report)
     if remote != f"{head}\t{ref}":
         _git(root, "push", "--no-follow-tags", url, f"{head}:{ref}")
     _check_tip(root, head, ref)
     _require(
-        _current(adapter, issue, actor, retry=retry)[0] == packet, "Assignment changed during push"
+        _current(adapter, issue, actor, retry=retry, submit=submit)[0] == packet,
+        "Assignment changed during push",
     )
     if handoff:
         report["checkpoint_pushed"] = True
@@ -350,12 +312,13 @@ def _deliver(args, folder):
             "Reconcile Issue comments before release",
         )
     else:
-        result = {"pr": _pull(adapter, repo, branch, base, head, title, body, create=True)}
+        pr = _pull(adapter, repo, branch, base, head, title, body, create=True)
+        result = adapter.publish_delivery(report, pr, base, actor_credential=secret)
     return {
         "delivery": result,
         "commit": head,
         "requires_leader_review": True,
-        "lease_released": False,
+        "lease_released": result.get("lease_released", False),
     }
 
 

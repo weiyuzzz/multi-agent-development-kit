@@ -1,0 +1,291 @@
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from test_github_adapter import (
+    BUSINESS_REPOSITORY,
+    CHECKPOINT_SHA,
+    LEADER_CREDENTIAL,
+    PROJECT_REPOSITORY,
+    WORKER_B_CREDENTIAL,
+    WORKER_CREDENTIAL,
+    FakeGitHubClient,
+    assignment_packet,
+    handoff_report,
+)
+
+from madk_core import github_cli
+from madk_core.cli import main
+from madk_core.delivery import pr_text
+from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
+from madk_core.github_adapter import GitHubProjectAdapter
+from madk_core.github_client import GitHubApiError, GitHubFile
+
+KEY = assignment_packet()["assignment_id"]
+SID = "session-worker-a"
+PATH = f".madk/deliveries/{KEY}.json"
+URL = f"https://github.com/{BUSINESS_REPOSITORY}/pull/7"
+LEADER = {"actor_credential": LEADER_CREDENTIAL}
+STOP = {"stopped_session": SID, "checkpoint": CHECKPOINT_SHA}
+
+
+class Client(FakeGitHubClient):
+    def get_json(self, path, *, params=None):
+        if path == f"/repos/{BUSINESS_REPOSITORY}":
+            return {"full_name": BUSINESS_REPOSITORY, "default_branch": "main"}
+        if path == f"/repos/{BUSINESS_REPOSITORY}/pulls":
+            return [self.pr]
+        return super().get_json(path, params=params)
+
+
+@pytest.fixture
+def project():
+    client = Client()
+    adapter = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    adapter.publish_assignment(assignment_packet(), **LEADER)
+    adapter.register_session(SID, actor_credential=WORKER_CREDENTIAL)
+    report = handoff_report()
+    for k in (
+        "handoff_id",
+        "remaining",
+        "blockers",
+        "quota_observation_id",
+        "created_at",
+        "checkpoint_pushed",
+    ):
+        del report[k]
+    title, body = pr_text(report)
+    client.pr = {
+        "title": title,
+        "body": body,
+        "state": "open",
+        "html_url": URL,
+        "base": {"ref": "main"},
+        "head": {
+            "sha": CHECKPOINT_SHA,
+            "ref": report["branch"],
+            "repo": {"full_name": BUSINESS_REPOSITORY},
+        },
+    }
+    return adapter, report
+
+
+def publish(project):
+    adapter, report = project
+    return adapter.publish_delivery(report, URL, "main", actor_credential=WORKER_CREDENTIAL)
+
+
+def counts(adapter):
+    names = [e["event_type"] for e in adapter.read_events()]
+    return names.count("assignment.delivered"), names.count("lease.released")
+
+
+def test_cli_review_release(project, monkeypatch, capsys):
+    adapter, _report = project
+    result = publish(project)
+    assert result["delivery_persisted"] and not result["lease_released"]
+    schema = Path(__file__).resolve().parents[1] / "schemas/delivery-report.schema.json"
+    Draft202012Validator(json.loads(schema.read_text())).validate(result["report"])
+    monkeypatch.setattr(github_cli, "GitHubClient", lambda *a, **kw: adapter.client)
+    monkeypatch.setenv("GITHUB_TOKEN", "test")
+    monkeypatch.setenv("MADK_AGENT_CREDENTIAL", LEADER_CREDENTIAL)
+    args = ["--project-repository", PROJECT_REPOSITORY, "--assignment-id", KEY]
+    writes = adapter.client.put_count
+    assert main(["github", "verify-delivery", *args]) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    assert adapter.client.put_count == writes
+    for _ in range(2):
+        assert (
+            main(
+                [
+                    "github",
+                    "release-delivery",
+                    *args,
+                    "--stopped-session",
+                    SID,
+                    "--checkpoint",
+                    CHECKPOINT_SHA,
+                ]
+            )
+            == 0
+        )
+        assert json.loads(capsys.readouterr().out)["lease_released"]
+    assert adapter.client.put_count == writes + 1
+    assert publish(project)["lease_released"]
+    assert counts(adapter) == (1, 1)
+    assert adapter.client.pr["state"] == "open"
+
+
+@pytest.mark.parametrize("point", ["report", "assignment.delivered", "lease.released"])
+def test_lost_response(project, point, monkeypatch):
+    adapter, _ = project
+    client = adapter.client
+    original = client.put_contents
+
+    def lose(repo, path, content, **kwargs):
+        response = original(repo, path, content, **kwargs)
+        if (point == "report" and path == PATH) or (
+            "/partitions/" in path and json.loads(content)["events"][-1]["event_type"] == point
+        ):
+            raise GitHubApiError("lost response")
+        return response
+
+    monkeypatch.setattr(client, "put_contents", lose)
+    with pytest.raises(GitHubApiError):
+        publish(project)
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    if point == "report":
+        with pytest.raises(PolicyViolation):
+            adapter.release_delivery(KEY, **LEADER, **STOP)
+    publish(project)
+    adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing",
+        "edited",
+        "empty",
+        "unknown",
+        "branch",
+        "pr",
+        "fork",
+        "closed",
+        "merged",
+        "base",
+        "body",
+        "diverged",
+        "comment",
+    ],
+)
+def test_fail_closed(project, case):
+    adapter, _ = project
+    publish(project)
+    c = adapter.client
+    if case == "missing":
+        del c.files[PROJECT_REPOSITORY, PATH]
+    elif case in {"edited", "empty", "unknown"}:
+        path = PATH if case != "unknown" else f".madk/sessions/{SID}.json"
+        data = json.loads(c.files[PROJECT_REPOSITORY, path].content)
+        data.update(
+            {
+                "edited": {"completed": ["other"]},
+                "empty": {"tests_run": []},
+                "unknown": {"status": "unknown"},
+            }[case]
+        )
+        c.files[PROJECT_REPOSITORY, path] = GitHubFile(json.dumps(data), "edited")
+    elif case == "branch":
+        c.branch_head_sha = "b" * 40
+    elif case == "pr":
+        c.pr["head"]["sha"] = "c" * 40
+    elif case == "fork":
+        c.pr["head"]["repo"]["full_name"] = "other/business"
+    elif case == "base":
+        c.pr["base"]["ref"] = "other"
+    elif case == "closed":
+        c.pr["state"] = "closed"
+    elif case == "merged":
+        c.pr["merged"] = True
+    elif case == "body":
+        c.pr["body"] = "edited"
+    elif case == "diverged":
+        c.compare_status = "diverged"
+    else:
+        c.comments.clear()
+    with pytest.raises((PolicyViolation, ConflictError, NotFoundError)):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 0)
+
+
+def test_authority_and_stop(project):
+    adapter, report = project
+    with pytest.raises(NotFoundError):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    for secret in (LEADER_CREDENTIAL, WORKER_B_CREDENTIAL):
+        with pytest.raises(PolicyViolation):
+            adapter.publish_delivery(report, URL, "main", actor_credential=secret)
+    publish(project)
+    with pytest.raises(PolicyViolation):
+        adapter.release_delivery(KEY, actor_credential=WORKER_CREDENTIAL, **STOP)
+    for sid, sha in [(None, CHECKPOINT_SHA), ("other", CHECKPOINT_SHA), (SID, "b" * 40)]:
+        with pytest.raises(PolicyViolation):
+            adapter.release_delivery(KEY, **LEADER, stopped_session=sid, checkpoint=sha)
+    with pytest.raises(ConflictError):
+        adapter.publish_handoff(handoff_report(), actor_credential=WORKER_CREDENTIAL)
+    with pytest.raises(ConflictError):
+        adapter.publish_assignment(assignment_packet() | {"assignment_id": "other"}, **LEADER)
+    assert counts(adapter) == (1, 0)
+
+
+@pytest.mark.parametrize("race", ["handoff", "release", "drift", "unrelated"])
+def test_conflict_rechecks(project, race, monkeypatch):
+    adapter, _ = project
+    client = adapter.client
+    if race != "handoff":
+        publish(project)
+    original = client.put_contents
+
+    def race_write(repo, path, content, **kwargs):
+        if "/partitions/" in path:
+            monkeypatch.setattr(client, "put_contents", original)
+            if race == "handoff":
+                adapter.publish_handoff(handoff_report(), actor_credential=WORKER_CREDENTIAL)
+            elif race == "release":
+                adapter.release_delivery(KEY, **LEADER, **STOP)
+            else:
+                client.inject_event_conflict = True
+                if race == "drift":
+                    client.branch_head_sha = "d" * 40
+        return original(repo, path, content, **kwargs)
+
+    monkeypatch.setattr(client, "put_contents", race_write)
+    if race == "handoff":
+        with pytest.raises(ConflictError):
+            publish(project)
+        assert counts(adapter) == (0, 0)
+    elif race == "drift":
+        with pytest.raises(PolicyViolation):
+            adapter.release_delivery(KEY, **LEADER, **STOP)
+        assert counts(adapter) == (1, 0)
+    else:
+        assert adapter.release_delivery(KEY, **LEADER, **STOP)["lease_released"]
+        assert counts(adapter) == (1, 1)
+
+
+def test_concurrent_same_delivery(project, monkeypatch):
+    adapter, _ = project
+    client = adapter.client
+    original = client.put_contents
+
+    def competing_write(repo, path, content, **kwargs):
+        if "/partitions/" in path:
+            monkeypatch.setattr(client, "put_contents", original)
+            publish(project)
+        return original(repo, path, content, **kwargs)
+
+    monkeypatch.setattr(client, "put_contents", competing_write)
+    assert publish(project)["delivery_persisted"]
+    assert counts(adapter) == (1, 0)
+
+
+def test_superseded_assignment(project):
+    adapter, _ = project
+    adapter.publish_assignment(assignment_packet() | {"assignment_id": "new"}, **LEADER)
+    with pytest.raises(ConflictError):
+        publish(project)
+    assert (PROJECT_REPOSITORY, PATH) not in adapter.client.files
+    assert counts(adapter) == (0, 0)
+
+
+def test_foreign_session(project):
+    adapter, report = project
+    adapter.register_session("other", actor_credential=WORKER_B_CREDENTIAL)
+    report["from_session_id"] = "other"
+    adapter.client.pr["body"] = pr_text(report)[1]
+    with pytest.raises(PolicyViolation):
+        publish(project)
+    assert counts(adapter) == (0, 0)

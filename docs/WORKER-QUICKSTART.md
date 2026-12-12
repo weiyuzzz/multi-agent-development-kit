@@ -60,7 +60,30 @@ madk submit s2 --completed "Added greeting tests" --test "python -m unittest" "4
 
 The PR targets the current default branch recorded at start. Its description
 includes the evidence you supply. MADK does not run the reported tests,
-release a lease or merge. Stop and give the PR link to the Leader.
+release a lease on submit or merge. Check delivery.delivery_persisted is true.
+Stop work and give the Leader the assignment ID, session ID, commit and PR link.
+
+## Leader verification and release
+
+On the enrolled Leader device, review the report, commit and test evidence.
+Replace ASSIGNMENT with the actual assignment ID. The first command is read-only.
+
+```sh
+madk github verify-delivery --project-repository owner/project --device leader --assignment-id ASSIGNMENT
+```
+
+Independently confirm with the operator that the reported Worker session has
+stopped executing this assignment. If uncertain, keep the lease held. Only
+after confirmation, attest the exact session and reviewed full checkpoint.
+
+```sh
+madk github release-delivery --project-repository owner/project --device leader --assignment-id ASSIGNMENT --stopped-session s2 --checkpoint FULL_SHA
+```
+
+Repeat verify-delivery and check both delivery_persisted and lease_released
+are true. Leave the PR open for review. If a response was lost, verify first
+and repeat the same release only if still pending and safe. See the
+[adapter guide](GITHUB-ADAPTER.md#supervised-pr-delivery) for recovery.
 
 ## Interrupted operations
 
