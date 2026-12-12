@@ -21,6 +21,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+device = ["keyring>=25,<26", "PyYAML>=6.0"]
 yaml = ["PyYAML>=6.0"]
 dev = ["pytest>=8.0", "ruff>=0.6", "jsonschema>=4.21"]
 

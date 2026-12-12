@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .device import GhClient, device_secret
 from .github_adapter import GitHubProjectAdapter
 from .github_client import GitHubClient
 from .identity import generate_agent_credential
@@ -50,6 +51,10 @@ def add_github_subcommands(subparsers: Any) -> None:
         "--actor-id",
         help="Optional assertion checked against the authenticated Agent; never used as identity",
     )
+
+    enroll = commands.add_parser("enroll", help="Activate a pre-approved Agent using gh")
+    enroll.add_argument("--project-repository", required=True)
+    enroll.add_argument("--agent-id", required=True)
 
     identity = commands.add_parser("whoami", help="Check this device's GitHub and MADK identity")
     _add_connection_arguments(identity)
@@ -106,6 +111,7 @@ def add_github_subcommands(subparsers: Any) -> None:
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--device", help="Use gh and this enrolled Agent's native credential")
     parser.add_argument("--project-repository", required=True, help="Project MADK Repository, owner/name")
     parser.add_argument("--project-branch", help="Project MADK branch; defaults to the repository default branch")
     parser.add_argument("--config-path", help="Project config path; defaults to .madk/project.yml/.yaml/.json")
@@ -135,26 +141,30 @@ def run_github_command(args: argparse.Namespace) -> int:
         ))
         return 0
 
-    token = os.environ.get(args.token_env)
-    if not token:
-        raise ValueError(
-            f"GitHub token environment variable {args.token_env!r} is not set"
-        )
-    client = GitHubClient(
-        token,
-        api_base_url=args.api_url,
-        timeout=args.timeout,
-    )
+    if args.github_command == "enroll":
+        adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
+        credential = device_secret(adapter, args.agent_id, enroll=True)
+        print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
+        return 0
+
+    if args.device:
+        if (args.api_url != "https://api.github.com" or args.agents_path
+                or args.config_path or args.project_branch):
+            raise ValueError("Device mode uses github.com and the default Project branch and paths")
+        client = GhClient(timeout=args.timeout)
+    else:
+        token = os.environ.get(args.token_env)
+        if not token:
+            raise ValueError(f"GitHub token environment variable {args.token_env!r} is not set")
+        client = GitHubClient(token, api_base_url=args.api_url, timeout=args.timeout)
     adapter = GitHubProjectAdapter(
-        client,
-        args.project_repository,
-        project_branch=args.project_branch,
-        config_path=args.config_path,
-        agents_path=getattr(args, "agents_path", None),
+        client, args.project_repository, project_branch=args.project_branch,
+        config_path=args.config_path, agents_path=args.agents_path,
     )
+    credential = (device_secret(adapter, args.device) if args.device
+                  else os.environ.get(args.agent_credential_env))
 
     if args.github_command == "whoami":
-        credential = os.environ.get(args.agent_credential_env)
         if not credential:
             raise ValueError("Missing private Agent credential")
         print(json.dumps(adapter.check_identity(credential, args.actor_id), indent=2))
@@ -209,7 +219,6 @@ def run_github_command(args: argparse.Namespace) -> int:
         return 0
 
     if args.github_command in {"publish-assignment", "publish-handoff", "register-session", "verify-transfer"}:
-        credential = os.environ.get(args.agent_credential_env)
         if not credential:
             raise ValueError(
                 f"Agent credential environment variable {args.agent_credential_env!r} is not set"

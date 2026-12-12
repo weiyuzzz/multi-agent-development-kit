@@ -5,6 +5,10 @@ CLI in a trusted terminal, outside the model's environment. No daemon, VPS
 or new OS user is needed. Git may invoke configured helpers. Only use trusted
 Git configuration and repositories. Keep sensitive files outside the workspace.
 
+With [device enrollment](DEVICE-ENROLLMENT.md), add `--device AGENT_ID` to
+authenticated GitHub commands. Use a fresh session ID after enrollment.
+A device registration grants no execution rights.
+
 ## Offline rehearsal
 
 From the toolkit repository in an activated virtual environment, run on each OS

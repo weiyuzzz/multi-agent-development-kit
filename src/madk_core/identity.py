@@ -92,15 +92,18 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}.github_login must be a non-empty string when supplied")
 
         digest = agent.get("credential_sha256")
-        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+        if agent.get("status") == "pending":
+            if "credential_sha256" in agent or not has_user_identity:
+                errors.append(f"{prefix} pending enrollment requires a GitHub user and no digest")
+        elif not isinstance(digest, str) or not _SHA256.fullmatch(digest):
             errors.append(f"{prefix}.credential_sha256 must be a lowercase SHA-256 hex digest")
         elif digest in seen_credentials:
             errors.append(f"{prefix}.credential_sha256 must be unique per Agent")
         else:
             seen_credentials.add(digest)
 
-        if agent.get("status") not in {"enabled", "disabled"}:
-            errors.append(f"{prefix}.status must be 'enabled' or 'disabled'")
+        if agent.get("status") not in {"enabled", "disabled", "pending"}:
+            errors.append(f"{prefix}.status must be 'pending', 'enabled' or 'disabled'")
 
         display_name = agent.get("display_name")
         if display_name is not None and (
@@ -137,7 +140,7 @@ def resolve_authenticated_agent(
     matches = [
         agent
         for agent in registry["agents"]
-        if hmac.compare_digest(agent["credential_sha256"], supplied_digest)
+        if agent["status"] != "pending" and hmac.compare_digest(agent["credential_sha256"], supplied_digest)
     ]
     if len(matches) != 1:
         raise PolicyViolation("Caller is not authenticated as an Agent in this project")
