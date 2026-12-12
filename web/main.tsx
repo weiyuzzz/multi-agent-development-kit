@@ -1,8 +1,8 @@
+import { ActivityChart } from "./ActivityChart";
 import React from "react";
 import { useState, useEffect, useRef, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-    Layers,
     LayoutDashboard,
     Folders,
     Bot,
@@ -57,14 +57,20 @@ const icons = [
     ShieldCheck,
     Settings,
 ];
-const colors = ["#7254ed", "#159e87", "#4187ed", "#ed9134"];
+
+const reviewReason: Record<string, string> = {
+    合并请求: "核对测试证据并决定是否同意合并",
+    权限变更: "确认多轮对话所需的数据访问范围",
+    任务交接: "核实原执行者已停止并检查交接记录",
+    测试豁免: "判断导出超时是否可以豁免",
+};
 const approval = (t: Task) => t.approval && !t.decision;
 function badge(s: string) {
     return (
         <span
             className={
                 "tag " +
-                (/在线|执行中|通过|批准|启用/.test(s)
+                (/已同步|已确认|在线|执行中|通过|批准|启用/.test(s)
                     ? "green"
                     : /待|请求|过期|修改/.test(s)
                       ? "orange"
@@ -73,62 +79,52 @@ function badge(s: string) {
                         : "")
             }
         >
-            ●　{s}
+            {s}
         </span>
     );
 }
 function avatar(i: number) {
+    const shapes = [
+        "0101011111101011111101010",
+        "1000110101111110101011011",
+        "0111011111101010111001010",
+        "1010101110111111010111011",
+        "1000101110101011111101110",
+        "0010011111101011111101001",
+        "0111010001111111010101010",
+        "1010111111101010111010001",
+    ];
     return (
         <span className="person">
-            <b
-                style={{
-                    background: colors[i % 4] + "20",
-                    color: colors[i % 4],
-                }}
+            <svg
+                aria-hidden="true"
+                viewBox="-1 -1 7 7"
+                className={"pixel tone" + (i % 5)}
             >
-                <Bot size={16} />
-            </b>
+                {Array.from(
+                    shapes[i % 8],
+                    (bit, k) =>
+                        bit === "1" && (
+                            <rect
+                                key={k}
+                                x={k % 5}
+                                y={Math.floor(k / 5)}
+                                width="1"
+                                height="1"
+                                fill="currentColor"
+                            />
+                        ),
+                )}
+            </svg>
             {agents[i]}
         </span>
     );
 }
-function Spark({ i }: { i: number }) {
-    const line = [
-        "0,31 9,26 17,29 26,14 37,19 45,10 55,17 65,14 74,5 85,10 96,2",
-        "0,28 10,23 20,25 30,11 40,15 51,9 61,17 70,18 81,7 90,10 96,6",
-        "0,33 11,28 20,30 30,23 40,26 51,12 60,17 70,9 81,13 96,2",
-        "0,28 10,18 20,26 32,20 43,24 54,9 65,17 77,14 86,22 96,12",
-    ][i];
-    return (
-        <svg
-            width="96"
-            height="42"
-            viewBox="0 0 96 42"
-            style={{ color: colors[i] }}
-        >
-            <defs>
-                <linearGradient id={"g" + i} x2="0" y2="1">
-                    <stop stopColor="currentColor" stopOpacity=".25" />
-                    <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-                </linearGradient>
-            </defs>
-            <polygon
-                points={"0,42 " + line + " 96,42"}
-                fill={"url(#g" + i + ")"}
-            />
-            <polyline
-                points={line}
-                stroke="currentColor"
-                strokeWidth="2"
-                fill="none"
-                strokeLinejoin="round"
-            />
-        </svg>
-    );
-}
 type Change = (data: Model) => void;
 function App({ initial }: { initial: Model }) {
-    const [stamp, sync] = useState(clock),
+    const [via, route] = useState("直达 Worker"),
+        [changeScope, flag] = useState(false),
+        [stamp, sync] = useState(clock),
         [data, set] = useState(initial),
         [page, go] = useState(0),
         [scope, scopeTo] = useState(-1),
@@ -143,6 +139,7 @@ function App({ initial }: { initial: Model }) {
             title: string;
             change: Change;
             p: number;
+            keepOpen: boolean;
         }>(),
         [input, type] = useState(""),
         [worker, pick] = useState(-1),
@@ -155,7 +152,9 @@ function App({ initial }: { initial: Model }) {
         logs = data.logs.filter((l) => scope < 0 || scope === l.p),
         t = all.find((x) => x.id === selected?.id);
     const matches = (x: Task) =>
-        (filter === "全部状态" || [x.state, x.health].includes(filter)) &&
+        (filter === "全部状态" ||
+            (filter === "异常" && held(x.state) && x.health !== "在线") ||
+            [x.state, x.health].includes(filter)) &&
         [x.name, x.id, agents[x.a], projects[x.p]]
             .join(" ")
             .toLowerCase()
@@ -173,6 +172,8 @@ function App({ initial }: { initial: Model }) {
         select(x);
         detail(s);
         type("");
+        flag(false);
+        route("直达 Worker");
         pick(-1);
     }
     useEffect(() => {
@@ -204,7 +205,11 @@ function App({ initial }: { initial: Model }) {
                                 p: x.p,
                                 msg: "#" + x.id + " 心跳正常 · " + x.state,
                             },
-                            ...old.logs,
+                            ...old.logs.filter(
+                                (l) =>
+                                    l.agent !== agents[x.a] ||
+                                    !l.msg.startsWith("#" + x.id + " 心跳正常"),
+                            ),
                         ].slice(0, 200),
                     };
                 }),
@@ -212,8 +217,13 @@ function App({ initial }: { initial: Model }) {
         );
         return () => clearInterval(id);
     }, [live]);
-    function confirm(title: string, change: Change, p = scope) {
-        ask({ title, change, p });
+    function confirm(
+        title: string,
+        change: Change,
+        p = scope,
+        keepOpen = false,
+    ) {
+        ask({ title, change, p, keepOpen });
     }
     function execute() {
         if (!action) return;
@@ -228,7 +238,11 @@ function App({ initial }: { initial: Model }) {
         set(next);
         toast("模拟操作已记录 · " + action.title);
         ask(undefined);
-        select(undefined);
+        if (action.keepOpen) {
+            type("");
+            flag(false);
+            dialog.current?.scrollTo(0, 0);
+        } else select(undefined);
     }
     function edit(x: Task, label: string, patch: Partial<Task>) {
         const title = "#" + x.id + " " + label;
@@ -241,6 +255,7 @@ function App({ initial }: { initial: Model }) {
                     { history: [clock() + " " + label, ...x.history] },
                 ),
             x.p,
+            !!patch.commands,
         );
     }
     function pauseProject(p: number) {
@@ -301,7 +316,13 @@ function App({ initial }: { initial: Model }) {
                     <span>任务 / 项目</span>
                     <span>执行者</span>
                     <span>{sess ? "会话状态" : "任务状态"}</span>
-                    <span>{sess ? "最近心跳" : "进度"}</span>
+                    <span>
+                        {sess
+                            ? "最近心跳"
+                            : page === 9
+                              ? "审批结果"
+                              : "最近进展"}
+                    </span>
                 </div>
                 {list.map((x) => (
                     <button
@@ -321,10 +342,7 @@ function App({ initial }: { initial: Model }) {
                             {sess ? (
                                 x.beat
                             ) : (
-                                <>
-                                    <progress value={x.percent} max="100" />
-                                    {x.percent}%
-                                </>
+                                <>{page === 9 ? x.decision : x.update}</>
                             )}
                         </span>
                         <ChevronRight />
@@ -340,18 +358,13 @@ function App({ initial }: { initial: Model }) {
             ? list.map((x) => (
                   <button
                       key={x.id}
-                      className="request"
+                      className={page === 9 ? "request reviewRow" : "request"}
                       onClick={() => open(x)}
                   >
-                      <i
-                          style={{
-                              color: colors[x.p],
-                              background: colors[x.p] + "17",
-                          }}
-                      >
-                          {x.p === 0 ? (
+                      <i>
+                          {x.approval === "合并请求" ? (
                               <GitPullRequest />
-                          ) : x.p === 1 ? (
+                          ) : x.approval === "任务交接" ? (
                               <ArrowLeftRight />
                           ) : (
                               <ShieldCheck />
@@ -362,7 +375,18 @@ function App({ initial }: { initial: Model }) {
                               {x.approval} · #{x.id}
                           </strong>
                           <small>{x.name}</small>
+                          {page === 9 && (
+                              <small>{reviewReason[x.approval]}</small>
+                          )}
                       </span>
+                      {page === 9 && (
+                          <>
+                              <span>{projects[x.p]}</span>
+                              {avatar(x.a)}
+                              <span>{x.priority}</span>
+                              <span className="review">查看并处理</span>
+                          </>
+                      )}
                       <ChevronRight />
                   </button>
               ))
@@ -410,6 +434,7 @@ function App({ initial }: { initial: Model }) {
             >
                 {[
                     "全部状态",
+                    "异常",
                     ...new Set(all.flatMap((x) => [x.state, x.health])),
                     filter,
                 ]
@@ -470,6 +495,32 @@ function App({ initial }: { initial: Model }) {
             x.attempt > 1 ||
             x.history.some((h) => h.includes("交接")),
     );
+    const issues = active.filter((x) => x.health !== "在线"),
+        running = active.filter((x) => x.state === "执行中"),
+        events = logs.filter((l) => !l.msg.includes("心跳正常")).slice(0, 5);
+    function send(x: Task) {
+        const sensitive =
+            changeScope || /权限|授权|扩权|范围|管理员|提权/.test(input);
+        const command = {
+            via,
+            sensitive,
+            id: x.id + "-" + (x.commands.length + 1),
+            text: input.trim(),
+            worker: agents[x.a],
+            acknowledged: !sensitive && x.health === "在线",
+            synced: via === "Leader 转达",
+        };
+        edit(x, "追加指令 · " + via + " · " + command.text, {
+            commands: [command, ...x.commands],
+        });
+    }
+    function retry(x: Task, id: string) {
+        edit(x, "仅重试同步 · " + id, {
+            commands: x.commands.map((c) =>
+                c.id === id ? { ...c, synced: true } : c,
+            ),
+        });
+    }
     return (
         <div className={(dark ? "dark " : "") + (menu ? "flip" : "")}>
             {menu && (
@@ -481,9 +532,7 @@ function App({ initial }: { initial: Model }) {
             )}
             <aside>
                 <div className="logo">
-                    <i>
-                        <Layers />
-                    </i>
+                    <img src="/mark.svg" alt="" width="32" />
                     MADK
                 </div>
                 {pages.map((name, i) => {
@@ -519,6 +568,12 @@ function App({ initial }: { initial: Model }) {
             </aside>
             <main>
                 <nav>
+                    <img
+                        className="mobile"
+                        width="24"
+                        src="/mark.svg"
+                        alt="MADK"
+                    />
                     <button aria-label="切换菜单" onClick={() => toggle(!menu)}>
                         <PanelLeft className="desktop" />
                         <Menu className="mobile" />
@@ -539,6 +594,7 @@ function App({ initial }: { initial: Model }) {
                             </option>
                         ))}
                     </select>
+                    <span className="crumb">{pages[page]}</span>
                     <span className="demo">
                         <FlaskConical />
                         模拟数据
@@ -554,7 +610,7 @@ function App({ initial }: { initial: Model }) {
                             <h1>{page ? pages[page] : "运行总览"}</h1>
                             <small>
                                 {scope < 0 ? "全局视图" : projects[scope]}
-                                　/　所有数据与操作均为本地模拟
+                                　/　仅模拟本地操作
                             </small>
                         </div>
                         {scope >= 0
@@ -574,137 +630,173 @@ function App({ initial }: { initial: Model }) {
                     </div>
                     {page === 0 && (
                         <>
-                            <div className="metrics">
+                            <div className="summary">
                                 {[
                                     "活跃项目",
                                     "在线智能体",
                                     "执行中任务",
                                     "待人工审批",
-                                ].map((name, i) => {
-                                    const Icon = [
-                                        Folders,
-                                        Bot,
-                                        Activity,
-                                        ShieldCheck,
-                                    ][i];
-                                    return (
-                                        <button
-                                            key={name}
-                                            onClick={() => {
-                                                navigate([1, 2, 3, 9][i]);
-                                                if (i === 2) status("执行中");
-                                            }}
-                                        >
-                                            <span>
-                                                <i
-                                                    style={{
-                                                        color: colors[i],
-                                                        background:
-                                                            colors[i] + "18",
-                                                    }}
-                                                >
-                                                    <Icon />
-                                                </i>
-                                                {name}
-                                            </span>
-                                            <strong>
-                                                {
-                                                    [
-                                                        new Set(
-                                                            active.map(
-                                                                (x) => x.p,
-                                                            ),
-                                                        ).size,
-                                                        active.filter(
-                                                            (x) =>
-                                                                x.health ===
-                                                                "在线",
-                                                        ).length,
-                                                        active.filter(
-                                                            (x) =>
-                                                                x.state ===
-                                                                "执行中",
-                                                        ).length,
-                                                        pending.length,
-                                                    ][i]
-                                                }
-                                            </strong>
-                                            <Spark i={i} />
-                                        </button>
-                                    );
-                                })}
+                                    "异常执行者",
+                                ].map((n, i) => (
+                                    <button
+                                        key={n}
+                                        onClick={() => {
+                                            navigate([1, 2, 3, 9, 2][i]);
+                                            if (i === 2) status("执行中");
+                                            if (i === 1) status("在线");
+                                            if (i === 4) status("异常");
+                                        }}
+                                    >
+                                        {n}
+                                        <b>
+                                            {
+                                                [
+                                                    new Set(
+                                                        active.map((x) => x.p),
+                                                    ).size,
+                                                    active.filter(
+                                                        (x) =>
+                                                            x.health === "在线",
+                                                    ).length,
+                                                    running.length,
+                                                    pending.length,
+                                                    issues.length,
+                                                ][i]
+                                            }
+                                        </b>
+                                    </button>
+                                ))}
                             </div>
                             <div className="split">
-                                <div>
+                                <div className="queue">
+                                    <ActivityChart scope={scope} />
                                     {card(
-                                        "任务动态",
-                                        rows(active.slice(0, 5)),
+                                        "执行队列",
+                                        rows(
+                                            active.filter(
+                                                (x) => x.health === "在线",
+                                            ),
+                                        ),
                                         3,
                                     )}
-                                    {terminal}
                                 </div>
-                                <div>
+                                <div className="rail">
                                     {card(
-                                        "待人工审批",
-                                        approvals(pending.slice(0, 3)),
+                                        "等待审批 · " + pending.length,
+                                        approvals(pending),
                                         9,
                                     )}
                                     {card(
-                                        "智能体状态",
-                                        active.length
-                                            ? active.map((x) => (
-                                                  <button
-                                                      className="agent"
-                                                      key={x.id}
-                                                      onClick={() =>
-                                                          open(x, true)
-                                                      }
-                                                  >
-                                                      {avatar(x.a)}
-                                                      <small>{x.beat}</small>
-                                                      {badge(x.health)}
-                                                  </button>
-                                              ))
-                                            : empty,
+                                        "异常执行者 · " + issues.length,
+                                        issues.length ? (
+                                            <>
+                                                <small className="hint">
+                                                    请核实设备连接，执行租约仍保留
+                                                </small>
+                                                {issues.map((x) => (
+                                                    <button
+                                                        className="agent"
+                                                        key={x.id}
+                                                        onClick={() =>
+                                                            open(x, true)
+                                                        }
+                                                    >
+                                                        {avatar(x.a)}
+                                                        <small>#{x.id}</small>
+                                                        {badge(x.health)}
+                                                        <ChevronRight />
+                                                    </button>
+                                                ))}
+                                            </>
+                                        ) : (
+                                            empty
+                                        ),
                                         2,
                                     )}
                                 </div>
+                                <section className="feed">
+                                    <header>
+                                        <Activity />
+                                        项目动态
+                                        <button
+                                            className="link"
+                                            onClick={() => navigate(5)}
+                                        >
+                                            实时日志 <ArrowRight />
+                                        </button>
+                                    </header>
+                                    {events.length
+                                        ? events.map((l, i) => (
+                                              <div key={i}>
+                                                  <time>{l.time}</time>
+                                                  <span>
+                                                      {projects[l.p] || "全局"}
+                                                  </span>
+                                                  <b>{l.agent}</b>
+                                                  <span>{l.msg}</span>
+                                              </div>
+                                          ))
+                                        : empty}
+                                </section>
                             </div>
                         </>
                     )}
                     {page === 1 && <div className="grid">{projectCards}</div>}
                     {[2, 3, 4, 7, 8, 9].includes(page) && filters}
                     {page === 2 && (
-                        <div className="grid">
+                        <section className="workers">
+                            <header>
+                                设备与分配{" "}
+                                <small>{visible.length} 条记录</small>
+                            </header>
+                            <div className="worker labels">
+                                <span>执行者</span>
+                                <span>设备</span>
+                                <span>任务 / 项目</span>
+                                <span>会话</span>
+                                <span>最近进展</span>
+                                <span>人工干预</span>
+                            </div>
                             {visible.length
                                 ? visible.map((x) => (
-                                      <section key={x.id}>
-                                          <header>
-                                              {avatar(x.a)}
-                                              {badge(x.health)}
-                                          </header>
-                                          <article>
-                                              工作节点 {x.a + 1} · Linux ·
-                                              执行者
-                                              <p>
-                                                  {projects[x.p]} / #{x.id} ·{" "}
-                                                  {x.state}
-                                              </p>
-                                              心跳 · {x.beat}
-                                              <p>
-                                                  <button
-                                                      onClick={() =>
-                                                          open(x, true)
-                                                      }
-                                                  >
-                                                      会话详情
-                                                  </button>
-                                              </p>
-                                          </article>
-                                      </section>
+                                      <button
+                                          className="worker"
+                                          key={x.id}
+                                          onClick={() => open(x, true)}
+                                      >
+                                          {avatar(x.a)}
+                                          <span>
+                                              节点 {x.a + 1}
+                                              <small>Linux</small>
+                                          </span>
+                                          <span>
+                                              {x.name}
+                                              <small>
+                                                  {projects[x.p]} · #{x.id}
+                                              </small>
+                                          </span>
+                                          {badge(x.health)}
+                                          <span>
+                                              {x.update}
+                                              <small>心跳 · {x.beat}</small>
+                                          </span>
+                                          <span
+                                              className={
+                                                  approval(x) ||
+                                                  issues.includes(x)
+                                                      ? "orange"
+                                                      : "quiet"
+                                              }
+                                          >
+                                              {approval(x) || issues.includes(x)
+                                                  ? "需人工处理"
+                                                  : "无需介入"}
+                                          </span>
+                                          <span className="more">详情</span>
+                                      </button>
                                   ))
                                 : empty}
-                        </div>
+                        </section>
                     )}
                     {page === 3 &&
                         (visible.length ? (
@@ -716,7 +808,12 @@ function App({ initial }: { initial: Model }) {
                                     "交付与终止",
                                 ].map((n, i) => (
                                     <div key={n}>
-                                        <header>{n}</header>
+                                        <header>
+                                            <span
+                                                className={"column phase" + i}
+                                            />
+                                            {n}
+                                        </header>
                                         {visible
                                             .filter(
                                                 (x) =>
@@ -739,6 +836,9 @@ function App({ initial }: { initial: Model }) {
                                                         {x.priority}
                                                     </small>
                                                     <strong>{x.name}</strong>
+                                                    <small className="last">
+                                                        {x.update} · 详情
+                                                    </small>
                                                     {avatar(x.a)}{" "}
                                                     {badge(x.state)}
                                                 </button>
@@ -868,6 +968,8 @@ function App({ initial }: { initial: Model }) {
                 </div>
             </main>
             <dialog
+                className={action ? "confirm" : "drawer"}
+                aria-label={action ? "确认模拟操作" : "详情"}
                 ref={dialog}
                 onCancel={() => {
                     ask(undefined);
@@ -930,10 +1032,62 @@ function App({ initial }: { initial: Model }) {
                                     最后心跳 · {t.beat}　设备 · 节点 {t.a + 1}
                                 </p>
                             )}
-                            <p>{evidence(t)}</p>
+                            <section className="trace">
+                                <strong>执行记录</strong>
+                                <p>
+                                    <time>14:32</time>　{t.update}
+                                </p>
+                                {t.health !== "未启动" && (
+                                    <>
+                                        <p>
+                                            <time>14:18</time>　检查变更　
+                                            <code>src/{t.file}</code>
+                                        </p>
+                                        <p>
+                                            <time>14:15</time>　
+                                            <code>git diff --stat</code> · 1
+                                            个文件
+                                        </p>
+                                    </>
+                                )}
+                                <p>{evidence(t)}</p>
+                            </section>
+                            {t.commands.map((c) => (
+                                <div className="receipt" key={c.id}>
+                                    <small>
+                                        指令 {c.id} · {c.worker} · {c.via}
+                                    </small>
+                                    {c.sensitive && (
+                                        <p>范围或权限变更待确认，未执行</p>
+                                    )}
+                                    <strong>{c.text}</strong>
+                                    <div>
+                                        执行者 Worker{" "}
+                                        {badge(
+                                            c.acknowledged
+                                                ? "已确认"
+                                                : "待确认",
+                                        )}
+                                    </div>
+                                    <div>
+                                        负责人 Leader{" "}
+                                        {badge(
+                                            c.synced ? "已同步" : "同步失败",
+                                        )}
+                                        {!c.synced && (
+                                            <button
+                                                onClick={() => retry(t, c.id)}
+                                            >
+                                                仅重试同步
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
                             {t.approval && (
                                 <fieldset>
                                     <legend>{t.approval}</legend>
+                                    <p>{reviewReason[t.approval]}</p>
                                     {t.decision ||
                                         ["批准", "拒绝", "要求修改"].map(
                                             (v) => (
@@ -1013,27 +1167,46 @@ function App({ initial }: { initial: Model }) {
                                                 心跳异常，无法确认停止或释放租约。
                                             </small>
                                         )}
-                                        <p>
-                                            <input
-                                                placeholder="追加指令"
-                                                value={input}
+                                        <div className="composer">
+                                            <select
+                                                aria-label="指令通道"
+                                                value={via}
                                                 onChange={(e) =>
-                                                    type(e.target.value)
-                                                }
-                                            />
-                                            <button
-                                                disabled={!input.trim()}
-                                                onClick={() =>
-                                                    edit(
-                                                        t,
-                                                        "追加指令 · " + input,
-                                                        {},
-                                                    )
+                                                    route(e.target.value)
                                                 }
                                             >
-                                                追加指令
-                                            </button>
-                                        </p>
+                                                <option>直达 Worker</option>
+                                                <option>Leader 转达</option>
+                                            </select>
+                                            <label>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={changeScope}
+                                                    onChange={(e) =>
+                                                        flag(e.target.checked)
+                                                    }
+                                                />
+                                                范围或权限变更
+                                            </label>
+                                            <div>
+                                                <input
+                                                    aria-label="追加指令"
+                                                    placeholder="输入模拟指令"
+                                                    maxLength={300}
+                                                    value={input}
+                                                    onChange={(e) =>
+                                                        type(e.target.value)
+                                                    }
+                                                />
+                                                <button
+                                                    className="primary"
+                                                    disabled={!input.trim()}
+                                                    onClick={() => send(t)}
+                                                >
+                                                    追加指令
+                                                </button>
+                                            </div>
+                                        </div>
                                         <select
                                             aria-label="调整优先级"
                                             value={t.priority}

@@ -32,7 +32,35 @@ export function demo() {
         id: 248 - i,
         p: i % 4,
         a: i % 8,
-        percent: [76, 52, 35, 88, 64, 23, 46, 17, 100, 100, 0, 0][i],
+        update: [
+            "运行单元测试",
+            "分析查询计划",
+            "已推送检查点",
+            "等待权限审批",
+            "验证重试机制",
+            "等待交接",
+            "等待心跳",
+            "连接中断",
+            "提交审查",
+            "测试失败",
+            "尚未开始",
+            "尚未开始",
+        ][i],
+        file:
+            [
+                "checkout",
+                "metrics",
+                "document",
+                "context",
+                "payment",
+                "export",
+                "permissions",
+                "index",
+                "cart",
+                "report",
+                "invite",
+                "cache",
+            ][i] + ".ts",
         state:
             i < 5
                 ? "执行中"
@@ -80,6 +108,15 @@ export function demo() {
             )[i] || "",
         decision: "",
         attempt: 1,
+        commands: [] as {
+            id: string;
+            text: string;
+            worker: string;
+            via: string;
+            sensitive: boolean;
+            acknowledged: boolean;
+            synced: boolean;
+        }[],
         history: [] as string[],
     }));
     return {
@@ -90,20 +127,18 @@ export function demo() {
             quota: [82, 64, null, 35, 92, 17, null, 61, 73, 50][i],
         })),
         paused: [] as number[],
-        logs: tasks
-            .slice(0, 5)
-            .map((t, i) => ({
-                p: t.p,
-                time: "14:32:0" + (8 - i),
-                agent: agents[i],
-                msg: [
-                    "已完成订单校验模块，正在运行单元测试",
-                    "查询计划分析完成，开始优化索引",
-                    "已推送协同编辑检查点",
-                    "等待管理员审批权限变更",
-                    "回调幂等性验证通过",
-                ][i],
-            })),
+        logs: tasks.slice(0, 5).map((t, i) => ({
+            p: t.p,
+            time: "14:32:0" + (8 - i),
+            agent: agents[i],
+            msg: [
+                "已完成订单校验模块，正在运行单元测试",
+                "查询计划分析完成，开始优化索引",
+                "已推送协同编辑检查点",
+                "等待管理员审批权限变更",
+                "回调幂等性验证通过",
+            ][i],
+        })),
     };
 }
 export type Model = ReturnType<typeof demo>;
