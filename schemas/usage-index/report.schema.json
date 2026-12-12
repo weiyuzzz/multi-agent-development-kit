@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/offline-usage-report-1.0.schema.json",
+  "title": "MADK Offline Account Usage Report",
+  "type": "object",
+  "required": ["schema_version", "usage", "projects", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "usage": { "$ref": "https://madk.dev/schemas/account-usage-snapshot-1.0.schema.json" },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["project_id", "cursor", "head_revision", "last_synced_at", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "project_id": { "type": "string", "minLength": 1 },
+          "cursor": { "type": "integer", "minimum": 0 },
+          "head_revision": { "type": ["integer", "null"], "minimum": 0 },
+          "last_synced_at": { "type": ["string", "null"], "format": "date-time" },
+          "status": { "enum": ["current", "gap", "offline"] }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "project_id"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid_session_binding", "invalid_start", "conflicting_start", "reused_lease_id",
+              "unmatched_release", "conflicting_snapshot_binding", "unresolved_start",
+              "ambiguous_lease_identity", "multiple_active_leases", "snapshot_anchor_mismatch"
+            ]
+          },
+          "project_id": { "type": "string", "minLength": 1 },
+          "event_id": { "type": "string", "minLength": 1 },
+          "lease_id": { "type": "string", "minLength": 1 },
+          "assignment_id": { "type": "string", "minLength": 1 },
+          "account_id": { "type": "string", "minLength": 1 },
+          "lease_ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "revision": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}
