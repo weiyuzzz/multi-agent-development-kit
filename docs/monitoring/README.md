@@ -113,14 +113,15 @@ for current liveness. Refreshing observed_at alone cannot revive a heartbeat.
 
 Missing, non-finite or non-positive durations, invalid or pre-epoch timestamps
 and observations outside [heartbeat_at, as_of] yield unknown freshness.
-Unrepresentable values become null. Legacy Host rows without a deadline never
-inherit five minutes. Source unknown stays unknown. Explicit stopped remains
+Unrepresentable values become null. Only Host schema_version 2 supplies trusted timing. Version 1, missing
+versions and unrecognized versions yield unknown freshness without a fallback. Source unknown stays unknown. Explicit stopped remains
 visible and maps to offline regardless of age.
 
 * accepting controls intake. stop_requested records intent. execution_state
   describes local execution independently of both.
 * current and reserved are nullable pairs of Host task_id and run_id.
-  They identify a local task and execution correlation key. Neither supplies
+  The project and task_id identify a simulated assignment. Its run_id
+  is stable across restarts and can exist even for reserved work. Neither supplies
   a GitHub Issue, assignment_id, session_id, authorization or lease transition.
   Only independently supplied MADK links are displayed. Branches, workspaces,
   history, logs and credentials are omitted.
@@ -131,10 +132,10 @@ the monitoring root in PowerShell with dev dependencies installed.
 
 ~~~powershell
 $env:PYTHONPATH = (Resolve-Path ../host/src).Path
-$sample = python ../host/examples/worker-host/demo.py
+$sample = python ../host/examples/worker-host/demo.py --heartbeat-samples
 $env:PYTHONPATH = (Resolve-Path src).Path
 $sample | python docs/monitoring/check_host_demo.py
 ~~~
 
 The checker validates each full status response at its observation instant
-and requires online → unknown → online → stopped. Keep demo output local.
+and replays the cached online sample at ages 10, 11, 299 and 300 seconds.

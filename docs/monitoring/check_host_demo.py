@@ -1,4 +1,4 @@
-"""Pipe the synthetic #52 demo lines here with the monitoring src on PYTHONPATH."""
+"""Validate #52 demo.py --heartbeat-samples from stdin in a monitoring checkout."""
 
 import json
 import sys
@@ -10,20 +10,13 @@ from jsonschema import Draft202012Validator, FormatChecker
 from madk_core.monitoring import query
 
 
-def check(lines):
+def check(samples):
     path = Path(__file__).resolve().parents[2] / "schemas/monitoring/response.schema.json"
     validator = Draft202012Validator(
         json.loads(path.read_text(encoding="utf8")), format_checker=FormatChecker()
     )
-    seen = []
-    for line in lines:
-        _label, _, payload = line.partition(" ")
-        if not payload.startswith("{"):
-            continue
-        status = json.loads(payload)
-        if "online_status" not in status:
-            continue
-        observed = datetime.fromtimestamp(status["observed_at"], UTC)
+
+    def verify(label, status, instant, expected):
         snapshot = {
             "projects": [{"project_id": "demo"}],
             "workers": [
@@ -40,20 +33,41 @@ def check(lines):
             "demo",
             "workers",
             authorized_projects={"demo"},
-            as_of=observed.isoformat().replace("+00:00", "Z"),
+            as_of=datetime.fromtimestamp(instant, UTC).isoformat().replace("+00:00", "Z"),
         )
         if not validator.is_valid(result) or "error" in result:
             raise ValueError("Invalid monitoring response")
         worker = result["data"][0]
-        expected = {"online": "online", "unknown": "unknown", "stopped": "offline"}
-        if worker["availability"] != expected[status["online_status"]]:
-            raise ValueError("Host and monitoring disagree")
-        if not seen or seen[-1] != status["online_status"]:
-            seen.append(status["online_status"])
-        print(worker["availability"], worker["freshness"], worker["host"]["execution_state"])
-    if seen != ["online", "unknown", "online", "stopped"]:
-        raise ValueError("Incomplete Host demo")
+        host = worker["host"]
+        if (
+            worker["availability"] != expected
+            or host["online_status"] != status["online_status"]
+            or host["accepting"] != status["accepting"]
+            or worker["assignment_id"] is not None
+        ):
+            raise ValueError("Unexpected projection for " + label)
+        print(label, expected, worker["freshness"], host["execution_state"])
+
+    for label, expected in {
+        "online": "online",
+        "paused": "online",
+        "age_10_seconds": "online",
+        "age_11_seconds": "unknown",
+        "stopped": "offline",
+        "reconnected": "online",
+    }.items():
+        status = samples[label]
+        verify(label, status, status["observed_at"], expected)
+
+    cached = samples["online"]
+    for age in (10, 11, 299, 300):
+        verify(
+            f"cached_{age}",
+            cached,
+            cached["heartbeat_at"] + age,
+            "online" if age == 10 else "unknown",
+        )
 
 
 if __name__ == "__main__":
-    check(sys.stdin)
+    check(json.load(sys.stdin))

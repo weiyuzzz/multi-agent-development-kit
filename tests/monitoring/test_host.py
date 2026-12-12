@@ -14,6 +14,7 @@ validator = Draft202012Validator(
 START = datetime(2026, 1, 1, tzinfo=UTC)
 T = START.timestamp()
 HOST = {
+    "schema_version": 2,
     "project": "demo",
     "worker": "worker-a",
     "heartbeat_at": T,
@@ -105,6 +106,11 @@ def test_untrusted(bad):
 
 
 def test_old_snapshot_and_source_states():
+    for version in (1, 3, True):
+        assert (
+            read(snapshot(HOST | {"schema_version": version}))["data"][0]["availability"]
+            == "unknown"
+        )
     for key in ("observed_at", "stale_after_seconds"):
         old = HOST.copy()
         del old[key]

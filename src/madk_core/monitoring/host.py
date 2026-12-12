@@ -59,7 +59,15 @@ def host_fields(row, now):
     if type(limit) not in (float, int) or not 0 < limit < float("inf"):
         limit = None
     freshness = "unknown"
-    if beat and observed and beat <= observed <= now and limit is not None:
+    version = host.get("schema_version")
+    if (
+        type(version) is int
+        and version == 2
+        and beat
+        and observed
+        and beat <= observed <= now
+        and limit is not None
+    ):
         freshness = "stale" if (now - beat).total_seconds() > limit else "fresh"
 
     availability = "unknown"
