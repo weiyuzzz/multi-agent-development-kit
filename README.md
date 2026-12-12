@@ -77,6 +77,11 @@ PowerShell users can put the madk init arguments on one line.
 
 ## GitHub Adapter
 
+Keep the Project repository private. Business repositories may be private or
+public. Issue comments contain complete assignment and handoff documents.
+For [multi-account setup](docs/LIVE-GITHUB-ACCEPTANCE.md), check each device
+with `madk github whoami --project-repository owner/project-madk --actor-id worker-a`.
+
 Manual CLI authenticated writes use a user-bound GitHub token plus a unique per-Agent MADK credential. A future trusted service integration may use an installation token with broker-verified identity metadata. The project Agent Registry stores only credential SHA-256 digests; raw credentials stay in each Agent's private environment.
 
 Generate a one-time credential and register its digest with the Web administrator:

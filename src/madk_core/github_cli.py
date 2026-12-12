@@ -51,6 +51,10 @@ def add_github_subcommands(subparsers: Any) -> None:
         help="Optional assertion checked against the authenticated Agent; never used as identity",
     )
 
+    identity = commands.add_parser("whoami", help="Check this device's GitHub and MADK identity")
+    _add_connection_arguments(identity)
+    identity.add_argument("--actor-id", help="Assert the expected Agent ID")
+
     transfer = commands.add_parser("verify-transfer", help="Check a replacement Worker's context")
     _add_connection_arguments(transfer)
     for option in ("issue", "assignment-id", "handoff-id", "session-id"):
@@ -148,6 +152,13 @@ def run_github_command(args: argparse.Namespace) -> int:
         config_path=args.config_path,
         agents_path=getattr(args, "agents_path", None),
     )
+
+    if args.github_command == "whoami":
+        credential = os.environ.get(args.agent_credential_env)
+        if not credential:
+            raise ValueError("Missing private Agent credential")
+        print(json.dumps(adapter.check_identity(credential, args.actor_id), indent=2))
+        return 0
 
     if args.github_command == "migrate-events":
         result = adapter.migrate_event_log()

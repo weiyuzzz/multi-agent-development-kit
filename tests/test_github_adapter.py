@@ -246,6 +246,8 @@ class FakeGitHubClient:
 
     def get_json(self, path: str, *, params: dict | None = None):
         self.get_json_calls.append((path, params))
+        if path == f"/repos/{PROJECT_REPOSITORY}":
+            return {"full_name": PROJECT_REPOSITORY, "private": True, "visibility": "private"}
         if path == "/user":
             if self.user_api_error is not None:
                 raise self.user_api_error
