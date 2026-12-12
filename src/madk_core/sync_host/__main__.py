@@ -6,6 +6,8 @@ import sqlite3
 from pathlib import Path
 
 from . import _log, serve
+from .public import metadata
+from .registry import recover
 from .store import AlreadyRunning, control, health
 
 
@@ -19,10 +21,29 @@ def main():
     parser = Parser()
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument(
-        "command", choices=["run", "stop", "status", "offline", "online", "rebuild"]
+        "command",
+        choices=[
+            "run",
+            "stop",
+            "status",
+            "offline",
+            "online",
+            "rebuild",
+            "registry-recover",
+            "github-check",
+            "github-status",
+        ],
     )
     args = parser.parse_args()
     try:
+        if args.command in ("github-check", "github-status"):
+            result = metadata(args.state_dir, check=args.command == "github-check")
+            print(json.dumps(result))
+            return int(args.command == "github-check" and result["status"] != "reachable")
+        if args.command == "registry-recover":
+            result = recover(args.state_dir)
+            print(json.dumps(result))
+            return int(result["rejected"] > 0)
         if args.command in ("run", "rebuild"):
             return serve(args.state_dir, rebuild=args.command == "rebuild")
         if args.command != "status":
