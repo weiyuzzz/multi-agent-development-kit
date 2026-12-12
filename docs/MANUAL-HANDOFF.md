@@ -1,0 +1,63 @@
+# Manual handoff on Windows, macOS and Linux
+
+Use Python 3.11+, Git and a trusted checkout. Start agents yourself. Run the
+CLI in a trusted terminal, outside the model's environment. No daemon, VPS
+or new OS user is needed. Git may invoke configured helpers. Only use trusted
+Git configuration and repositories. Keep sensitive files outside the workspace.
+
+## Offline rehearsal
+
+From the toolkit repository in an activated virtual environment, run on each OS
+
+~~~sh
+python -m pip install -e ".[dev,yaml]"
+python -m pytest -q tests/test_workspace.py
+~~~
+
+The rehearsal creates two fresh clones and a temporary bare repository. It
+substitutes the local remote for GitHub after testing the origin check.
+It exercises clean and dirty worktrees, unpublished commits, a slash in the
+branch name, a report with Chinese text, new assignment IDs and a moved tip.
+It needs no credentials and does not contact GitHub.
+
+## Transfer one Issue between two devices
+
+Use private disposable fixtures for #22. For setup, sessions, authenticated
+publication and recovery see [GitHub Adapter](GITHUB-ADAPTER.md).
+Use the same Project branch for all operations. Examples assume its default.
+Replace the paths and IDs. Keep packet and report JSON outside the business clone.
+
+1. The Leader publishes an Active packet for Worker A. A registers a session,
+   verifies authority, commits the intended work and pushes the assigned branch
+   to origin. Use a standard github.com HTTPS or SSH clone URL.
+2. From that business checkout, generate a **draft** using actual results.
+   Repeat flags for multiple entries. Review changed files, tests and blockers
+   before publishing. Do not include credentials or sensitive logs.
+
+~~~sh
+madk checkpoint --packet ../first.json --session-id worker-a-1 --output ../handoff.json --completed "Added route" --remaining "Test route" --changed-file src/api.py --test "pytest" "3 passed"
+madk github publish-handoff --project-repository owner/project-madk --report ../handoff.json
+~~~
+
+3. Verify the report, event and Issue comment. Retry uncertain publication with
+   the **same file**. Never regenerate a new ID to bypass a partial write.
+   The Leader must verify A stopped, reconcile ownership and confirm safe release.
+   Unknown means wait. Check capacity and dependencies before publishing a new
+   Active packet for B with the same project, Issue and branch and a new ID.
+   Record the predecessor ID and handoff ID in the Leader's Issue note.
+4. B registers a new session, verifies the assignment with the Leader, downloads
+   both exact artifacts from the Project repository and checks out the existing
+   pushed branch in a clean clone. Only after the Leader's stop confirmation run
+
+~~~sh
+madk resume --packet ../replacement.json --report ../handoff.json --previous-stopped
+~~~
+
+5. Require local HEAD, origin and report to agree. On drift stop and reconcile
+   with the Leader. Never force push or reset to pass a check. B completes the
+   remaining work, pushes, opens one PR and supplies test evidence for review.
+
+Both local commands check Git state at one instant. They do not authenticate
+the packet, switch branches, acquire or release a lease, run tests on your
+behalf, or prevent a later push. The flag conveys the operator's confirmation,
+not proof of process termination. Do not proceed on ambiguous ownership.

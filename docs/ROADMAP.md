@@ -1,5 +1,21 @@
 # MADK Roadmap
 
+## Delivery order for #19
+
+1. Prove a supervised handoff first (#34, #35). Use ordinary Git in trusted
+   checkouts. The Leader confirms the old session stopped before reassigning.
+   Run the portable checks across Linux, macOS and Windows. Record real device
+   evidence separately from hosted CI.
+2. Finish #22 against approved disposable private repositories. Require real
+   publication, recovery from partial writes, exclusive execution and a reviewed
+   PR. A successful local check alone cannot close #22.
+3. Keep GitHub as the source of record during this pilot. Evaluate a Linux-hosted
+   coordination service and Web UI before committing to an OS-specific host
+   (#26). Moving authoritative leases to a database needs a separate migration
+   and recovery decision. No always-on personal computer is required for the pilot.
+4. Defer unattended execution and custom OS sandboxes to separately verified
+   platform adapters. Existing manual features remain usable without them.
+
 ## V0.1 — Protocol foundation (complete)
 
 - Core identity/state models and in-memory transition engine.
@@ -28,7 +44,7 @@
 - GitHub App integration and installation permissions for authorized repositories; the current-adapter least-privilege matrix is documented, with live disposable-installation validation pending.
 - Trusted token broker that mints repository-scoped, permission-narrowed installation tokens; keep the App private key/JWT capability server-side.
 - Global Registry and Project MADK Repository adapters with a documented sync/reconciliation workflow.
-- Windows service with SQLite read cache.
+- Optional administration host with rebuildable SQLite read cache (Windows proposal in #26, Linux deployment under evaluation).
 - Tailscale + independent Web login.
 - Global account lifecycle and project membership administration.
 - Project/Agent/Issue/PR dashboard.

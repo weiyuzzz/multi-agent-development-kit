@@ -12,6 +12,7 @@ from .config import load_document, validate_project_config
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
+from .workspace import add_workspace_commands, run_workspace_command
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     events.add_argument("path", type=Path)
 
     add_github_subcommands(sub)
+    add_workspace_commands(sub)
     return parser
 
 
@@ -121,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
                 idempotency_keys.add(event["idempotency_key"])
             print(f"Event log is valid ({len(events)} events).")
             return 0
+        if args.command in ("checkpoint", "resume"):
+            return run_workspace_command(args)
         if args.command == "github":
             return run_github_command(args)
     except (OSError, ValueError, RuntimeError, MadkError) as exc:
