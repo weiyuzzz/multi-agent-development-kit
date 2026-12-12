@@ -5,12 +5,13 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
 
 from madk_core import intake_preflight
-from madk_core.intake_preflight import IntakePreflight, LocalBinding
+from madk_core.intake_preflight import IntakePreflight, LocalBinding, git_checkout
 from madk_core.intake_preflight.git_checkout import git
 from madk_core.worker_host.adapters import LocalSource, Offer
 from madk_core.worker_host.service import WorkerHost
@@ -33,6 +34,61 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+@pytest.fixture(autouse=True)
+def report_synthetic_git_failure(monkeypatch):
+    """Show only diagnostic labels, never paths, arguments or environment values."""
+    commands = {
+        "check-ref-format",
+        "clone",
+        "commit",
+        "config",
+        "init",
+        "ls-files",
+        "rev-parse",
+        "show-ref",
+        "status",
+        "symbolic-ref",
+        "switch",
+    }
+
+    def capture(argv, *, check, **kwargs):
+        result = subprocess.run(argv, check=check, **kwargs)
+        if result.returncode:
+            action = next((arg for arg in argv[1:] if arg in commands), "other")
+            error = result.stderr.lower()
+            patterns = {
+                b"filename too long": "long-path",
+                b"file name too long": "long-path",
+                b"cannot create": "create-failed",
+                b"unable to create": "create-failed",
+                b"no such file or directory": "path-not-found",
+                b"directory name is invalid": "invalid-directory",
+                b"does not appear to be a git repository": "source-repository-not-found",
+                b"could not read from remote repository": "local-transport-read-failed",
+                b"could not open": "open-failed",
+                b"cannot spawn": "spawn-failed",
+                b"not allowed": "not-allowed",
+                b"invalid path": "invalid-path",
+                b"permission denied": "permission-denied",
+                b"unable to checkout": "checkout-failed",
+                b"cannot handle": "transport-failed",
+            }
+            categories = sorted({label for pattern, label in patterns.items() if pattern in error})
+            print(
+                f"synthetic Git {action}: exit={result.returncode} "
+                f"cwd_chars={len(str(kwargs['cwd']))} categories={','.join(categories) or 'other'}"
+            )
+        return result
+
+    monkeypatch.setattr(
+        git_checkout,
+        "subprocess",
+        SimpleNamespace(
+            run=capture, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired
+        ),
+    )
 
 
 @pytest.fixture
