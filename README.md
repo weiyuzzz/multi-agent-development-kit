@@ -178,6 +178,9 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 
 See the [supervised Worker quickstart](docs/WORKER-QUICKSTART.md) for start, handoff and PR submission.
 
+The [local Worker Host pilot](docs/WORKER-HOST-PILOT.md) includes a runnable demo
+for heartbeats, intake controls and recovery with simulated assignments.
+
 ## Development
 
 ~~~bash
