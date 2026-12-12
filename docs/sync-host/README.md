@@ -90,3 +90,67 @@ Windows 10 x64（10.0.19045）、Python 3.11.9。运行
 在索引提交后、收据写入前设置测试屏障，由父进程强制结束该子进程，随后重启并比较重建报告。
 还覆盖双实例、停止、离线重启、冲突、日志及健康 Schema、失败重建和来源丢失。
 未测试物理断电、系统服务、注销后运行、真实网络或生产数据。
+
+## 第五轮 · RegistrySync 本地导入与公开元数据（MADK-26-R2）
+
+### 离线演示
+
+从仓库根目录运行，使用 Python 3.11+。演示只读 [#70 的 alpha、beta 样本](../registry-sync/fixtures)，在临时目录处理，不访问网络。
+
+~~~powershell
+$env:PYTHONPATH = (Resolve-Path src).Path
+python docs/sync-host/registry_demo.py
+python -m pytest -q tests/sync_host
+~~~
+
+| 阶段 | alpha 应显示的结果 |
+| --- | --- |
+| 首批 | 成员 alpha-worker，额度 64% 和 120 tokens，持有 alpha-lease。beta 有两个成员，beta-private 的 25% 不出现在 alpha |
+| 来源失联 | 项目标为 offline，游标 4，租约保留 |
+| 本地暂停、排队 6–7 | 暂不投递。存在待确认批次时，RegistrySync 拒绝返回混合进度的视图 |
+| 恢复投递 | 缺少第 5 条，状态 gap，已见头部 7，连续游标仍为 4 |
+| 补齐并重复投递 | 游标 7，百分比 unknown（null），tokens 仍为 120，活跃租约仍只有一条 |
+
+演示用固定时钟。最终百分比观测时间 observed_at 为 10:03 UTC，接收时间 received_at 为 10:04，批次声明的 sync.last_synced_at 为 10:20。三者均为 2026-02-01。同步时间来自导出批次，缺口存在时也可能更新，需结合 status 和 cursor 判断进度。
+
+### 在独立目录逐步复现 Windows 进程重启
+
+使用新的状态目录，两个终端均先设置上述 PYTHONPATH 及相同的 $state。先在窗口 A 运行以下命令。示例中的 registry 是宿主目录下专供 RegistrySync 使用的子目录。
+
+~~~powershell
+$state = Join-Path $env:TEMP 'madk-26-r2-demo'
+python -m madk_core.sync_host --state-dir $state offline
+python -m madk_core.registry_sync --state-dir "$state/registry" queue alpha docs/registry-sync/fixtures/alpha.jsonl --head 7 --synced-at 2026-02-01T10:20:00Z
+python -m madk_core.registry_sync --state-dir "$state/registry" queue beta docs/registry-sync/fixtures/beta.jsonl --head 7 --synced-at 2026-02-01T10:10:00Z
+python -m madk_core.sync_host --state-dir $state run
+~~~
+
+窗口 B 执行 stop，确认 A 退出后在 A 重新执行 run，再从 B 恢复。等待 A 输出 registry_applied 后查看。
+
+~~~powershell
+$state = Join-Path $env:TEMP 'madk-26-r2-demo'
+python -m madk_core.sync_host --state-dir $state stop
+# 在 A 重新启动 run 后继续
+python -m madk_core.sync_host --state-dir $state online
+# 等待 registry_applied
+python -m madk_core.registry_sync --state-dir "$state/registry" show alpha
+python -m madk_core.registry_sync --state-dir "$state/registry" show beta
+python -m madk_core.sync_host --state-dir $state stop
+~~~
+
+- 脚本通过 queue_export 选择有 expected_revision 的受信任本地事件，向 RegistrySync.enqueue 投递。项目离线用 enqueue_unavailable，恢复用 recover，查看用 report。成员、额度、游标和租约均由 #70 公开接口计算。
+- 若不使用前台进程，可在停止时调用 python -m madk_core.sync_host --state-dir $state registry-recover。与 run、rebuild 共用单实例锁。仅返回[批次计数](../../schemas/sync-host/registry-recovery.schema.json)，有拒绝时退出码为 1。重复事件可以被接收，批次数不代表新增事件数。轮询进程仅记录 registry_applied 或 registry_rejected 固定代码。暂停和停止在两次 recover 之间生效，进行中的一轮可完成。
+- R1 的 status.pending、同步时间及 rebuild 只覆盖原有 source.db 队列。RegistrySync 的队列和两份 SQLite 缓存单独保存在 registry 下，需按 [#70 说明](../registry-sync/README.md) 一起管理并用原导出重建。不要在宿主运行时另开 #70 消费者。没有任何机制自动获取真实项目事件。
+
+### 单独检查本仓库公开元数据
+
+~~~powershell
+python -m madk_core.sync_host --state-dir $state github-check
+python -m madk_core.sync_host --state-dir $state github-status
+~~~
+
+只有显式 github-check 在本地开关允许时发出一次匿名 HTTPS GET，目标固定为 https://api.github.com/repos/weiyuzzz/multi-agent-development-kit 。无凭据、代理配置读取、重定向或重试。超时、非 200、仓库身份不符或无效响应均显示 unavailable；本地暂停显示 offline。这两种状态返回退出码 1，并保留最近成功记录。github-status 仅读取本地结果，初始为 unchecked。
+
+[输出](../../schemas/sync-host/public-metadata.schema.json) 中 last_checked_at 表示最近一次检查，repository_updated_at 是公开仓库返回的更新时间，last_successful_sync_at 是本机最近成功接收该元数据的 UTC 时间。仅将状态和三个时间写入 public-metadata/metadata.db，不存原始响应。仓库可达性不能证明项目同步成功。检查不会生成 Ownership Events、修改项目游标或更改租约。
+
+Windows 10 19045 / Python 3.11.9 实测匿名 GET 成功，模拟离线保留旧记录，重新启用后刷新成功。断网通过本地暂停和模拟请求超时验证，未断开系统网络。自动化测试不依赖真实 GitHub。未安装服务、开启端口或验证生产接入。

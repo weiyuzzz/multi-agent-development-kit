@@ -19,6 +19,8 @@
       "enum": [
         "interrupted",
         "started",
+        "registry_applied",
+        "registry_rejected",
         "stopped",
         "acknowledged",
         "rebuilt",

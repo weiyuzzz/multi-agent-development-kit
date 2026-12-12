@@ -29,6 +29,8 @@ def validator(name):
 
 LOG = validator("log")
 STATUS = validator("health")
+PUBLIC = validator("public-metadata")
+RECOVERY = validator("registry-recovery")
 
 
 def cli(root, command, code=0):
@@ -44,7 +46,14 @@ def cli(root, command, code=0):
     assert not result.stderr
     lines = [json.loads(line) for line in result.stdout.splitlines()]
     for item in lines:
-        (LOG if "code" in item else STATUS).validate(item)
+        if "code" in item:
+            LOG.validate(item)
+        elif command.startswith("github-"):
+            PUBLIC.validate(item)
+        elif command == "registry-recover":
+            RECOVERY.validate(item)
+        else:
+            STATUS.validate(item)
     return lines[-1]
 
 
@@ -218,3 +227,103 @@ def test_schema_and_source_loss(tmp_path):
     cli(tmp_path, "rebuild")
     (tmp_path / "source.db").unlink()
     assert cli(tmp_path, "rebuild", 1)["code"] == "check_state_directory"
+
+
+def test_registry_replay_after_process_restart(tmp_path):
+    from madk_core.registry_sync import PendingSyncError, RegistrySync
+
+    demo = run_path(str(ROOT / "docs/sync-host/registry_demo.py"))
+    stage, view = demo["stage"], demo["view"]
+    initial, final = demo["INITIAL"], demo["FINAL"]
+    stage(tmp_path, "alpha", 4, initial, range(1, 5))
+    stage(tmp_path, "beta", 7, initial)
+    assert cli(tmp_path, "registry-recover")["applied"] == 2
+    alpha = view(tmp_path, "alpha")
+    beta = view(tmp_path, "beta")
+    assert [m["agent_id"] for m in alpha["members"]] == ["alpha-worker"]
+    assert {m["account_id"] for m in beta["members"]} == {"shared-account", "beta-private"}
+    assert "beta" not in json.dumps(alpha)
+    assert {q["unit"]: q["value"] for q in alpha["quotas"]} == {"percent": 64, "tokens": 120}
+    assert {q["account_id"]: q["value"] for q in beta["quotas"] if q["unit"] == "percent"} == {
+        "shared-account": 64,
+        "beta-private": 25,
+    }
+    for project, data in (("alpha", alpha), ("beta", beta)):
+        assert [lease["lease_id"] for lease in data["usage"]["active_usage"]] == [
+            project + "-lease"
+        ]
+
+    RegistrySync(tmp_path / "registry").enqueue_unavailable("alpha")
+    cli(tmp_path, "registry-recover")
+    offline = view(tmp_path, "alpha")
+    assert offline["sync"]["status"] == "offline"
+    assert offline["usage"] == alpha["usage"]
+    cli(tmp_path, "offline")
+    assert cli(tmp_path, "github-check", 1)["status"] == "offline"
+    assert cli(tmp_path, "github-status")["last_successful_sync_at"] is None
+    stage(tmp_path, "alpha", 7, final, {6, 7})
+    assert cli(tmp_path, "registry-recover")["offline"]
+    with running(tmp_path) as proc:
+        wait_for(tmp_path, lambda h: h["phase"] == "running")
+        assert cli(tmp_path, "registry-recover", 2)["code"] == "already_running"
+        with pytest.raises(PendingSyncError):
+            view(tmp_path, "alpha")
+        proc.kill()
+        proc.wait(timeout=10)
+    cli(tmp_path, "online")
+    with running(tmp_path) as proc:
+
+        def recovered(state):
+            try:
+                return view(tmp_path, "alpha")["sync"]["status"] == "gap"
+            except PendingSyncError:
+                return False
+
+        wait_for(tmp_path, recovered)
+        cli(tmp_path, "stop")
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 0 and not err
+        assert "registry_applied" in out and "alpha" not in out
+    gap = view(tmp_path, "alpha")
+    assert gap["sync"]["cursor"] == 4 and gap["sync"]["head_revision"] == 7
+    assert gap["quotas"] == alpha["quotas"]
+    stage(tmp_path, "alpha", 7, final, {5})
+    assert cli(tmp_path, "registry-recover")["applied"] == 1
+    completed = view(tmp_path, "alpha")
+    assert completed["sync"]["cursor"] == 7 and completed["sync"]["status"] == "current"
+    assert len(completed["usage"]["active_usage"]) == 1
+    quotas = {q["unit"]: q for q in completed["quotas"]}
+    assert quotas["tokens"]["value"] == 120
+    percent = quotas["percent"]
+    assert percent["state"] == "unknown" and percent["value"] is None
+    assert percent["observed_at"] < percent["received_at"] < completed["sync"]["last_synced_at"]
+    stage(tmp_path, "alpha", 7, final)
+    assert cli(tmp_path, "registry-recover")["applied"] == 1
+    assert view(tmp_path, "alpha") == completed
+    assert cli(tmp_path, "registry-recover")["applied"] == 0
+
+
+def test_reject_wrong_source_and_redact_conflicts(tmp_path):
+    from madk_core.event_store import JsonlEventStore
+    from madk_core.registry_sync import RegistrySync
+    from madk_core.sync_host.registry import queue_export
+
+    demo = run_path(str(ROOT / "docs/sync-host/registry_demo.py"))
+    path = demo["FILES"] / "alpha.jsonl"
+    with pytest.raises(ValueError):
+        queue_export(tmp_path, "beta", path, head=7)
+    with pytest.raises(ValueError):
+        queue_export(tmp_path, "alpha", path, head=6)
+    assert not (tmp_path / "registry").exists()
+
+    demo["stage"](tmp_path, "alpha", 7, demo["FINAL"])
+    cli(tmp_path, "registry-recover")
+    original = demo["view"](tmp_path, "alpha")
+    event = JsonlEventStore(path).read_all()[0]
+    event["actor_id"] = "private-marker"
+    sync = RegistrySync(tmp_path / "registry")
+    sync.enqueue("alpha", [(1, event)], through_revision=7, synced_at=demo["FINAL"])
+    outcome = cli(tmp_path, "registry-recover", 1)
+    assert outcome["rejected"] == 1 and outcome["applied"] == 0
+    assert "private-marker" not in json.dumps(outcome)
+    assert demo["view"](tmp_path, "alpha") == original

@@ -7,7 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..errors import ConflictError
+from ..registry_sync import RegistrySync
 from ..usage_index import UsageIndex
+from .registry import drain
 from .store import connect, exclusive, now
 
 
@@ -53,6 +55,7 @@ def _consume(root, db, generation, interval, after_import):
     ).fetchone():
         raise ValueError("Rebuild missing cache")
     index = UsageIndex(path)
+    registry = None
     _log("started")
     while True:
         with db:
@@ -67,6 +70,14 @@ def _consume(root, db, generation, interval, after_import):
                     "SELECT * FROM source WHERE synced IS NULL ORDER BY seq LIMIT 1"
                 ).fetchone()
             )
+        if not state["offline"] and (root / "registry").is_dir():
+            if registry is None:
+                registry = RegistrySync(root / "registry")
+            outcome = drain(registry)
+            if outcome["applied"]:
+                _log("registry_applied")
+            if outcome["rejected"]:
+                _log("registry_rejected")
         if row is None:
             time.sleep(interval)
             continue
