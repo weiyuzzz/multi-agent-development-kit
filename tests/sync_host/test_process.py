@@ -64,19 +64,22 @@ def running(root, crash_window=False):
         args = [
             "-c",
             """
-import sys, time
+import sys
 from pathlib import Path
 from madk_core.sync_host import serve
 root = Path(sys.argv[1])
 def pause():
     (root / 'committed').touch()
-    time.sleep(60)
+    # Block until killed, or exit without acknowledging if the parent disappears.
+    sys.stdin.read()
+    raise SystemExit(1)
 sys.exit(serve(root, after_import=pause))
 """,
             str(root),
         ]
     proc = subprocess.Popen(
-        [sys.executable, *args], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        [sys.executable, *args], env=ENV, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
     try:
         yield proc
@@ -84,6 +87,7 @@ sys.exit(serve(root, after_import=pause))
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=10)
+        proc.stdin.close()
         proc.stdout.close()
         proc.stderr.close()
 
