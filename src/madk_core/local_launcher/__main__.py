@@ -14,11 +14,15 @@ def main(argv=None):
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--interval", type=int, default=120)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument(
+        "--browser-session", action="store_true", help="打开独立配对入口，需私人终端确认"
+    )
     args = parser.parse_args(argv)
     try:
         with workbench(
             args.state_dir,
             args.web_dist,
+            browser_session=args.browser_session,
             live=args.live,
             cycles=args.cycles,
             interval=args.interval,
