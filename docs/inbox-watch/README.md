@@ -28,3 +28,27 @@ python -m madk_core.inbox_watch --cache-dir ./inbox-cache --ack COMMENT_ID UPDAT
 收件箱已写入但提醒记录尚未写入时中断，离线读取或重启会从收件箱补回。
 `watch-lock.sqlite3` 仅用于跨进程互斥。跳过的公开评论正文、账户凭据
 与 GitHub 回执不会写入提醒记录。
+
+## 三账号团队模式
+
+显式指定操作者本人的账号及一个或多个 Issue。可选账号为
+`JohnBrown-31243`、`zephyrlin72-source`、`weiyuzzz`，Issue 限于
+#26、#27、#28、#48、#52。账号选择是公开通知过滤条件；匿名读取无法验证
+操作者登录身份。省略账号和 Issue 时继续使用原 1.0 命令与缓存。
+
+```sh
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache --account JohnBrown-31243 --issue 52
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache --account JohnBrown-31243 --issue 52 --issue 48 --live --rounds 2
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache --account JohnBrown-31243 --issue 52 --ack COMMENT_ID UPDATED_AT
+```
+
+每轮按指定顺序尝试各 Issue。限流会停止本次所有检查。通知标明新增、编辑、
+撤回或不再可见，并保留首项或预留阶段。失败仅报告未知，只有成功完成扫描
+才能推断撤回。缓存是历史观察，提醒无执行授权含义。
+
+团队提醒以账号和 Issue 隔离存入 `team-watch-v1`，每个 Issue 的 SQLite
+存储版本为 1，含上次完整观察的候选快照与按评论 ID、更新时间及撤回标识
+去重的提醒。账号内的在线检查与已读写入互斥。离线回读会结合尚未写入提醒
+库的收件箱候选。若收件箱提交撤回后进程崩溃，下次成功在线扫描会根据已保存
+的快照补回；离线和失败扫描期间不推断撤回。指定版本的本机已读会确认该 Issue
+已显示的对应提醒。
