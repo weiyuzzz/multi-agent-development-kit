@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "count", "commands"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"type": "string", "pattern": "^待复核"},
+    "count": {"type": "integer", "minimum": 0},
+    "commands": {"type": "array", "items": {"$ref": "#/$defs/command"}}
+  },
+  "$defs": {
+    "tag": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "id", "issued_at", "channel", "action", "observations", "issues"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/tag"},
+        "id": {"$ref": "#/$defs/tag"},
+        "issued_at": {"type": ["string", "null"], "format": "date-time"},
+        "channel": {"enum": ["direct", "leader"]},
+        "action": {"enum": ["暂停", "恢复", "追加", "其他"]},
+        "issues": {"type": "array", "items": {"type": "string"}},
+        "observations": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["worker", "leader", "attempts"],
+            "properties": {
+              "worker": {"type": "string"},
+              "leader": {"type": "string"},
+              "attempts": {"type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        }
+      }
+    }
+  }
+}
