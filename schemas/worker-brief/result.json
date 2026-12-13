@@ -1,0 +1,23 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","execution_authorized"],
+  "oneOf":[{"required":["reason"]},{"required":["brief"]}],
+  "properties":{
+    "schema_version":{"const":1},"execution_authorized":{"const":false},
+    "reason":{"type":"string","minLength":1},
+    "brief":{
+      "type":"object","additionalProperties":false,
+      "required":["repository","worker","issue","task","url","version","requirement"],
+      "properties":{
+        "repository":{"const":"weiyuzzz/multi-agent-development-kit"},
+        "worker":{"enum":["mac","cloud-codex-02","Windows","云 Codex"]},
+        "issue":{"enum":[26,27,28,48,52,53]},
+        "task":{"type":"string","pattern":"^MADK-[0-9]+-R[1-9][0-9]*(-F[1-9][0-9]*)?$"},
+        "url":{"type":"string","pattern":"^https://github[.]com/weiyuzzz/multi-agent-development-kit/issues/[0-9]+#issuecomment-[1-9][0-9]*$"},
+        "version":{"type":"string","format":"date-time"},
+        "requirement":{"const":"仅核对。请回读原派单和最新回执，确认身份、版本、授权与执行位。不得据此接单或启动。"}
+      }
+    }
+  }
+}

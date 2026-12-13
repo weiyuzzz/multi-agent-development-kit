@@ -78,7 +78,13 @@ def report(*, local=False, root=None, expected=None):
             tool = "help_present"
         else:
             tool = "incomplete"
-    return dict(schema_version=1, repository=repo, codex=tool, version=evidence["version"],
-                local_help=[key for key, item in evidence["local"].items()
-                            if item["environment"] == "help_present"],
-                manual=list(MANUAL), execution_authorized=False)
+    return {
+        "schema_version": 1,
+        "repository": repo,
+        "codex": tool,
+        "version": evidence["version"],
+        "local_help": [key for key, item in evidence["local"].items()
+                       if item["environment"] == "help_present"],
+        "manual": list(MANUAL),
+        "execution_authorized": False,
+    }
