@@ -1,13 +1,18 @@
 """Manual demonstration with an in-process client, never displaying handles."""
 
+import argparse
 from contextlib import closing
 from http.client import HTTPConnection
+from pathlib import Path
 
 from . import serve
 
 
 def main():
-    with serve() as demo:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cache-dir", type=Path, help="Existing public progress cache (read only)")
+    args = parser.parse_args()
+    with serve(cache_dir=args.cache_dir) as demo:
         print(f"Listening on http://127.0.0.1:{demo.port}")
         print("Commands: alice | bob | operator | revoke | get /v1/projects/alpha/summary | quit")
         subject = token = None
