@@ -1,0 +1,103 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "worker_id",
+    "account",
+    "issue",
+    "source",
+    "items",
+    "warning",
+    "execution_authorized"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "worker_id": {
+      "enum": [
+        "mac",
+        "cloud-codex-02",
+        null
+      ]
+    },
+    "account": {
+      "enum": [
+        "JohnBrown-31243",
+        "zephyrlin72-source",
+        "weiyuzzz"
+      ]
+    },
+    "issue": {
+      "enum": [
+        26,
+        27,
+        28,
+        48,
+        52,
+        53
+      ]
+    },
+    "source": {
+      "enum": [
+        "cache",
+        "refreshed",
+        "unknown"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "updated_at",
+          "url",
+          "stage",
+          "state",
+          "label"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^MADK-[0-9]+-R[0-9]+(-F[0-9]+)?$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "stage": {
+            "enum": [
+              "candidate",
+              "reserved"
+            ]
+          },
+          "state": {
+            "enum": [
+              "candidate",
+              "reserved",
+              "superseded",
+              "unknown"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "warning": {
+      "type": "string"
+    },
+    "execution_authorized": {
+      "const": false
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
