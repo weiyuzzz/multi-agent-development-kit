@@ -13,6 +13,7 @@ from threading import Lock, Thread
 from madk_core.web_access import Authority, Grant, ReadAPI
 
 from .dashboard import BROWSER_HEADERS, CSP, load_build, same_origin
+from .pairing import FILES, HEADER, PAIR_CSP, PROGRESS, Pairing
 from .progress import read_snapshot
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
@@ -114,7 +115,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response_only(status)
         self.send_header("Content-Type", mime)
         if self.server.files:
-            self.send_header("Content-Security-Policy", CSP)
+            self.send_header(
+                "Content-Security-Policy", PAIR_CSP if getattr(self, "path", "") in FILES else CSP
+            )
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
@@ -129,6 +132,37 @@ class _Handler(BaseHTTPRequestHandler):
         # Also sanitize parser errors and unsupported verbs, including malformed URLs.
         self._reply(405 if code == 501 else 400, _FORBIDDEN)
 
+    def do_POST(self):
+        demo = self.server.demo
+        pairing = demo.pairing
+        if not pairing or self.path not in ("/pair/request", "/pair/logout"):
+            self._reply(405, _FORBIDDEN)
+            return
+        keys = [k.lower() for k in self.headers]
+        logout = self.path == "/pair/logout"
+        allowed = (_HEADERS - {"authorization"}) | BROWSER_HEADERS | {"content-length"}
+        if logout:
+            allowed.add(HEADER.lower())
+        origin = f"http://127.0.0.1:{demo.port}"
+        if (
+            self.requestline != f"POST {self.path} HTTP/1.1"
+            or self.headers.defects
+            or set(keys) - allowed
+            or len(keys) != len(set(keys))
+            or self.headers.get("Content-Length") != "0"
+            or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
+            or self.headers.get("Origin") != origin
+            or self.headers.get("Sec-Fetch-Site") != "same-origin"
+            or not same_origin(self.headers, demo.port)
+        ):
+            self._reply(400, _FORBIDDEN)
+            return
+        if logout:
+            result = {"ok": True} if pairing.logout(self.headers.get(HEADER, "")) else None
+        else:
+            result = pairing.request()
+        self._reply(200 if result else 403, result or _FORBIDDEN)
+
     def do_GET(self):
         demo = self.server.demo
         keys = [k.lower() for k in self.headers]
@@ -136,8 +170,12 @@ class _Handler(BaseHTTPRequestHandler):
         files = self.server.files
         asset = files.get(self.path)
         allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
+        session = self.headers.get(HEADER)
+        if demo.pairing and self.path == PROGRESS and "Authorization" not in self.headers:
+            allowed = allowed | {HEADER.lower()}
         if (
-            (not route and not asset)
+            (session is not None and self.headers.get("Sec-Fetch-Site") != "same-origin")
+            or (not route and not asset)
             or (files and not same_origin(self.headers, demo.port))
             or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
             or self.requestline != f"GET {self.path} {self.request_version}"
@@ -159,7 +197,12 @@ class _Handler(BaseHTTPRequestHandler):
         }
         if detail is not None:
             request["detail_id"] = detail
-        result = demo._read(self.headers.get("Authorization", ""), request)
+        if session is not None:
+            result = (
+                read_snapshot(demo._cache_dir) if demo.pairing.authorized(session) else _FORBIDDEN
+            )
+        else:
+            result = demo._read(self.headers.get("Authorization", ""), request)
         self._reply(403 if "error" in result else 200, result)
 
 
@@ -183,19 +226,30 @@ def _utc_now():
 
 
 @contextmanager
-def serve(*, clock=_utc_now, cache_dir: Path | None = None, web_dist: Path | None = None):
+def serve(
+    *,
+    clock=_utc_now,
+    cache_dir: Path | None = None,
+    web_dist: Path | None = None,
+    browser_session=False,
+):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
-    if web_dist is not None and cache_dir is None:
+    if (web_dist is not None or browser_session) and cache_dir is None:
         raise ValueError("Web mode requires a cache directory")
     files = load_build(web_dist) if web_dist is not None else {}
+    if browser_session:
+        files.update(FILES)
     with _Server(("127.0.0.1", 0), _Handler) as server:
         server.files = files
         server.demo = Demo(server.server_port, clock, cache_dir)
+        server.demo.pairing = Pairing(clock) if browser_session else None
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
         try:
             yield server.demo
         finally:
+            if server.demo.pairing:
+                server.demo.pairing.revoke(close=True)
             server.demo._close()
             server.shutdown()
             thread.join()
