@@ -1,3 +1,4 @@
+import { usePair } from "./ProgressPair";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import Ajv from "ajv/dist/2020";
 import formats from "ajv-formats";
@@ -82,7 +83,7 @@ function Entry({ row, history }: { row: Row; history: boolean }) {
     if (row.draft !== false) notes.add(row.draft ? "草稿" : "草稿状态未知");
     if (Object.values(row.ci).some((s) => s !== "success"))
         notes.add("CI 未全部通过");
-    if (history) notes.add("请重新核对当前状态");
+    if (history) notes.add("请重新核对当前状态，仍需审核");
     if (!row.green && !notes.size) notes.add("报告未确认 CI");
     return (
         <article>
@@ -167,7 +168,22 @@ export function ReviewView({
 }) {
     const input = useRef<HTMLInputElement>(null);
     const [report, set] = useState<Report>();
-    const [invalid, fail] = useState(false);
+    const [invalid, fail] = useState("");
+    const [local, setLocal] = useState(false);
+    const pair = usePair();
+    const allowed =
+        location.protocol === "http:" &&
+        location.hostname === "127.0.0.1" &&
+        !!location.port;
+    const active = useRef<AbortController | null>(null);
+    useEffect(() => {
+        const cancel = () => active.current?.abort();
+        window.addEventListener("pagehide", cancel);
+        return () => {
+            window.removeEventListener("pagehide", cancel);
+            cancel();
+        };
+    }, []);
     const [busy, lock] = useState(false);
     const [old, age] = useState(false);
     useEffect(() => {
@@ -178,23 +194,81 @@ export function ReviewView({
         );
         return () => clearTimeout(timer);
     }, [report]);
-    async function load(file: File) {
+    async function load(file?: File) {
+        if (active.current || busy || (!file && (!allowed || !pair.key())))
+            return;
+        const controller = new AbortController();
+        active.current = controller;
+        const timer = window.setTimeout(() => controller.abort(), 10000);
         lock(true);
         try {
+            let bytes: ArrayBuffer;
+            if (file) bytes = await file.arrayBuffer();
+            else {
+                const response = await fetch(
+                    location.origin + "/v1/projects/madk/reviews",
+                    {
+                        credentials: "omit",
+                        cache: "no-store",
+                        mode: "same-origin",
+                        redirect: "error",
+                        referrerPolicy: "no-referrer",
+                        signal: controller.signal,
+                        headers: { "X-MADK-Session": pair.key() },
+                    },
+                );
+                controller.signal.throwIfAborted();
+                const status = response.headers.get("X-MADK-Review-Status");
+                if (response.status === 403) {
+                    pair.rejected();
+                    fail(
+                        "刷新失败（403）。待审授权未确认、已过期、已撤销或权限不符。",
+                    );
+                    return;
+                }
+                if (response.status === 503) {
+                    fail(
+                        status === "stale"
+                            ? "报告已过期（503），请在本机重新发布。"
+                            : "报告不可用（503），请检查发布目录和报告完整性。",
+                    );
+                    return;
+                }
+                if (
+                    response.status !== 200 ||
+                    status !== "fresh" ||
+                    response.headers.get("X-MADK-Review-Max-Age") !== "300"
+                )
+                    throw Error();
+                bytes = await response.arrayBuffer();
+            }
+            controller.signal.throwIfAborted();
             const data = parse(
-                new TextDecoder("utf-8", { fatal: true }).decode(
-                    await file.arrayBuffer(),
-                ),
+                new TextDecoder("utf-8", { fatal: true }).decode(bytes),
             );
-            age(
+            const expired =
                 !!data.observed_at &&
-                    Date.now() - Date.parse(data.observed_at) >= 300000,
-            );
+                Date.now() - Date.parse(data.observed_at) >= 300000;
+            if (!file) {
+                if (expired || !data.observed_at || data.error) {
+                    fail("本机报告已过期或不完整，请重新发布。");
+                    return;
+                }
+                pair.confirmed();
+            }
+            age(expired);
             set(data);
-            fail(false);
+            setLocal(!file);
+            fail("");
         } catch {
-            fail(true);
+            fail(
+                file
+                    ? "导入失败，请检查报告结构、仓库、编号和观测时间。"
+                    : "刷新失败，请检查本机服务、--review-dir 参数及报告格式。",
+            );
         } finally {
+            window.clearTimeout(timer);
+            active.current = null;
             lock(false);
         }
     }
@@ -232,10 +306,62 @@ export function ReviewView({
                         </button>
                     </div>
                     <p>仅在本机读取。CI 通过不代表审核批准。</p>
+                    {allowed && (
+                        <div className="rvPair">
+                            <div>
+                                <strong>待审报告配对</strong>
+                                <p>
+                                    与进度授权互斥。仅手动读取已发布报告，不触发
+                                    GitHub 同步。
+                                </p>
+                                {!pair.code ? (
+                                    <p>在私人终端输入 pair，再申请待审配对。</p>
+                                ) : pair.code === "active" ? (
+                                    <p>
+                                        待审授权自终端确认起有效 60
+                                        秒，刷新不续期。
+                                    </p>
+                                ) : (
+                                    <p>
+                                        核对码 <b>{pair.code}</b>。请在终端输入
+                                        confirm-reviews，核对并输入此码，再刷新待审报告。
+                                    </p>
+                                )}
+                                {pair.notice && (
+                                    <p aria-live="polite">{pair.notice}</p>
+                                )}
+                            </div>
+                            <div className="rvPairActions">
+                                {!pair.code ? (
+                                    <button
+                                        disabled={busy || pair.working}
+                                        onClick={pair.request}
+                                    >
+                                        申请待审配对
+                                    </button>
+                                ) : (
+                                    <>
+                                        <button
+                                            disabled={busy}
+                                            onClick={() => void load()}
+                                        >
+                                            刷新待审报告
+                                        </button>
+                                        <button
+                                            disabled={busy}
+                                            onClick={pair.logout}
+                                        >
+                                            退出配对
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    )}
                     {invalid && (
                         <p role="alert">
-                            导入失败，请检查报告结构、仓库、编号和观测时间。
-                            {report && "仍显示上次有效报告。"}
+                            {invalid}
+                            {report && "仍显示上次有效报告。仅供历史参考。"}
                         </p>
                     )}
                     {!report ? (
@@ -247,11 +373,27 @@ export function ReviewView({
                         <>
                             <div className="rvMeta" aria-live="polite">
                                 <strong>{report.repository}</strong>
+                                <p className="rvSource">
+                                    {local
+                                        ? "来源：本机服务"
+                                        : "来源：本地文件"}
+                                </p>
                                 <p>
                                     {report.source === "live"
                                         ? "公开查询"
                                         : "缓存导出"}{" "}
-                                    · 观测时间 {report.observed_at ?? "未知"}
+                                    · 观测时间{" "}
+                                    {report.observed_at ? (
+                                        <time dateTime={report.observed_at}>
+                                            {new Date(report.observed_at)
+                                                .toISOString()
+                                                .slice(0, 19)
+                                                .replace("T", " ")}{" "}
+                                            UTC
+                                        </time>
+                                    ) : (
+                                        "未知"
+                                    )}
                                 </p>
                                 {old && (
                                     <p>
@@ -278,6 +420,7 @@ export function ReviewView({
                                     key={row.pr}
                                     row={row}
                                     history={
+                                        !!invalid ||
                                         old ||
                                         !!report.error ||
                                         report.source === "cache"
