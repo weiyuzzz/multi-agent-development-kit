@@ -39,6 +39,15 @@ try {
         expect(status).toBe(200);
         expect(snapshot).toEqual(expected);
     }
+    // Observe only the request mode, never persist headers or request bodies.
+    await page.evaluate(() => {
+        const original = window.fetch;
+        window.refreshModes = [];
+        window.fetch = (url, init) => {
+            window.refreshModes.push(init?.credentials);
+            return original(url, init);
+        };
+    });
     async function refresh(status) {
         await page.getByRole("button", {name: "从本机刷新"}).click();
         await page.locator("#gpPassword").fill(grant);
@@ -50,6 +59,7 @@ try {
     await expect(page.getByText("来源：本机缓存")).toBeVisible();
     await expect(page.getByText("synthetic")).toBeVisible();
     await refresh(403);
+    expect(await page.evaluate(() => window.refreshModes)).toEqual(["omit", "omit"]);
     await expect(page.getByRole("alert")).toContainText("仍显示上次有效结果");
     await expect(page.getByText("synthetic")).toBeVisible();
     console.log("UI refresh 200, revoked 403, previous row retained");
