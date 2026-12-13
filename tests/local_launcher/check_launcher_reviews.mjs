@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { chromium } from "../../web/node_modules/@playwright/test/index.mjs";
+import { chromium, expect } from "../../web/node_modules/@playwright/test/index.mjs";
 
 const lines = createInterface({input:process.stdin})[Symbol.asyncIterator]();
 const origin = "http://127.0.0.1:" + (await lines.next()).value;
@@ -56,6 +56,44 @@ try {
     const logout = page.waitForResponse(origin+"/pair/logout");
     await page.locator("#exit").click();
     ensure((await logout).status()===200 && (await read(exitKey))[0]===403);
+    stage = "review page pairing";
+    const dashboard = await browser.newPage();
+    dashboard.setDefaultTimeout(7000);
+    await dashboard.goto(origin);
+    const button = name => dashboard.getByRole("button", {name, exact:true});
+    await button("待审 PR").click();
+    await terminal("pair");
+    await button("申请待审配对").click();
+    const code = await dashboard.locator(".rvPair b").innerText();
+    ensure(/^[0-9]{8}$/.test(code));
+    await terminal("review " + code);
+
+    async function refresh(status) {
+        const response = dashboard.waitForResponse(origin + "/v1/projects/madk/reviews");
+        await button("刷新待审报告").click();
+        ensure((await response).status() === status);
+    }
+    async function checkRow() {
+        await expect(dashboard.locator(".rvSource")).toContainText("本机服务");
+        await expect(dashboard.getByRole("link", {name:"PR #7", exact:true})).toBeVisible();
+        const head = dashboard.locator("code");
+        await expect(head).toBeVisible();
+        await expect(head).toHaveText("a".repeat(40));
+    }
+    stage = "review page refresh";
+    await refresh(200);
+    await checkRow();
+    await expect(dashboard.getByRole("alert")).toHaveCount(0);
+    stage = "review page revoked";
+    await terminal("revoke");
+    await refresh(403);
+    const alert = dashboard.getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("刷新失败（403）");
+    await expect(alert).toContainText("仍显示上次有效报告。仅供历史参考。");
+    await checkRow();
+    await dashboard.close();
+
     stage = "expiry";
     const expiring = await pair();
     ensure((await read(expiring))[0]===200);

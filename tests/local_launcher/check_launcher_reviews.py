@@ -42,6 +42,7 @@ def main():
 
         change(b"publish")
         run(cache, reports=reports, change=change)
+        print("Review page: PR #7, full HEAD verified, refresh 200, revoked 403, history retained")
         print("Chromium + PTY review isolation, replacement, invalidation and shutdown passed")
 
 

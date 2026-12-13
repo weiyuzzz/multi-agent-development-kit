@@ -42,3 +42,12 @@ python -m pytest -q tests/local_launcher tests/web_read_api
 python tests/local_launcher/check_launcher_reviews.py
 python tests/local_launcher/check_launcher_pairing.py
 ```
+
+### 待审页实测记录
+
+2026-12-13，在 Linux、Chromium 156 上运行上述两条浏览器命令，均通过。基线为 `620ad2f`。第一条命令将合成缓存批量导出到独立报告目录，打开工作台的「待审 PR」页，在终端执行 `pair`，从页面申请待审配对，再用 `confirm-reviews` 确认页面核对码。
+
+- 点击「刷新待审报告」收到 HTTP 200。来源显示「本机服务」，页面显示 PR #7 和完整 HEAD `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`。
+- 终端执行 `revoke` 后再次刷新收到 HTTP 403。页面显示「仍显示上次有效报告。仅供历史参考。」，原 PR 编号和完整 HEAD 仍可见。
+
+上述编号和 HEAD 仅为本地夹具数据。脚本不访问真实 PR，也不输出核对码。
