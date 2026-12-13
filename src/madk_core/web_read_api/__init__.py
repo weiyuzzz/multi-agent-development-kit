@@ -16,11 +16,13 @@ from .dashboard import BROWSER_HEADERS, CSP, load_build, same_origin
 from .pairing import FILES, HEADER, PAIR_CSP, PROGRESS, Pairing
 from .progress import read_snapshot
 from .reviews import MAX_AGE, REVIEWS, read_reviews
+from .status import read_status
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 _ROUTE = re.compile(
     rf"/v1/projects/({_ID})/(summary|progress|agents|workers|assignments|sessions)(?:/({_ID}))?"
 )
+_STATUS_ROUTE = re.compile(rf"/v1/projects/({_ID})/(status|workers|assignments)(?:/({_ID}))?")
 _HEADERS = {"host", "authorization", "accept", "accept-encoding", "user-agent", "connection"}
 _FORBIDDEN = {"schema_version": "1.0", "error": "forbidden"}
 _TTL = timedelta(seconds=60)
@@ -40,26 +42,16 @@ def _snapshot():
     return rows
 
 
-class Demo:
-    """Trusted console controls. No HTTP endpoints for provisioning or login."""
-
-    def __init__(self, port, clock, cache_dir=None):
-        self._cache_dir = cache_dir
+class _Handles:
+    def __init__(self, port, authority):
         self.port = port
+        self._auth = authority
         self._lock = Lock()
-        self._auth = Authority(leaders={"alpha": "alice", "beta": "bob"}, clock=clock)
-        for name, project in (("alice", "alpha"), ("bob", "beta")):
-            self._auth.provision(name, Grant("leader", frozenset({project})))
-        projects = {"alpha", "beta"}
-        if cache_dir is not None:
-            projects.add("madk")
-        self._auth.provision("operator", Grant("admin", frozenset(projects)))
-        self._api = ReadAPI(self._auth, _snapshot())
         self._sessions = {}
         self._closed = False
 
     def grant(self, subject: str) -> str:
-        """Issue one short-lived opaque handle per synthetic subject, rotating on reuse."""
+        """Issue one short-lived opaque handle per verified subject, rotating on reuse."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("closed")
@@ -91,6 +83,41 @@ class Demo:
             session = next(
                 (s for t, s in self._sessions.values() if secrets.compare_digest(t, match[1])), None
             )
+        try:
+            return self._query(session, request) or _FORBIDDEN
+        except Exception:  # noqa: BLE001
+            # Clock and data-source failures may contain private details.
+            return _FORBIDDEN
+
+
+class _Status(_Handles):
+    _route = _STATUS_ROUTE
+
+    def __init__(self, port, authority, load_snapshot):
+        super().__init__(port, authority)
+        self._load_snapshot = load_snapshot
+
+    def _query(self, session, request):
+        return read_status(self._auth, self._load_snapshot, session, request)
+
+
+class Demo(_Handles):
+    """Trusted console controls. No HTTP endpoints for provisioning or login."""
+
+    _route = _ROUTE
+
+    def __init__(self, port, clock, cache_dir=None):
+        self._cache_dir = cache_dir
+        super().__init__(port, Authority(leaders={"alpha": "alice", "beta": "bob"}, clock=clock))
+        for name, project in (("alice", "alpha"), ("bob", "beta")):
+            self._auth.provision(name, Grant("leader", frozenset({project})))
+        projects = {"alpha", "beta"}
+        if cache_dir is not None:
+            projects.add("madk")
+        self._auth.provision("operator", Grant("admin", frozenset(projects)))
+        self._api = ReadAPI(self._auth, _snapshot())
+
+    def _query(self, session, request):
         if request["resource"] == "progress":
             if self._cache_dir is None or request["project_id"] != "madk" or "detail_id" in request:
                 return _FORBIDDEN
@@ -170,7 +197,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         demo = self.server.demo
         keys = [k.lower() for k in self.headers]
-        route = _ROUTE.fullmatch(self.path)
+        route = demo._route.fullmatch(self.path)
         files = self.server.files
         asset = files.get(self.path)
         allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
@@ -260,11 +287,28 @@ def serve(
     files = load_build(web_dist) if web_dist is not None else {}
     if browser_session:
         files.update(FILES)
+    with _listen(
+        lambda port: Demo(port, clock, cache_dir), files, clock, review_dir, browser_session
+    ) as demo:
+        yield demo
+
+
+@contextmanager
+def serve_status(*, authority: Authority, load_snapshot):
+    """Serve status only. The host owns authentication and snapshot acquisition."""
+    with _listen(
+        lambda port: _Status(port, authority, load_snapshot), {}, None, None, False
+    ) as api:
+        yield api
+
+
+@contextmanager
+def _listen(factory, files, clock, review_dir, browser_session):
     with _Server(("127.0.0.1", 0), _Handler) as server:
         server.review_dir = review_dir
         server.clock = clock
         server.files = files
-        server.demo = Demo(server.server_port, clock, cache_dir)
+        server.demo = factory(server.server_port)
         server.demo.pairing = Pairing(clock) if browser_session else None
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
