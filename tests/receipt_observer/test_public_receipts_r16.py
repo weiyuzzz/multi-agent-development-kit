@@ -143,3 +143,53 @@ def test_blocked_offline_and_failed_refresh(tmp_path, capsys):
         == 0
     )
     assert "缓存历史" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "pr,sha",
+    [
+        (119, "c9816da0e4375b2b867c0327f0168ee9e82fc06d"),
+        (124, "935cde1006c71f0c3f427a3f3b8481afa5b38b09"),
+    ],
+)
+def test_cloud_stop_comma(tmp_path, pr, sha):
+    rows = chain(True)
+    rows[-1]["body"] = (
+        rows[-1]["body"].split("已交付")[0]
+        + f"已交付并停工，执行位腾空，未操作正式租约。Draft PR #{pr} 已回读，HEAD {sha}。"
+    )
+    report = scan(tmp_path, rows, True)
+    assert report["status"] == "observed"
+    assert report["receipts"][-1]["pr"] == pr
+    assert report["receipts"][-1]["sha"] == sha
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [" · PR #13", "\nDraft PR #13", "\n交付 PR #13", "\n另有交付 PR #13", "\n完整提交 " + "c" * 40],
+)
+def test_conflicting_delivery_fields(tmp_path, extra):
+    rows = chain()
+    lines = rows[-1]["body"].splitlines()
+    rows[-1]["body"] = lines[0] + extra + "\n" + lines[1]
+    assert scan(tmp_path, rows)["status"] == "unknown"
+
+
+def test_mac_report_examples_are_not_delivery_fields(tmp_path):
+    rows = chain()
+    rows[-1]["body"] = (
+        rows[-1]["body"].replace("PR #12 ", "PR #121 ")
+        + "\n实测 PR #114 与 PR #110。\n> Draft PR #999"
+    )
+    result = scan(tmp_path, rows)
+    assert result["status"] == "observed"
+    assert result["receipts"][-1]["pr"] == 121
+
+
+@pytest.mark.parametrize(
+    "replacement", ["已交付并停工中，", "已交付并停工,", "DELIVERED，", "已交付并停工了，"]
+)
+def test_cloud_near_matches(tmp_path, replacement):
+    rows = chain(True)
+    rows[-1]["body"] = rows[-1]["body"].replace("已交付并停工。", replacement)
+    assert scan(tmp_path, rows, True)["status"] == "unknown"

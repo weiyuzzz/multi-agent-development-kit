@@ -43,7 +43,7 @@ MAC_LINE = re.compile(
 )
 CLOUD_LINE = re.compile(
     r"^cloud-codex-02 · 云 Linux · (cc02-[A-Za-z0-9_-]+) · (MADK-53-R[1-9][0-9]*(?:-F[1-9][0-9]*)?)"
-    r" · [A-Za-z0-9._/-]+ · (ACCEPTED|BLOCKED|DELIVERED|STOPPED|已交付并停工)(?:。| · |$)"
+    r" · [A-Za-z0-9._/-]+ · (ACCEPTED|BLOCKED|DELIVERED|STOPPED|已交付并停工)(?:。| · |$|(?<=已交付并停工)，)"
 )
 
 
@@ -98,7 +98,26 @@ def _evidence(comment, kind):
         kinds.append("STOPPED")
     record = {"comment_id": comment["id"], "statements": kinds}
     if kind == "DELIVERED":
-        prs = set(re.findall(r"\bPR #([1-9][0-9]{0,9})(?![0-9])", body))
+        # The delivery header and explicit fields identify the submitted PR.
+        # Narrative examples in the report may cite unrelated PRs.
+        header, *details = body.splitlines()
+        prs = set(re.findall(r"\bPR #([1-9][0-9]{0,9})(?![A-Za-z0-9_])", header))
+        for line in details:
+            if line.lstrip().startswith(">"):
+                continue
+            prs.update(
+                re.findall(
+                    r"(?:本次交付|交付|Draft )\s*(?:Draft )?PR[：: ]+#([1-9][0-9]{0,9})(?![A-Za-z0-9_])",
+                    line,
+                )
+            )
+            field = re.match(
+                r"^\s*(?:[-*] )?(?:交付|本次交付)?\s*(?:Draft )?PR[：: ]+"
+                r"#([1-9][0-9]{0,9})(?![A-Za-z0-9_])",
+                line,
+            )
+            if field:
+                prs.update(re.findall(r"#([1-9][0-9]{0,9})(?![A-Za-z0-9_])", line))
         commits = set(re.findall(r"(?:完整提交|HEAD) [`]?([0-9a-f]{40})(?![0-9a-f])", body))
         if len(prs) == len(commits) == 1:
             record.update(pr=int(prs.pop()), sha=commits.pop())
