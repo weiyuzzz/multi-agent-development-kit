@@ -112,7 +112,14 @@ summary{padding-left:12px;padding-right:32px}
 """
 
 
-def page(panels):
+def page(panels, *, github=False):
+    source = "GitHub · 私有只读快照" if github else "模拟环境 · 只读快照"
+    note = (
+        "Active 表示派单类型，不证明正在执行。仅统计已登记且非当前 Leader 的成员，"
+        "不含待注册账号。无心跳时在线人数仅计已确认者，注册和交接不证明会话停止或租约释放。"
+        if github
+        else "在线状态以查询时的心跳为准，心跳过期不能证明任务已停止。"
+    )
     options = "".join(f"<option>{escape(project)}</option>" for project in panels)
     digest = b64encode(sha256(SCRIPT.encode()).digest()).decode()
     return f"""<!doctype html>
@@ -122,8 +129,8 @@ def page(panels):
 <title>MADK · 状态总览</title><style>{STYLE}</style></head><body>
 <nav aria-label="项目选择"><div><span class="brand">
 <svg viewBox="0 0 36 32" fill="#ed542b" aria-hidden="true"><path d="M0 28V13L9 4v15zm12 0V4l7 7 7-7v10l-7 7-3-3v6zm17-24 7 7v17l-7-7z"/></svg>
-MADK</span><span class="title">状态总览</span><small>模拟环境 · 只读快照</small>
+MADK</span><span class="title">状态总览</span><small>{source}</small>
 <label>项目<select aria-label="项目" id="projects">{options}</select></label></div></nav>
 <main><noscript>请启用 JavaScript 查看本地快照。</noscript>{"".join(panels.values())}
-<footer>历史快照 · 展开各行查看详情。在线状态以查询时的心跳为准，心跳过期不能证明任务已停止。</footer>
+<footer>历史快照 · 展开各行查看详情。{note}</footer>
 </main><script>{SCRIPT}</script></body></html>"""
