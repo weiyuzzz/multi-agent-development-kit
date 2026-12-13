@@ -1,4 +1,34 @@
-# MADK-24-R1 服务端授权离线验证
+# Token Broker 第一期
+
+[ADR-0010](../decisions/ADR-0010-token-broker.md) 记录信任边界、签发与分发流程、威胁和失败处理。下方 R1 是原有离线模型。服务端实现位于 `madk_core.token_broker.server`，不通过 CLI 暴露，也未部署。
+
+## 本地验证
+
+在隔离开发环境执行以下命令。签名测试临时生成 RSA 密钥，只在内存中验签。其余测试模拟 GitHub，未使用真实安装。
+
+```sh
+python -m pip install -e '.[dev,yaml]' cryptography
+python -m pytest -q tests/token_broker
+```
+
+服务端单独安装 cryptography。缺少该依赖时签发失败，普通 CLI 不需要它。以下函数仅供可信服务端组合入口调用。参数来自已验证的服务端安装清单和密钥管理器。禁止将函数暴露为 Worker 接口。
+
+```python
+from madk_core.github_adapter import GitHubProjectAdapter
+from madk_core.token_broker.server import ServerBroker
+
+
+def connect(grant, canonical_names, app_id, rsa_key):
+    broker = ServerBroker(grant, canonical_names, app_id, rsa_key)
+    project = canonical_names[grant.project_repository_id]
+    return broker, GitHubProjectAdapter(broker.client, project)
+```
+
+`grant` 为下述 Installation，`canonical_names` 将每个授权数字 ID 映射到唯一的 owner/repo。主机保留 broker 以便撤销。只将经过过滤的操作结果返回 Worker。服务端只允许仓库元数据、项目 .madk/ Contents、业务 Issue 与评论、父子关系读取、分支、提交和 compare，以及身份探测。拒绝 PR 接口、任意 URL 和未纳入白名单的操作。不能用手动 CLI 令牌兜底。
+
+上线前须完成 #23 清单，并确认显式 metadata 读的签发请求、selected、repositories、permissions 和过期时间的实际返回格式。缺失或不一致即拒绝。跨安装项目、授权变更通知、限流恢复和持久审计仍待决。
+
+## MADK-24-R1 服务端授权离线验证
 
 在安装本分支开发依赖的仓库根目录运行：
 
@@ -22,13 +52,6 @@ python -m pytest -q tests/token_broker
 - 模型假设进程代码可信，无法抵御进程内任意代码执行或恶意签发器。真实部署需隔离 Worker，仅服务端持有私钥、JWT 和安装令牌。本轮无签名、网络传输、持久化或生产鉴权。没有新增存储格式。
 - 签发器只登记自己生成的对象。每次调用校验安装、票据身份、作用域与有效期。两客户端分开缓存，单 Broker 串行刷新。有效期一小时，最后 60 秒内刷新，刷新失败清除缓存并拒绝，不使用旧值。时钟倒退、撤销、授权对象替换均拒绝。恢复需可信入口重新核实授权。拒绝仅记录固定文本，成功仅记录白名单操作名。禁止记录请求正文、异常原文、请求头及局部变量。
 - 选择固定操作路由以约束混用和任意 URL。权限误配、身份冒用、过期缓存与异常泄露均有离线测试。跨进程撤销传播、撤销与在途请求竞态、持久审计、真实 API 的拒绝行为尚未验证。
-
-## 现有适配器接入契约（后续工作）
-
-1. 保留手动用户令牌 CLI 路径。托管入口须先完成调用者认证、项目成员及角色授权，从服务端可信记录解析仓库 ID，并验证当前仓库名和安装归属。业务配置只能缩小访问范围。名称转移、重定向或身份无法核对时拒绝。
-2. GitHubProjectAdapter 当前共享一个 GitHubClient，未来须先拆分。配置、注册表、Session、事件分区、快照和工件走 project。Issue 及评论、分支、提交与祖先检查走 business。只由服务端从操作名构造固定端点，校验路径、分页及目标。禁止回退到组合权限客户端。
-3. 真实签发时明确传 repository_ids 和 permissions，检查返回的有效范围、到期时间和安装状态。Metadata 读按 GitHub 基线核对。仅把同一次签发的客户端及其 broker_verified_installation_id 成对交给可信适配器。刷新时整体替换。Observation 不能作为身份凭证。保留现有用户身份冲突拒绝，以及 Agent 凭据和角色核验。仓库枚举不能证明安装 ID。
-4. 撤销、授权变化或缺少上下文时停止使用缓存，写入结果不明时先核对远端，不自动重发。真实接入以 #23 验收为前提。
 
 ## #23 一次性环境实测清单（全部待验证）
 

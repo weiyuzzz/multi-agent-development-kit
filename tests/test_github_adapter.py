@@ -4,6 +4,7 @@ import hashlib
 import json
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 from urllib.parse import unquote
 
 from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
@@ -322,13 +323,10 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def make_installation_adapter(self, installation_id: int = 987654) -> GitHubProjectAdapter:
-        return GitHubProjectAdapter(
-            self.client,
-            PROJECT_REPOSITORY,
-            config_path=".madk/project.json",
-            agents_path=".madk/agents.json",
-            broker_verified_installation_id=installation_id,
+        self.enterContext(
+            patch("madk_core.github_adapter.installation_for", return_value=installation_id)
         )
+        return self.adapter
 
     def allow_business_repositories(self, *repositories: str) -> None:
         config_file = self.client.files[(PROJECT_REPOSITORY, ".madk/project.json")]
@@ -1074,7 +1072,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(actor["authenticated_identity_id"], 987654)
 
     def test_installation_adapter_rejects_invalid_broker_verified_identity(self) -> None:
-        for invalid_id in (True, False, 0, -1, "987654"):
+        for invalid_id in (True, False, 0, -1, "987654", 987654):
             with self.subTest(installation_id=invalid_id):
                 with self.assertRaises(ValueError):
                     GitHubProjectAdapter(
