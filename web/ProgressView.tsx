@@ -3,6 +3,7 @@ import { ArrowLeft, FileInput } from "lucide-react";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import schema from "../schemas/public-progress/snapshot.schema.json";
+import { ProgressDiff, useProgressDiff } from "./ProgressDiff";
 import "./progress.css";
 
 type Item = {
@@ -12,7 +13,7 @@ type Item = {
     state: "open";
     head_sha?: string;
 };
-type Snapshot = {
+export type Snapshot = {
     repository: string;
     status: "fresh" | "stale" | "unknown";
     complete: boolean;
@@ -226,6 +227,7 @@ export function ProgressView({
     mode: ReactNode;
     leave: () => void;
 }) {
+    const { record, result } = useProgressDiff();
     const [view, setView] = useState<Snapshot>();
     const [error, setError] = useState("");
     const [local, setLocal] = useState(false);
@@ -307,10 +309,11 @@ export function ProgressView({
             const data = parse(
                 new TextDecoder("utf-8", { fatal: true }).decode(bytes),
             );
-            setExpired(
+            const tooOld =
                 !!data.observed_at &&
-                    Date.now() - Date.parse(data.observed_at) >= ttl,
-            );
+                Date.now() - Date.parse(data.observed_at) >= ttl;
+            record(data, !input, tooOld);
+            setExpired(tooOld);
             setView(data);
             setLocal(!input);
         } catch {
@@ -461,6 +464,7 @@ export function ProgressView({
                                 </p>
                             )}
                         </div>
+                        <ProgressDiff result={result} expired={expired} />
                         <Navigation view={view} />
                     </>
                 )}
