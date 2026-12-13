@@ -1,0 +1,74 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+from time import sleep
+
+import pytest
+
+from madk_core.process_pilot import pilot
+from madk_core.session_control import Command, Target
+
+TARGET = Target("project", "cloud-codex-02", "R5", "one")
+
+
+def cmd(action, key=None):
+    return Command(TARGET, key or action, "direct", action)
+
+
+def test_parallel_and_replay():
+    other = replace(TARGET, assignment_id="other", session_id="two")
+    with pilot(TARGET) as a, pilot(other) as b:
+        assert a.directory != b.directory
+        with pytest.raises(ValueError):
+            a.request(replace(cmd("pause"), target=replace(TARGET, session_id="two")))
+        with pytest.raises(ValueError):
+            a.request(cmd("run"))
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(a.request, [cmd("pause")] * 8))
+        assert len(set(results)) == 1
+        assert results[0][0] == "paused"
+        sleep(0.15)
+        assert a.request(cmd("progress")) == results[0]
+        assert b.request(Command(other, "1", "leader", "progress"))[1] > 0
+        with pytest.raises(ValueError):
+            a.request(cmd("resume", "pause"))
+        a.request(cmd("resume"))
+        sleep(0.15)
+        assert a.request(cmd("progress", "later"))[1] > results[0][1]
+        assert a.request(cmd("stop")) == a.request(cmd("stop"))
+        assert a.state == "exited" and a.child.returncode == 0
+    for task in (a, b):
+        assert task.child.poll() is not None
+        assert not Path(task.directory).exists()
+
+
+def test_missing_ack(monkeypatch):
+    from queue import Queue
+
+    with pilot(TARGET) as task:
+        monkeypatch.setattr(task, "_replies", Queue())
+        with pytest.raises(TimeoutError):
+            task.request(cmd("pause"), timeout=0.02)
+        assert task.state == "unknown"
+        with pytest.raises(ValueError):
+            task.request(cmd("pause"))
+    assert task.child.returncode is not None
+    assert not Path(task.directory).exists()
+
+
+def test_disconnect():
+    with pilot(TARGET) as task:
+        task.child.kill()
+        task.child.wait()
+        with pytest.raises((OSError, RuntimeError)):
+            task.request(cmd("stop"))
+        assert task.state == "unknown"
+
+
+def test_interrupt():
+    with pytest.raises(KeyboardInterrupt):
+        with pilot(TARGET) as task:
+            task.request(cmd("pause"))
+            raise KeyboardInterrupt
+    assert task.child.returncode == 3 and task.state == "unknown"
+    assert not Path(task.directory).exists()
