@@ -16,6 +16,7 @@ from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
 from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
 from .models import OwnershipEvent
+from .token_broker.server import installation_for
 
 _LEGACY_EVENT_PATH = ".madk/events/events.jsonl"
 _EVENT_MANIFEST_PATH = ".madk/events/manifest.json"
@@ -59,16 +60,8 @@ class GitHubProjectAdapter:
         self.project_branch = project_branch
         self.config_path = config_path
         self.agents_path = agents_path
-        if broker_verified_installation_id is not None and (
-            isinstance(broker_verified_installation_id, bool)
-            or not isinstance(broker_verified_installation_id, int)
-            or broker_verified_installation_id <= 0
-        ):
-            raise ValueError("broker_verified_installation_id must be a positive integer")
-        # This value is trusted in-process context from the token broker that minted
-        # this exact token. Never populate it from CLI, environment, Agent input, or
-        # repository configuration.
-        self.broker_verified_installation_id = broker_verified_installation_id
+        if broker_verified_installation_id is not None:
+            raise ValueError("Installation identity requires a broker client")
         if max_conflict_retries < 1:
             raise ValueError("max_conflict_retries must be at least one")
         if not 512 <= event_partition_size_bytes <= 512_000:
@@ -162,6 +155,7 @@ class GitHubProjectAdapter:
         asserted_actor_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         registry = self.load_agents_registry()
+        installation = installation_for(self.client, self.project_repository)
         github_user_unavailable = False
         try:
             github_user = self.client.get_json("/user")
@@ -177,7 +171,7 @@ class GitHubProjectAdapter:
         if not github_user_unavailable:
             if not isinstance(github_user, dict):
                 raise PolicyViolation("GitHub returned an invalid authenticated user payload")
-            if self.broker_verified_installation_id is not None:
+            if installation is not None:
                 raise PolicyViolation(
                     "The token authenticated as a GitHub user, but broker-verified "
                     "installation context was supplied; refusing the identity mismatch"
@@ -188,7 +182,7 @@ class GitHubProjectAdapter:
                 "login": github_user.get("login"),
             }
         else:
-            if self.broker_verified_installation_id is None:
+            if installation is None:
                 raise PolicyViolation(
                     "GitHub token did not authenticate as a user and no broker-verified "
                     "App installation ID was supplied. The manual CLI supports "
@@ -197,7 +191,7 @@ class GitHubProjectAdapter:
                 )
             github_identity = {
                 "type": "installation",
-                "id": self.broker_verified_installation_id,
+                "id": installation,
             }
 
         actor = resolve_authenticated_agent(registry, github_identity, actor_credential)
@@ -1004,6 +998,7 @@ class GitHubProjectAdapter:
         if packet["project_id"] != config["project_id"]:
             raise PolicyViolation("Assignment Packet project_id does not match Project MADK configuration")
 
+        self.delivery_repository(packet, config)
         issue_ref = packet["issue_ref"]
         issue = self.get_issue(issue_ref, allow_closed=False)
         if issue.get("state") != "open":
@@ -1020,6 +1015,8 @@ class GitHubProjectAdapter:
             payload={
                 "issue_ref": issue_ref,
                 "assignment_type": packet["assignment_type"],
+                **({"delivery_repository": packet["delivery_repository"]}
+                   if "delivery_repository" in packet else {}),
                 "branch": packet["branch"],
                 "points": packet["points"],
                 "preferred_worker_agent_id": packet.get("preferred_worker_agent_id"),
@@ -1086,7 +1083,9 @@ class GitHubProjectAdapter:
         if (expected_worker is not None and packet.get("preferred_worker_agent_id") != expected_worker
                 or expected_project is not None and packet["project_id"] != expected_project):
             raise PolicyViolation("Assignment does not belong to this Worker")
-        self._require_ownership_event("assignment.created", assignment_id, issue_ref)
+        event = self._require_ownership_event("assignment.created", assignment_id, issue_ref)
+        if event["payload"].get("delivery_repository") != packet.get("delivery_repository"):
+            raise ConflictError("Assignment delivery repository differs from ownership event")
         self._assert_marker_comments_consistent(
             issue_ref,
             f"<!-- madk:assignment:{assignment_id} -->",
@@ -1110,30 +1109,14 @@ class GitHubProjectAdapter:
         issue_ref = report["issue_ref"]
         self.get_issue(issue_ref, allow_closed=True)
 
-        assignment_path = f".madk/assignments/{report['assignment_id']}.json"
         try:
-            assignment_file = self.client.get_contents(
-                self.project_repository, assignment_path, ref=self.project_branch
-            )
+            assignment_packet = self.get_assignment_packet(issue_ref, report["assignment_id"])
         except NotFoundError as exc:
             raise PolicyViolation(
                 f"Cannot publish handoff for unknown Assignment {report['assignment_id']}"
             ) from exc
-        try:
-            assignment_packet = json.loads(assignment_file.content)
-        except json.JSONDecodeError as exc:
-            raise PolicyViolation(
-                f"Stored Assignment Packet {report['assignment_id']} is invalid JSON"
-            ) from exc
-        if not isinstance(assignment_packet, dict):
-            raise PolicyViolation(
-                f"Stored Assignment Packet {report['assignment_id']} must be an object"
-            )
-        _validate_assignment_packet(assignment_packet)
         if assignment_packet["project_id"] != config["project_id"]:
             raise PolicyViolation("Stored Assignment Packet belongs to another project")
-        if assignment_packet["issue_ref"] != issue_ref:
-            raise PolicyViolation("Handoff Issue reference does not match its Assignment Packet")
         if assignment_packet["branch"] != report["branch"]:
             raise PolicyViolation("Handoff branch does not match its Assignment Packet")
         if assignment_packet.get("created_by_leader") != config["leader"]["agent_id"]:
@@ -1158,7 +1141,7 @@ class GitHubProjectAdapter:
             actor=actor,
         )
 
-        repository, _, _ = self._resolve_issue_ref(issue_ref)
+        repository = self.delivery_repository(assignment_packet, config)
         checkpoint_sha = report["checkpoint_commit"]
         commit = self.client.get_json(
             f"/repos/{_quote_repo(repository)}/commits/{quote(checkpoint_sha, safe='')}"
@@ -1275,6 +1258,9 @@ class GitHubProjectAdapter:
         if not previous or previous == worker:
             raise PolicyViolation("Expected a different previous Worker")
 
+        repository = self.delivery_repository(old, config)
+        if self.delivery_repository(new, config).casefold() != repository.casefold():
+            raise PolicyViolation("Transfer cannot change delivery repository")
         for packet in (old, new):
             if (
                 packet["project_id"] != config["project_id"]
@@ -1297,7 +1283,7 @@ class GitHubProjectAdapter:
                 raise ConflictError("Incomplete Issue publication. Reconcile comments first.")
 
         head, _ = self._verify_checkpoint_branch_ancestry(
-            issue_ref.split("#")[0], report["branch"], report["checkpoint_commit"]
+            repository, report["branch"], report["checkpoint_commit"]
         )
         if head != report["checkpoint_commit"]:
             raise ConflictError("Remote tip moved or checkpoint is abbreviated")
@@ -1442,7 +1428,7 @@ class GitHubProjectAdapter:
         issue_ref: str,
         *,
         child_id: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         matches = [
             event for event in self.read_events()
             if event.get("event_type") == event_type
@@ -1459,6 +1445,19 @@ class GitHubProjectAdapter:
             raise ConflictError(
                 f"Multiple authoritative {event_type} Ownership Events reference {aggregate_id}"
             )
+
+        return matches[0]
+
+    def delivery_repository(self, packet, config=None) -> str:
+        """Resolve code only from the Leader packet, never from a Worker report."""
+        if config is None:
+            config = self.load_project_config()
+        repository = packet.get("delivery_repository", packet["issue_ref"].split("#")[0])
+        allowed = {entry["full_name"].casefold() for entry in config["repositories"]}
+        allowed.add(self.project_repository.casefold())
+        if repository.casefold() not in allowed:
+            raise PolicyViolation("Delivery repository is not allowed by Project configuration")
+        return repository
 
     def _resolve_issue_ref(self, issue_ref: str) -> tuple[str, int, dict[str, Any]]:
         validate_issue_ref(issue_ref)
@@ -1956,6 +1955,12 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
             raise PolicyViolation(f"Assignment Packet {key} must be a non-empty string")
     _validate_id(packet["assignment_id"], "assignment_id")
     validate_issue_ref(packet["issue_ref"])
+    if "delivery_repository" in packet:
+        repo = packet["delivery_repository"]
+        if (not isinstance(repo, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+                or any(part in {".", ".."} for part in repo.split("/"))):
+            raise PolicyViolation("delivery_repository must use owner/name format")
     if packet["assignment_type"] not in {"active", "reserved", "rework"}:
         raise PolicyViolation("Assignment Packet assignment_type must be active, reserved, or rework")
     if isinstance(packet["points"], bool) or not isinstance(packet["points"], int) or packet["points"] not in _POINTS:
@@ -2007,6 +2012,8 @@ def _validate_handoff_report(report: dict[str, Any]) -> None:
     _validate_id(report["handoff_id"], "handoff_id")
     _validate_id(report["assignment_id"], "assignment_id")
     validate_issue_ref(report["issue_ref"])
+    if "delivery_repository" in report:
+        raise PolicyViolation("Only the Assignment Packet may specify delivery_repository")
     if report["checkpoint_pushed"] is not True:
         raise PolicyViolation("Handoff requires checkpoint_pushed=true")
     if not isinstance(report["checkpoint_commit"], str) or not _COMMIT_PATTERN.fullmatch(report["checkpoint_commit"]):

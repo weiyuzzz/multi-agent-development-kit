@@ -2,9 +2,23 @@
 
 - Status: Proposed minimum permission set for the current GitHub Adapter.
 - Scope: Existing GitHubClient and GitHubProjectAdapter REST calls only.
-- Live validation: Pending a disposable GitHub App installation and disposable repositories.
+- V1 field evidence: [collaborator GraphQL round trip](SUB-ISSUE-LIVE-VALIDATION.md).
+- App installation validation: deferred until after V1. The REST minima remain proposed.
 
 This document is an endpoint-derived permission contract, not a claim that a hosted GitHub App broker or production installation flow already exists.
+
+## Which identity is acting?
+
+| Boundary | Authority | Evidence needed |
+| --- | --- | --- |
+| GitHub App | The App authenticates as itself with a JWT for App operations. An installation grants access to selected repositories within approved permissions. | Administrator-confirmed installation, selected repositories and grants. A JWT alone does not exercise installation repository permissions. |
+| Repository collaborator | A human account has repository access through its role and applicable policies. | Verify the signed-in user, repository access and observed operation. This run used JohnBrown-31243 on synthetic Issues only. |
+| Token presented to the API | A user-bound token acts for its user within its grants. An installation token acts for its installation within its minted repository and permission limits. | Record the credential type and sanitized scope evidence. A token string is neither a MADK Agent ID nor proof of the installation that minted it. |
+
+MADK device authentication separately binds the Worker to the project.
+It does not confer GitHub App permissions. Do not substitute a successful
+collaborator request for an installation test, or infer token scope from
+repository role alone.
 
 ## 1. Minimum repository permissions
 
@@ -39,9 +53,9 @@ The following inventory was checked against the current adapter implementation a
 | Read a sub-issue's parent | GET /repos/{owner}/{repo}/issues/{issue_number}/parent | Business | Issues: read |
 | List an Issue's sub-issues | GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues | Business | Issues: read |
 
-The adapter calls GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that endpoint returns 403/404 for an installation token, identity is accepted only when the adapter was constructed by the trusted token broker with the matching `broker_verified_installation_id`. This metadata is supplied in-process after the broker mints that exact token; it is not a GitHub REST identity probe and is not a repository data permission.
+The adapter calls GET /user to bind user-bound tokens to the authenticated numeric GitHub user ID. If that endpoint returns 403/404 for an installation token, identity is accepted only when the adapter was constructed by the trusted token broker with the matching broker client. This metadata is supplied in-process after the broker mints that exact token; it is not a GitHub REST identity probe and is not a repository data permission.
 
-**Installation identity boundary:** GitHub documents the authenticated-App installation lookup endpoints (including GET /app/installations/{installation_id} and GET /repos/{owner}/{repo}/installation) as JWT-only; installation access tokens cannot use them. GET /installation/repositories is available to an installation token for repository visibility, but MADK does not treat repository enumeration as proof of an installation ID. The unsupported GET /installation fallback has been removed. Manual CLI Agent-authenticated writes support user-bound tokens only; installation-token writes require the trusted broker to pass the exact installation ID in the adapter's in-process `broker_verified_installation_id` context. Read-only commands still depend on the permissions of the specific GitHub endpoint they call. Never accept this ID from CLI flags, environment variables, Agent input, or repository configuration.
+**Installation identity boundary:** GitHub documents the authenticated-App installation lookup endpoints (including GET /app/installations/{installation_id} and GET /repos/{owner}/{repo}/installation) as JWT-only; installation access tokens cannot use them. GET /installation/repositories is available to an installation token for repository visibility, but MADK does not treat repository enumeration as proof of an installation ID. The unsupported GET /installation fallback has been removed. Manual CLI Agent-authenticated writes support user-bound tokens only; installation-token writes require the adapter to resolve identity through the trusted broker client. Read-only commands still depend on the permissions of the specific GitHub endpoint they call. Never accept this ID from CLI flags, environment variables, Agent input, or repository configuration.
 
 ## 3. Installation and token scoping
 
@@ -87,6 +101,20 @@ The following future features are outside this matrix and must have their own en
 Do not pre-grant those scopes merely because they appear on the V1/V2 roadmap.
 
 ## 5. Disposable-installation validation checklist
+
+Keep three decisions separate. The administrator selects repositories and
+grants the App a permission ceiling. The broker narrows each installation
+token to the operation and repository set. MADK independently checks the
+Agent's assignment and role. A collaborator's successful GraphQL write
+proves none of these installation controls. Do not expand the REST matrix
+based on that result.
+
+After V1, record positive and excluded-operation results separately for
+each token profile in section 3. For GraphQL, record both HTTP status and
+any response errors, then verify both ends of each relationship. Start
+within one repository. Test same-owner repositories, different owners and
+organizations only where each target is explicitly approved and visible.
+Keep untested cases open.
 
 This live validation requires an administrator-created test GitHub App and two disposable repositories. It has not been performed as part of the current documentation-only task.
 

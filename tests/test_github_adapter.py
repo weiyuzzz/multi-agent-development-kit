@@ -4,6 +4,7 @@ import hashlib
 import json
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 from urllib.parse import unquote
 
 from madk_core.errors import ConflictError, NotFoundError, PolicyViolation
@@ -171,6 +172,7 @@ class FakeGitHubClient:
         self.sub_issues: list[dict] = []
         self.comments: list[dict] = []
         self.next_comment_id = 1
+        self.code_repository = BUSINESS_REPOSITORY
         self.commit_sha = CHECKPOINT_SHA
         self.branch_name = assignment_packet()["branch"]
         self.branch_head_sha = CHECKPOINT_SHA
@@ -266,12 +268,14 @@ class FakeGitHubClient:
             page = int((params or {}).get("page", 1))
             start = (page - 1) * 100
             return deepcopy(self.comments[start : start + 100])
-        if path.startswith(f"/repos/{BUSINESS_REPOSITORY}/commits/"):
+        if path.startswith(f"/repos/{BUSINESS_REPOSITORY}/commits/") and self.code_repository != BUSINESS_REPOSITORY:
+            raise GitHubApiError("No commit found for SHA", status_code=422, path=path)
+        if path.startswith(f"/repos/{self.code_repository}/commits/"):
             requested = path.rsplit("/", 1)[-1]
             if self.commit_sha and self.commit_sha.startswith(requested):
                 return {"sha": self.commit_sha}
             raise NotFoundError(f"Commit {requested} not found")
-        branch_prefix = f"/repos/{BUSINESS_REPOSITORY}/branches/"
+        branch_prefix = f"/repos/{self.code_repository}/branches/"
         if path.startswith(branch_prefix):
             if self.branch_api_error is not None:
                 raise self.branch_api_error
@@ -282,7 +286,7 @@ class FakeGitHubClient:
                 "name": self.branch_name,
                 "commit": {"sha": self.branch_head_sha},
             }
-        compare_prefix = f"/repos/{BUSINESS_REPOSITORY}/compare/"
+        compare_prefix = f"/repos/{self.code_repository}/compare/"
         if path.startswith(compare_prefix):
             self.compare_calls.append(path)
             if self.compare_api_error is not None:
@@ -322,13 +326,10 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
 
     def make_installation_adapter(self, installation_id: int = 987654) -> GitHubProjectAdapter:
-        return GitHubProjectAdapter(
-            self.client,
-            PROJECT_REPOSITORY,
-            config_path=".madk/project.json",
-            agents_path=".madk/agents.json",
-            broker_verified_installation_id=installation_id,
+        self.enterContext(
+            patch("madk_core.github_adapter.installation_for", return_value=installation_id)
         )
+        return self.adapter
 
     def allow_business_repositories(self, *repositories: str) -> None:
         config_file = self.client.files[(PROJECT_REPOSITORY, ".madk/project.json")]
@@ -879,6 +880,56 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         )
         self.assertEqual(len(self.client.comments), 2)
 
+    def test_issue_160_handoff_checks_project_code_but_comments_on_business_issue(self):
+        # Only the project repository has this commit, branch and comparison.
+        self.client.code_repository = PROJECT_REPOSITORY
+        packet = assignment_packet() | {"delivery_repository": PROJECT_REPOSITORY}
+        self.publish_assignment(packet)
+        result = self.publish_handoff()
+        self.assertTrue(result["checkpoint_branch_verified"])
+        self.assertEqual(result["issue_ref"], ISSUE_REF)
+        self.assertEqual(len(self.client.comments), 2)
+        self.assertEqual(self.client.compare_calls, [
+            f"/repos/{PROJECT_REPOSITORY}/compare/{CHECKPOINT_SHA}...{CHECKPOINT_SHA}"
+        ])
+        self.assertEqual(self.adapter.read_events()[-1]["event_type"], "assignment.handed_off")
+        self.assertEqual(self.publish_handoff()["event_revision"], result["event_revision"])
+
+    def test_legacy_packet_preserves_issue_422_without_creating_handoff(self):
+        self.client.code_repository = PROJECT_REPOSITORY
+        self.publish_assignment()
+        with self.assertRaises(GitHubApiError) as error:
+            self.publish_handoff()
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(len(self.client.comments), 1)
+        self.assertEqual(self.adapter.read_events()[-1]["event_type"], "session.registered")
+
+    def test_delivery_repository_rejected_before_assignment_writes(self):
+        before = self.client.put_count
+        for repo in ("outside/other", "acme/..", "bad/path/name", "", None, 123):
+            with self.subTest(repo=repo), self.assertRaises(PolicyViolation):
+                self.publish_assignment(assignment_packet() | {"delivery_repository": repo})
+        self.assertEqual(self.client.put_count, before)
+
+    def test_worker_cannot_redirect_checkpoint_or_fall_back_to_issue_repository(self):
+        self.publish_assignment(assignment_packet() | {"delivery_repository": PROJECT_REPOSITORY})
+        with self.assertRaisesRegex(PolicyViolation, "delivery_repository"):
+            self.publish_handoff(handoff_report() | {"delivery_repository": BUSINESS_REPOSITORY})
+        with self.assertRaisesRegex(NotFoundError, "project-madk/commits/"):
+            self.publish_handoff()
+        self.assertEqual(len(self.client.comments), 1)
+        self.assertEqual(self.adapter.read_events()[-1]["event_type"], "session.registered")
+
+    def test_cross_repo_compare_must_still_prove_ancestry(self):
+        self.allow_business_repositories("acme/second")
+        self.client.code_repository = "acme/second"
+        self.publish_assignment(assignment_packet() | {"delivery_repository": "acme/second"})
+        self.client.compare_status = "diverged"
+        self.client.branch_head_sha = "b" * 40
+        with self.assertRaises(PolicyViolation):
+            self.publish_handoff()
+        self.assertEqual(len(self.client.comments), 1)
+
     def test_handoff_accepts_checkpoint_behind_assigned_branch_head(self) -> None:
         self.publish_assignment(assignment_packet())
         self.client.branch_head_sha = "b" * 40
@@ -1074,7 +1125,7 @@ class GitHubProjectAdapterTests(unittest.TestCase):
         self.assertEqual(actor["authenticated_identity_id"], 987654)
 
     def test_installation_adapter_rejects_invalid_broker_verified_identity(self) -> None:
-        for invalid_id in (True, False, 0, -1, "987654"):
+        for invalid_id in (True, False, 0, -1, "987654", 987654):
             with self.subTest(installation_id=invalid_id):
                 with self.assertRaises(ValueError):
                     GitHubProjectAdapter(

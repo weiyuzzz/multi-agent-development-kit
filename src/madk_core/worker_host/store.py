@@ -9,9 +9,8 @@ from contextlib import closing, contextmanager
 from dataclasses import astuple
 from pathlib import Path
 
+from ..heartbeat import DEFAULT_STALE_AFTER_SECONDS, fresh_at_source
 from .adapters import Offer
-
-DEFAULT_STALE_AFTER_SECONDS = 10
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS workers (
@@ -193,7 +192,7 @@ class HostControl:
         online = "stopped"
         execution = host["execution_state"] if host else "idle"
         if host and host["running"]:
-            online = "online" if observed_at - heartbeat <= stale_after else "unknown"
+            online = "online" if fresh_at_source(heartbeat, observed_at, stale_after) else "unknown"
             if online == "unknown":
                 execution = "unknown"
 

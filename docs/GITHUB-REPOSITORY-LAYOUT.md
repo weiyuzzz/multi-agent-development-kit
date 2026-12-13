@@ -21,11 +21,14 @@ The Toolkit contains protocol definitions, schemas, Skills, reference code, the 
 madk-global-registry/
 └── .madk-global/
     ├── accounts/
+    ├── devices/
     ├── quota-observations/
     ├── events/
     ├── usage/
     └── snapshots/
 ```
+
+See the [local registration guide](GLOBAL-REGISTRY.md) for the phase-one file adapter.
 
 Only Web-admin workflows may mutate global account lifecycle and membership mappings. Quota observations can be ingested from project reports through an authenticated synchronization process. The usage directory is a rebuildable projection of active leases from Project MADK Repositories; it is not an independent lease authority.
 

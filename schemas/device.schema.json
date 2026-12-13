@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://madk.dev/schemas/device-1.0.schema.json",
+  "title": "MADK Global Registry device registration",
+  "type": "object",
+  "required": ["schema_version", "device_id", "account_id", "display_name"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "device_id": {"type": "string", "pattern": "\\S"},
+    "account_id": {"type": "string", "pattern": "\\S"},
+    "display_name": {"type": "string", "pattern": "\\S"}
+  },
+  "additionalProperties": false
+}

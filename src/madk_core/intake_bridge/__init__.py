@@ -2,7 +2,6 @@
 
 import copy
 import json
-import math
 import os
 import sqlite3
 import time
@@ -11,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
+from ..heartbeat import DEFAULT_STALE_AFTER_SECONDS, fresh_at_source
 from ..intake_preflight import IntakePreflight, LocalBinding
 from ..worker_host.adapters import LocalSource, MockExecutor, RecoverableError
 from ..worker_host.service import WorkerHost
@@ -126,7 +126,7 @@ class IntakeBridge:
         binding: LocalBinding,
         *,
         clock=time.time,
-        stale_after=10,
+        stale_after=DEFAULT_STALE_AFTER_SECONDS,
     ):
         self.control = control
         self.clock = clock
@@ -175,11 +175,8 @@ class IntakeBridge:
         ):
             raise _Blocked("binding_mismatch")
         status = self.control.status(self.clock())
-        age = status["observed_at"] - status["heartbeat_at"]
-        if (
-            status["online_status"] != "online"
-            or not math.isfinite(age)
-            or not 0 <= age <= status["stale_after_seconds"]
+        if status["online_status"] != "online" or not fresh_at_source(
+            status["heartbeat_at"], status["observed_at"], status["stale_after_seconds"]
         ):
             raise _Blocked("host_unavailable")
         return digest

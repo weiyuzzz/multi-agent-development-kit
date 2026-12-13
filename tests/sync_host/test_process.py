@@ -327,3 +327,34 @@ def test_reject_wrong_source_and_redact_conflicts(tmp_path):
     assert outcome["rejected"] == 1 and outcome["applied"] == 0
     assert "private-marker" not in json.dumps(outcome)
     assert demo["view"](tmp_path, "alpha") == original
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows background launcher")
+def test_background_heartbeat_and_rebuild(tmp_path):
+    root = tmp_path / "host with spaces"
+    cli(root, "offline")
+    SEED(root)
+    try:
+        initial = cli(root, "start")
+        assert initial["phase"] == "running" and initial["pending"] == 1
+        # The launcher has already exited and closed its captured streams.
+        later = wait_for(root, lambda h: h["heartbeat_at"] > initial["heartbeat_at"])
+        assert later["phase"] == "running"
+        assert cli(root, "start", 2)["code"] == "already_running"
+        cli(root, "online")
+        synced = wait_for(root, lambda h: not h["pending"])
+    finally:
+        cli(root, "stop")
+        wait_for(root, lambda h: h["phase"] == "stopped")
+
+    original = report(root)
+    assert original["projects"][0]["cursor"] == 3
+    (root / f"usage-{synced['generation']}.sqlite3").unlink()
+    assert cli(root, "start", 1)["code"] == "check_source_or_rebuild"
+    assert health(root)["phase"] == "failed"
+    cli(root, "rebuild")
+    assert report(root) == original
+    assert health(root)["last_successful_sync_at"] == synced["last_successful_sync_at"]
+    for path in root.glob("host-*.jsonl"):
+        for line in path.read_text().splitlines():
+            LOG.validate(json.loads(line))
