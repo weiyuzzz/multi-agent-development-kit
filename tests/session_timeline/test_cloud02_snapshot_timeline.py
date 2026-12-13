@@ -14,7 +14,7 @@ ENV = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src
 def cli(path, *args):
     return subprocess.run(
         [sys.executable, "-m", "madk_core.session_timeline", str(path), *args],
-        capture_output=True, text=True, env=ENV,
+        capture_output=True, encoding="utf-8", env=ENV,
     )
 
 
@@ -30,7 +30,7 @@ def snapshots(tmp_path):
 
 
 def save(path, rows):
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     return path
 
 
@@ -86,6 +86,29 @@ def test_errors(tmp_path):
         result = cli(path, *args)
         assert result.returncode == 2 and "secret" not in result.stderr
         assert not path.exists()
-    path.write_text('{"secret":1,"secret":2}')
+    path.write_text('{"secret":1,"secret":2}', encoding="utf-8")
     result = cli(path)
     assert result.returncode == 2 and "secret" not in result.stderr
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "ascii"])
+def test_redirected_utf8(tmp_path, snapshots, encoding):
+    path = tmp_path / "copy.jsonl"
+    snapshots[0]["command"]["message"] = "私密正文"
+    path.write_text(json.dumps(snapshots[0], ensure_ascii=False) + "\n", encoding="utf-8")
+    env = dict(ENV, PYTHONIOENCODING=encoding, PYTHONUTF8="0")
+    for flags in ([], ["--json"]):
+        output = tmp_path / "redirected"
+        with output.open("wb") as stream:
+            result = subprocess.run(
+                [sys.executable, "-m", "madk_core.session_timeline", str(path), *flags],
+                stdout=stream, stderr=subprocess.PIPE, env=env,
+            )
+        assert result.returncode == 0, result.stderr
+        text = output.read_bytes().decode("utf-8")
+        assert "私密正文" not in text
+        assert "待复核" in text
+        if flags:
+            assert json.loads(text)["commands"][0]["action"] == "暂停"
+        else:
+            assert "直达 暂停 发出" in text

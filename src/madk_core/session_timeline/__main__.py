@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from . import timeline
@@ -35,4 +36,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # CLI only. Redirected pipes and files use the same UTF-8 contract.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     main()

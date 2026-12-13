@@ -30,3 +30,10 @@ JSON 输出契约见 schemas/session-timeline/timeline-v1.json。
 
 实测四行归为两条指令。直达暂停先失联、同步失败，重试同步后核实 Worker
 确认，随后 Leader 恢复指令已知且收到确认。重复导入仍为两条。
+
+## MADK-53-R6-F1 · cloud-codex-02 · cc02-53-b824fa
+
+输入 JSONL、中文摘要、JSON 和错误提示均按 UTF-8 读写。重定向到文件或管道时
+同样使用 UTF-8。Python 调用方请在 subprocess.run 中指定 encoding="utf-8"，
+或对捕获的字节执行 decode("utf-8")。先核对退出码再解析 JSON。
+编码设置仅作用于 CLI 进程，不需要修改系统代码页。
