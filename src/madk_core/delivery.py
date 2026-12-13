@@ -37,7 +37,7 @@ def _pulls(adapter, repo, branch):
     return matches
 
 
-def _pull(adapter, repo, branch, base, head, title, body, *, create=False):
+def _pull(adapter, repo, branch, base, head, title, body, *, create=False, review_issue_state=None):
     path = f"/repos/{repo}/pulls"
     matches = _pulls(adapter, repo, branch)
     if matches:
@@ -55,18 +55,24 @@ def _pull(adapter, repo, branch, base, head, title, body, *, create=False):
         and isinstance(pr.get("base"), dict),
         "Incomplete PR response",
     )
+    # Only Leader review of a persisted delivery can use a closed, merged PR.
+    # GitHub's list endpoint supplies merged_at without the detail endpoint's merged flag.
+    merged = pr.get("state") == "closed" and (
+        pr.get("merged") is True or ("merged" not in pr and _text(pr.get("merged_at")))
+    )
+    if review_issue_state == "closed":
+        _require(merged, "Closed Issue requires a merged PR")
+    open_pr = pr.get("state") == "open" and not pr.get("merged_at") and not pr.get("merged")
     _require(
         _text(pr.get("html_url"))
-        and not pr.get("merged_at")
-        and not pr.get("merged")
-        and pr.get("state") == "open"
+        and (open_pr or (review_issue_state is not None and merged))
         and pr["head"].get("sha") == head
         and pr["head"].get("ref") == branch
         and pr["head"]["repo"].get("full_name") == repo
         and pr["base"].get("ref") == base
         and pr.get("body") == body
         and pr.get("title") == title,
-        "Branch already has a different or closed PR. Ask the Leader to review.",
+        "Branch already has a different or ineligible PR. Ask the Leader to review.",
     )
     return pr["html_url"]
 
@@ -322,7 +328,6 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
     issue, sid, head = doc["issue_ref"], doc["from_session_id"], doc["checkpoint_commit"]
     if confirmation is not None:
         _require(confirmation == (sid, head), "Confirm stopped Session and reviewed checkpoint")
-    adapter.get_issue(issue, allow_closed=False)
     packet = adapter.get_assignment_packet(issue, key)
     worker = adapter._registered_agent(registry, packet.get("preferred_worker_agent_id"))
     _require(
@@ -357,11 +362,23 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
             adapter.reconcile_issue_comments(issue)["status"] == "clean",
             "Reconcile Issue comments first",
         )
+        issue_state = adapter.get_issue(issue, allow_closed=not publishing).get("state")
+        _require(issue_state in ("open", "closed"), "Invalid Issue state")
         repo, base = _business(adapter, packet)
         title, body = pr_text(doc)
         _require(
             base == doc["base"]
-            and _pull(adapter, repo, doc["branch"], base, head, title, body) == doc["pr_url"],
+            and _pull(
+                adapter,
+                repo,
+                doc["branch"],
+                base,
+                head,
+                title,
+                body,
+                review_issue_state=None if publishing else issue_state,
+            )
+            == doc["pr_url"],
             "PR or base changed",
         )
         tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], head)
@@ -403,7 +420,6 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
                 and adapter.get_assignment_packet(issue, key) == packet,
                 "Authority changed during publication",
             )
-            adapter.get_issue(issue, allow_closed=False)
             confirm_artifact()
             current_stage, _ = check(events)
             if current_stage != stage and not any(
