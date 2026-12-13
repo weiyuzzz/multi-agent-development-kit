@@ -2,13 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version","status","notification_version","checklist","next_step","execution_authorized"],
+  "required": [
+    "schema_version",
+    "status",
+    "notification_version",
+    "checklist",
+    "next_step",
+    "execution_authorized",
+    "history_status"
+  ],
   "properties": {
-    "schema_version": {"const":"1.0"},
-    "status": {"enum":["blocked","unknown","manual_check","needs_live_check"]},
-    "notification_version": {"type":"string"},
-    "checklist": {"type":"array","minItems":6,"items":{"type":"string"}},
-    "next_step": {"type":"string","minLength":1},
-    "execution_authorized": {"const":false}
+    "schema_version": {
+      "const": "1.1"
+    },
+    "status": {
+      "enum": [
+        "blocked",
+        "unknown",
+        "manual_check",
+        "needs_live_check"
+      ]
+    },
+    "notification_version": {
+      "type": "string"
+    },
+    "checklist": {
+      "type": "array",
+      "minItems": 6,
+      "items": {
+        "type": "string"
+      }
+    },
+    "next_step": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_authorized": {
+      "const": false
+    },
+    "history_status": {
+      "enum": [
+        "unknown",
+        "missing",
+        "changed",
+        "conflict",
+        "single",
+        "superseded",
+        "replacement",
+        "withdrawn"
+      ]
+    }
   }
 }
