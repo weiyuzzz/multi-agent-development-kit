@@ -1,0 +1,162 @@
+"""Explicitly started loopback HTTP adapter for two synthetic projects only."""
+
+import json
+import re
+import secrets
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock, Thread
+
+from madk_core.web_access import Authority, Grant, ReadAPI
+
+_ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
+_ROUTE = re.compile(
+    rf"/v1/projects/({_ID})/(summary|agents|workers|assignments|sessions)(?:/({_ID}))?"
+)
+_HEADERS = {"host", "authorization", "accept", "accept-encoding", "user-agent", "connection"}
+_FORBIDDEN = {"schema_version": "1.0", "error": "forbidden"}
+_TTL = timedelta(seconds=60)
+
+
+def _snapshot():
+    rows = {key: [] for key in ("projects", "workers", "assignments", "sessions")}
+    for name in ("alpha", "beta"):
+        rows["projects"].append({"project_id": name})
+        worker = {"project_id": name, "agent_id": f"{name}-worker"}
+        rows["workers"].append(dict(worker, membership="enabled", assignment_id="task"))
+        link = dict(worker, assignment_id="task", session_id="run")
+        rows["assignments"].append(
+            dict(link, issue_ref=f"demo/{name}#1", status="active", lease_status="held")
+        )
+        rows["sessions"].append(dict(link, status="active"))
+    return rows
+
+
+class Demo:
+    """Trusted console controls. No HTTP endpoints for provisioning or login."""
+
+    def __init__(self, port, clock):
+        self.port = port
+        self._lock = Lock()
+        self._auth = Authority(leaders={"alpha": "alice", "beta": "bob"}, clock=clock)
+        for name, project in (("alice", "alpha"), ("bob", "beta")):
+            self._auth.provision(name, Grant("leader", frozenset({project})))
+        self._auth.provision("operator", Grant("admin", frozenset({"alpha", "beta"})))
+        self._api = ReadAPI(self._auth, _snapshot())
+        self._sessions = {}
+        self._closed = False
+
+    def grant(self, subject: str) -> str:
+        """Issue one short-lived opaque handle per synthetic subject, rotating on reuse."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("closed")
+            session = self._auth.issue(subject, ttl=_TTL)
+            if subject in self._sessions:
+                self._auth.logout(self._sessions[subject][1])
+            token = secrets.token_urlsafe(32)
+            self._sessions[subject] = (token, session)
+            return token
+
+    def revoke(self, subject: str):
+        with self._lock:
+            entry = self._sessions.pop(subject, None)
+            if entry:
+                self._auth.logout(entry[1])
+
+    def _close(self):
+        with self._lock:
+            self._closed = True
+            for _, session in self._sessions.values():
+                self._auth.logout(session)
+            self._sessions.clear()
+
+    def _read(self, header, request):
+        match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", header)
+        if not match:
+            return _FORBIDDEN
+        with self._lock:
+            session = next(
+                (s for t, s in self._sessions.values() if secrets.compare_digest(t, match[1])), None
+            )
+        return self._api.read(request, session=session)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    timeout = 2
+
+    def log_message(self, *args):
+        # Request lines and headers must never reach the default stderr access log.
+        pass
+
+    def _reply(self, status, result):
+        payload = json.dumps(result, allow_nan=False).encode()
+        self.close_connection = True
+        self.send_response_only(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(payload)
+
+    def send_error(self, code, message=None, explain=None):
+        # Also sanitize parser errors and unsupported verbs, including malformed URLs.
+        self._reply(405 if code == 501 else 400, _FORBIDDEN)
+
+    def do_GET(self):
+        demo = self.server.demo
+        keys = [k.lower() for k in self.headers]
+        route = _ROUTE.fullmatch(self.path)
+        if (
+            not route
+            or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
+            or self.requestline != f"GET {self.path} {self.request_version}"
+            or self.headers.defects
+            or set(keys) - _HEADERS
+            or len(set(keys)) != len(keys)
+            or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
+        ):
+            self._reply(400, _FORBIDDEN)
+            return
+        project, resource, detail = route.groups()
+        request = {
+            "method": "GET",
+            "project_id": project,
+            "resource": "workers" if resource == "agents" else resource,
+        }
+        if detail is not None:
+            request["detail_id"] = detail
+        result = demo._read(self.headers.get("Authorization", ""), request)
+        self._reply(403 if "error" in result else 200, result)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = False
+    request_queue_size = 32
+
+    def handle_error(self, request, client_address):
+        # Drop broken connections without exposing parser or transport diagnostics.
+        pass
+
+
+def _utc_now():
+    return datetime.now(UTC)
+
+
+@contextmanager
+def serve(*, clock=_utc_now):
+    """Bind a fresh IPv4 loopback port only inside the explicit context."""
+    with _Server(("127.0.0.1", 0), _Handler) as server:
+        server.demo = Demo(server.server_port, clock)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+        thread.start()
+        try:
+            yield server.demo
+        finally:
+            server.demo._close()
+            server.shutdown()
+            thread.join()
