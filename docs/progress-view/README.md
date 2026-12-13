@@ -29,3 +29,15 @@ MADK-28-R3 · Windows · feature/28-local-refresh · 基线 7b10d74e1d838049bc64
 在 web 目录运行 npm ci 和 npm run build。设置环境变量 PROGRESS_CAPTURE 为 1 后运行 npm test -- progressRefresh.spec.ts 可生成[桌面截图](refresh-1440.png)和[手机视口截图](refresh-390.png)。截图使用合成历史数据和空授权框。
 
 Playwright 运行实际中文页面，以同源响应替身验证 1440、390 和 320 像素宽度，覆盖身份失效的统一 403、网络错误、非法响应、重定向、并发点击、返回、来源切换和离线导入。另在根目录运行 python -m pytest -q tests/web_read_api/test_progress_http.py 验证 #83 真实回环 HTTP。两部分独立验证，未做终端授权到浏览器的端到端联调。
+
+## 搜索与跳转
+
+MADK-28-R4 · Windows · feature/28-progress-navigation · 基线 ab1820d66c4e07f12be92b32b776e24b44e85e0c · Refs #28
+
+导入或刷新后，输入标题片段或编号（如 #28），再选类型。搜索忽略英文大小写。PR 与 Issue 分组显示，各组可按编号或更新时间双向排序，时间相同时按编号升序。匹配数随筛选变化，总数按整份快照计算。清空筛选恢复全部类型和编号升序，焦点回到搜索框。切换文件或本机来源时沿用查询，刷新失败保留原结果。
+
+只在本地计算，不自动访问 GitHub。按 Tab 到标题、按 Enter 或手动点击可在新标签页打开公开条目。链接只使用固定仓库和已校验的编号，标题中的 URL 不作为地址。过期标记仍适用，未知计数、空快照和无匹配分别显示。
+
+Windows Chromium 用 #81 匿名观测的公开文件（2026-12-13 06:52:24 UTC，17 Issue、3 PR）核对全部 20 个链接目标。测试未访问外部详情页面。本机刷新使用同源替身。手机为视口模拟。截图见 [1440](navigation-1440.png)、[390](navigation-390.png)、[320](navigation-320.png)。
+
+在 web 目录设置 NAV_SNAPSHOT 为 #81 导出的非空公开 JSON 路径，运行 npm test -- progressNavigation.spec.ts 可重做公开文件检查并更新截图。未设置时只用离线合成数据。

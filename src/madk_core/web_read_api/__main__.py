@@ -1,6 +1,8 @@
-"""Manual demonstration with an in-process client, never displaying handles."""
+"""Manual demonstration with an in-process client, optional interactive Web handoff."""
 
 import argparse
+import os
+import sys
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
@@ -8,13 +10,38 @@ from pathlib import Path
 from . import serve
 
 
+def _handoff(demo):
+    # Never send a handle to a pipe, redirected stream or noninteractive script.
+    if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
+        print("Interactive terminal required.")
+        return None
+    if os.name == "posix" and not all(
+        os.path.samestat(os.fstat(sys.stdin.fileno()), os.fstat(stream.fileno()))
+        for stream in (sys.stdout, sys.stderr)
+    ):
+        print("Use one private terminal.")
+        return None
+    token = demo.grant("operator")
+    try:
+        print("\033[?1049h\033[2J\033[HOperator (60s):", token, flush=True)
+        input("Press Enter to clear. ")
+    finally:
+        print("\033[2J\033[H\033[?1049l", end="", flush=True)
+    return token
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache-dir", type=Path, help="Existing public progress cache (read only)")
+    parser.add_argument("--web-dist", type=Path, help="Trusted local web/dist build")
     args = parser.parse_args()
-    with serve(cache_dir=args.cache_dir) as demo:
+    if args.web_dist is not None and args.cache_dir is None:
+        parser.error("--web-dist requires --cache-dir")
+    with serve(cache_dir=args.cache_dir, web_dist=args.web_dist) as demo:
         print(f"Listening on http://127.0.0.1:{demo.port}")
         print("Commands: alice | bob | operator | revoke | get /v1/projects/alpha/summary | quit")
+        if args.web_dist is not None:
+            print("Web: handoff (private interactive terminal only)")
         subject = token = None
         while True:
             try:
@@ -23,7 +50,16 @@ def main():
                 return
             if line == "quit":
                 return
-            if line in ("alice", "bob", "operator", "revoke"):
+            if line == "handoff" and args.web_dist is not None:
+                try:
+                    issued = _handoff(demo)
+                except (EOFError, KeyboardInterrupt):
+                    return
+                if issued:
+                    if subject and subject != "operator":
+                        demo.revoke(subject)
+                    subject, token = "operator", issued
+            elif line in ("alice", "bob", "operator", "revoke"):
                 if subject:
                     demo.revoke(subject)
                 subject = None if line == "revoke" else line

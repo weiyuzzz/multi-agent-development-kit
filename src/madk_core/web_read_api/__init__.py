@@ -7,10 +7,12 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from threading import Lock, Thread
 
 from madk_core.web_access import Authority, Grant, ReadAPI
 
+from .dashboard import BROWSER_HEADERS, CSP, load_build, same_origin
 from .progress import read_snapshot
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
@@ -105,9 +107,16 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _reply(self, status, result):
         payload = json.dumps(result, allow_nan=False).encode()
+        self._send(status, "application/json", payload)
+
+    def _send(self, status, mime, payload):
         self.close_connection = True
         self.send_response_only(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", mime)
+        if self.server.files:
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
@@ -124,16 +133,23 @@ class _Handler(BaseHTTPRequestHandler):
         demo = self.server.demo
         keys = [k.lower() for k in self.headers]
         route = _ROUTE.fullmatch(self.path)
+        files = self.server.files
+        asset = files.get(self.path)
+        allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
         if (
-            not route
+            (not route and not asset)
+            or (files and not same_origin(self.headers, demo.port))
             or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
             or self.requestline != f"GET {self.path} {self.request_version}"
             or self.headers.defects
-            or set(keys) - _HEADERS
+            or set(keys) - allowed
             or len(set(keys)) != len(keys)
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if asset:
+            self._send(200, *asset)
             return
         project, resource, detail = route.groups()
         request = {
@@ -151,6 +167,12 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = False
     request_queue_size = 32
 
+    def server_bind(self):
+        # HTTPServer.server_bind calls getfqdn even for a numeric loopback address.
+        # The demo needs no DNS and must become ready before console input.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
     def handle_error(self, request, client_address):
         # Drop broken connections without exposing parser or transport diagnostics.
         pass
@@ -161,9 +183,13 @@ def _utc_now():
 
 
 @contextmanager
-def serve(*, clock=_utc_now, cache_dir: Path | None = None):
+def serve(*, clock=_utc_now, cache_dir: Path | None = None, web_dist: Path | None = None):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
+    if web_dist is not None and cache_dir is None:
+        raise ValueError("Web mode requires a cache directory")
+    files = load_build(web_dist) if web_dist is not None else {}
     with _Server(("127.0.0.1", 0), _Handler) as server:
+        server.files = files
         server.demo = Demo(server.server_port, clock, cache_dir)
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
