@@ -194,3 +194,50 @@ def test_only_ephemeral_ipv4_loopback(monkeypatch):
     with serve() as instance:
         assert bound == [("127.0.0.1", instance.port)]
         assert get(instance)[0] == 403
+
+
+@pytest.mark.parametrize("limit", [None, 0.1, 2.5])
+def test_cached_host_matches_worker_deadline_over_http(tmp_path, monkeypatch, limit):
+    from madk_core.worker_host.service import WorkerHost
+    from madk_core.worker_host.store import HostControl, StateStore
+
+    # At this epoch subtracting two floats can turn exactly 0.1s into 0.100000143s.
+    start = datetime.fromtimestamp(1700000000.1, UTC)
+    now = start
+    control = HostControl(StateStore(tmp_path), "alpha", "alice-worker")
+    options = {} if limit is None else {"stale_after": limit}
+    host = WorkerHost(control, clock=lambda: now.timestamp(), **options)
+    row = {"project_id": "alpha", "agent_id": "alice-worker", "membership": "enabled"}
+    snapshot = {"projects": [{"project_id": "alpha"}], "workers": [row]}
+    monkeypatch.setattr("madk_core.web_read_api._snapshot", lambda: snapshot)
+
+    with serve(clock=lambda: now) as instance:
+        handle = instance.grant("alice")
+
+        def check(expected, freshness):
+            for resource in ("workers", "agents"):
+                code, result = get(instance, f"/v1/projects/alpha/{resource}", handle)
+                assert code == 200
+                worker = result["data"][0]
+                assert (worker["availability"], worker["freshness"]) == (expected, freshness)
+                assert worker["host"]["online_status"] == row["host"]["online_status"]
+                assert "workspace" not in json.dumps(result)
+
+        with host.session():
+            row["host"] = control.status(now.timestamp())
+            assert row["host"]["stale_after_seconds"] == (limit or 10)
+            check("online", "fresh")
+            now += timedelta(seconds=limit or 10)
+            assert control.status(now.timestamp())["online_status"] == "online"
+            check("online", "fresh")
+            now += timedelta(microseconds=1)
+            assert control.status(now.timestamp())["online_status"] == "unknown"
+            check("unknown", "stale")
+            host.poll()
+            check("unknown", "stale")
+            row["host"] = control.status(now.timestamp())
+            check("online", "fresh")
+            row["host"].pop("stale_after_seconds")
+            check("unknown", "unknown")
+        row["host"] = control.status(now.timestamp())
+        check("offline", "fresh")

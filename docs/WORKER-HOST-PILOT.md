@@ -112,6 +112,7 @@ python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot -
 ## 状态、冲突与恢复
 
 - [状态 JSON Schema](../schemas/worker-host-status.schema.json) 同时验证旧版和新版。Host 现在输出版本 2，新增必填的 `observed_at` 和 `stale_after_seconds`。前者是生成快照时的 UTC Unix 秒，后者是正数期限，默认 10 秒。`heartbeat_at` 仍是最后一次心跳的 UTC Unix 秒，未产生心跳时为 `null`。可以继续读取已有 SQLite 状态目录，数据库版本仍为 1。
+- Host、接单桥和[只读监控](monitoring/README.md#local-worker-host-snapshots-61)使用[同一时间规则](../src/madk_core/heartbeat.py)。先将 Unix 秒转换到 UTC 微秒精度，再比较时长。例如从 1700000000.1 到 1700000000.2 恰好 0.1 秒。若观测时间早于心跳，运行中的 Host 返回 `unknown`，接单桥拒绝执行。
 - 旧版快照使用 `schema_version: 1`，缺少观测时间和期限。消费者应识别两个版本。缺少来源期限时按未知新鲜度处理。读取缓存的版本 2 快照时，用当前时间减去 `heartbeat_at`，严格超过 `stale_after_seconds` 才过期。来源标记为 `unknown` 或 `stopped` 时继续保留该状态。停接单通过 `accepting=false` 单独表达。心跳过期不会释放执行位。
 - `project` 是项目命名空间，`worker` 是该项目内的 Worker 身份。用 `(project, worker)` 标识状态来源。`task_id` 是项目内的模拟分配 ID，用 `(project, task_id)` 标识任务。`run_id` 是 Host 从该对标识生成的执行关联键，跨同一任务重启保持稳定。预留任务也可有 `run_id`，它只用于关联记录，执行授权和释放需依据各自的来源记录。
 - 采用本项目的单活跃位和单预留位约定。分配按项目和任务 ID 去重。每个任务目录使用由这两个 ID 派生的路径。领取和继续前核对分配身份、所有权、预期分支、当前分支及模拟授权。预留期间只有记录，目录和执行回执在实际开始后才出现。

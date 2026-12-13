@@ -2,12 +2,12 @@
 
 import json
 import logging
-import math
 import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 
+from ..heartbeat import valid_deadline
 from .adapters import AssignmentSource, Executor, LocalSource, MockExecutor, Offer, RecoverableError
 from .store import DEFAULT_STALE_AFTER_SECONDS, HostControl, identity_key
 
@@ -27,7 +27,7 @@ class WorkerHost:
         source: Callable[[sqlite3.Connection], AssignmentSource] = LocalSource,
         executor: Callable[[sqlite3.Connection], Executor] = MockExecutor,
     ):
-        if not math.isfinite(stale_after) or stale_after <= 0:
+        if not valid_deadline(stale_after):
             raise ValueError("stale_after must be a finite positive number")
         self.control = control
         self.store = control.store

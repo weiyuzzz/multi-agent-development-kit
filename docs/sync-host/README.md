@@ -179,3 +179,38 @@ github-check 保留原有 status 和退出码，新增 [error_code](../../schema
 python -m pytest -q tests/sync_host/test_metadata.py
 python -m pytest -q tests/sync_host
 ~~~
+
+## Windows 后台启动（#26）
+
+在 Windows 普通用户会话中，使用上述环境和独立的本地状态目录。以下命令在同一窗口运行，
+无需另开前台窗口。仅使用可信 Python 环境和当前用户独占的目录。
+
+~~~powershell
+python -m madk_core.sync_host --state-dir $state start
+Start-Sleep -Seconds 1
+python -m madk_core.sync_host --state-dir $state status
+python -m madk_core.sync_host --state-dir $state stop
+python -m madk_core.sync_host --state-dir $state status
+~~~
+
+启动器等待本次子进程取得独占锁并输出 started，再检查 running 和进程存活。
+成功返回健康 JSON。重复启动返回 already_running（退出码 2），不会停止现有宿主。
+非 Windows 请使用 run。启动失败或超时请先查 status 和本次 host-*.jsonl，
+确认没有运行中的进程后再重试。每次启动单独写一份结构化日志，停机后可归档或清理。
+心跳只代表本地宿主活跃，项目同步是否成功另看 last_successful_sync_at 和 pending。
+
+等 status 显示 stopped 后才可升级或重建。备份整个已停止的状态目录，保留 source.db。
+当前 usage-<generation>.sqlite3 丢失时运行 rebuild，再检查 generation 和 demo.py report，
+最后重新 start。重建只重放已确认批次，未确认批次留给下次上线处理。
+若源也丢失，先恢复完整备份。保留旧环境和备份直至验证通过。
+
+### Windows 实机记录
+
+2026-12-13，Windows 10 build 19045，Python 3.11.9，本机临时目录、合成 seed。
+start 返回后两次 running 心跳依次为 21:38:44.381531Z 和 21:38:45.620226Z。
+停止并删除第 0 代读模型，重建为第 1 代，固定 generated_at 后完整报告相等，游标为 3。
+自动复验还覆盖离线排队、重复启动、缺失缓存时拒绝启动、重建保留同步时间和日志结构。
+
+~~~powershell
+python -m pytest -q tests/sync_host/test_process.py -k background
+~~~

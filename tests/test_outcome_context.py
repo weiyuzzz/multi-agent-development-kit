@@ -232,11 +232,15 @@ def test_regression_reuse_requires_clean_matching_inputs(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=int(len(calls) == 7))
 
     monkeypatch.setattr(verify.subprocess, "run", run)
+    # Keep the cache hit inside the reuse window even when Windows file
+    # timestamps are ahead of the current wall-clock tick.
+    cached = tmp_path / "madk-checks" / "a"
+    monkeypatch.setattr(verify, "time", SimpleNamespace(time=lambda: cached.stat().st_mtime + 1))
     for count in (2, 2, 4, 6):
         assert verify.main(["--reuse"]) == 0
         assert len(calls) == count
     assert verify.main([]) == 1
-    assert not (tmp_path / "madk-checks" / "a").exists()
+    assert not cached.exists()
 
 
 def test_retry_does_not_charge_recorded_points_twice():
@@ -313,3 +317,15 @@ def test_invalid_local_evidence_runs_regression(tmp_path, monkeypatch):
     monkeypatch.setattr(verify.subprocess, "run", run)
     assert verify.main(["--reuse"]) == 0
     assert len(calls) == 2 and marker.read_bytes() == b"key"
+
+
+def test_worker_context_includes_explicit_delivery_repository(tmp_path):
+    client = SnapshotClient()
+    install(client, project())
+    adapter = GitHubProjectAdapter(client, REPO)
+    packet = assignment_packet() | {"delivery_repository": REPO}
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    result = context(adapter, WORKER_CREDENTIAL, tmp_path,
+                     issue=packet["issue_ref"], assignment_id=packet["assignment_id"])
+    assert result["task"]["delivery_repository"] == REPO
+    assert not result["execution_authorized"]

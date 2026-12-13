@@ -407,3 +407,17 @@ def test_cli_two_processes_and_hard_crash_reconcile_same_mock_run(tmp_path, sing
                 process.kill()
             process.wait(timeout=10)
             process.stderr.close()
+
+
+def test_clock_rollback_does_not_report_online(pilot):
+    clock, _, control, host = pilot
+    with host.session():
+        status = control.status(clock.now - 1)
+        assert status["online_status"] == status["execution_state"] == "unknown"
+        assert control.status(clock.now)["online_status"] == "online"
+
+
+def test_boolean_deadline_is_not_a_one_second_timeout(pilot):
+    _, _, control, _ = pilot
+    with pytest.raises(ValueError):
+        WorkerHost(control, stale_after=True)

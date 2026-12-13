@@ -9,6 +9,7 @@
     "assignment_id": { "type": "string", "minLength": 1 },
     "project_id": { "type": "string", "minLength": 1 },
     "issue_ref": { "type": "string", "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$" },
+    "delivery_repository": { "type": "string", "pattern": "^(?![.]{1,2}/)[A-Za-z0-9_.-]+/(?![.]{1,2}$)[A-Za-z0-9_.-]+$" },
     "assignment_type": { "enum": ["active", "reserved", "rework"] },
     "goal": { "type": "string", "minLength": 1 },
     "scope": { "type": "array", "items": { "type": "string" } },

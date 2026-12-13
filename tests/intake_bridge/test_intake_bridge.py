@@ -283,3 +283,22 @@ def test_long_path_and_real_duplicate(tmp_path):
         check(b.claim(), "duplicate")
         assert git(b.checkout, "rev-parse", "HEAD") == binding.expected_commit
         assert "core.longpaths=" not in git(b.checkout, "config", "--local", "--list")
+
+
+def test_fractional_deadline_matches_host(tmp_path, prepared):
+    tick = [1700000000.1]
+    b = IntakeBridge(
+        tmp_path / "intake",
+        prepared.control,
+        prepared.packet,
+        prepared.binding,
+        clock=lambda: tick[0],
+        stale_after=0.1,
+    )
+    with b.session():
+        tick[0] = 1700000000.2
+        assert b.control.status(tick[0])["online_status"] == "online"
+        assert b.verify_binding() == b.digest()
+        tick[0] += 0.000001
+        check(b.claim(), "blocked", "host_unavailable")
+        untouched(b)
