@@ -15,7 +15,7 @@ def _require(condition, message):
 
 
 def _business(adapter, packet):
-    repo = packet["issue_ref"].split("#")[0]
+    repo = adapter.delivery_repository(packet)
     _require(all(part not in {".", ".."} for part in repo.split("/")), "Invalid repository")
     meta = adapter.client.get_json(f"/repos/{repo}")
     _require(
@@ -147,6 +147,11 @@ def predecessor(history, created):
         old, handoff = history[index : index + 2]
         following = history[index + 2] if index + 2 < len(history) else created
         fields = handoff["payload"]
+        default_repo = fields.get("issue_ref", "").split("#")[0]
+        origin = old["payload"].get("delivery_repository", default_repo)
+        target = following["payload"].get("delivery_repository", default_repo)
+        if not (_text(origin) and _text(target) and origin.casefold() == target.casefold()):
+            raise ConflictError("Transfer cannot change delivery repository")
         if not (
             old["event_type"] == following["event_type"] == "assignment.created"
             and handoff["event_type"] == "assignment.handed_off"
@@ -204,7 +209,11 @@ def _verify_predecessor(adapter, event, doc):
         raise ConflictError("Inconsistent predecessor handoff")
     checkpoint = report["checkpoint_commit"]
     final = doc["checkpoint_commit"]
-    repo = doc["issue_ref"].split("#")[0]
+    previous = adapter.get_assignment_packet(doc["issue_ref"], report["assignment_id"])
+    current = adapter.get_assignment_packet(doc["issue_ref"], doc["assignment_id"])
+    repo = adapter.delivery_repository(previous)
+    _require(repo.casefold() == adapter.delivery_repository(current).casefold(),
+             "Transfer cannot change delivery repository")
     tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], checkpoint)
     _require(
         tip == final and status == ("identical" if checkpoint == final else "behind"),

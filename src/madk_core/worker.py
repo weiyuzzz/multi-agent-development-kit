@@ -75,7 +75,9 @@ def _current(adapter, issue, actor, *, retry=None, submit=None):
             and last["payload"]["checkpoint_commit"] == submit["checkpoint_commit"],
             "Different delivery already recorded",
         )
-        _require(_pulls(adapter, issue.split("#")[0], submit["branch"]), "Missing delivered PR")
+        saved = adapter.get_assignment_packet(issue, submit["assignment_id"])
+        repo = adapter.delivery_repository(saved, config)
+        _require(_pulls(adapter, repo, submit["branch"]), "Missing delivered PR")
         history = history[:-1]
     if retry and last["event_type"] == "assignment.handed_off":
         _require(

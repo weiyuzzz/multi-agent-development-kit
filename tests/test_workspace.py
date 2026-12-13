@@ -205,3 +205,16 @@ def test_linked_worktree_and_reuse(tmp_path, monkeypatch, capsys):
         == 0
     )
     assert main(["resume", *cmd, "--report", str(report), "--previous-stopped"]) == 0
+
+
+def test_workspace_uses_declared_delivery_origin(tmp_path):
+    packet = assignment_packet() | {"delivery_repository": "acme/project-madk"}
+    path = tmp_path / "packet.json"
+    path.write_text(json.dumps(packet))
+    git(tmp_path, "init", "-b", packet["branch"])
+    git(tmp_path, "commit", "--allow-empty", "-m", "base")
+    git(tmp_path, "remote", "add", "origin", "https://github.com/acme/business.git")
+    args = ["workspace", "--packet", str(path), "--workspace", str(tmp_path)]
+    assert main(args) == 2
+    git(tmp_path, "remote", "set-url", "origin", "https://github.com/acme/project-madk.git")
+    assert main(args) == 0

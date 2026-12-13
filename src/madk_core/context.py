@@ -108,6 +108,8 @@ def context(adapter, credential, cache, *, issue=None, assignment_id=None, budge
                 "points",
             )
         }
+        if "delivery_repository" in packet:
+            result["task"]["delivery_repository"] = snapshot.delivery_repository(packet)
     else:
         plan = snapshot.load_project_config()["policies"].get("dispatch")
         result["paused"] = plan["paused"] if plan else None
