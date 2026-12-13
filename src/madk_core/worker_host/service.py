@@ -19,6 +19,7 @@ class WorkerHost:
         self,
         control: HostControl,
         *,
+        single_task: tuple[str, str] | None = None,
         interval: float = 1,
         stale_after: float = DEFAULT_STALE_AFTER_SECONDS,
         capabilities: tuple[str, ...] = (),
@@ -31,6 +32,7 @@ class WorkerHost:
         self.control = control
         self.store = control.store
         self.project, self.worker = control.key
+        self.single_task = single_task
         self.interval = interval
         self.stale_after = stale_after
         self.capabilities = capabilities
@@ -91,7 +93,10 @@ class WorkerHost:
                 reason = self._reconcile_current(db, source, executor)
                 self._reconcile_reserved(db, source)
                 if host["accepting"] and reason is None:
-                    self._accept(db, source, executor)
+                    if self.single_task is None:
+                        self._accept(db, source, executor)
+                    elif self._slot(db, "running") is None:
+                        reason = self._claim_single(db, source, executor)
                 state = "running" if self._slot(db, "running") else "idle"
                 if reason:
                     state = "blocked"
@@ -128,6 +133,10 @@ class WorkerHost:
         current = self._slot(db, "running")
         if current is None:
             return None
+        if self.single_task is not None and self.single_task != (
+            current["task_id"], current["branch"]
+        ):
+            return "other_task_held"
         offer = source.observe(self.project, current["task_id"])
         if offer is None:
             return "assignment_missing"
@@ -139,7 +148,8 @@ class WorkerHost:
             self._set_state(db, run_id, receipt.state)
             return None
         same_assignment = (
-            offer.project == self.project
+            offer.task_id == current["task_id"]
+            and offer.project == self.project
             and offer.worker == self.worker
             and offer.branch == current["branch"]
         )
@@ -164,10 +174,45 @@ class WorkerHost:
 
     def _reconcile_reserved(self, db, source: AssignmentSource) -> None:
         reserved = self._slot(db, "reserved")
-        if reserved is not None:
-            offer = source.observe(self.project, reserved["task_id"])
-            if offer is not None and offer.revoked:
-                self._set_state(db, reserved["run_id"], "revoked")
+        if reserved is None or (
+            self.single_task is not None
+            and self.single_task != (reserved["task_id"], reserved["branch"])
+        ):
+            return
+        offer = source.observe(self.project, reserved["task_id"])
+        if (
+            offer is not None
+            and offer.revoked
+            and offer.project == self.project
+            and offer.worker == self.worker
+            and offer.task_id == reserved["task_id"]
+            and offer.branch == reserved["branch"]
+        ):
+            self._set_state(db, reserved["run_id"], "revoked")
+
+    def _claim_single(self, db, source: AssignmentSource, executor: Executor) -> str | None:
+        """Select one exact Active offer inside the same transaction as its receipt."""
+        task_id, branch = self.single_task
+        run_id = identity_key(self.project, task_id)
+        previous = db.execute("SELECT * FROM tasks WHERE run_id = ?", (run_id,)).fetchone()
+        if previous is not None:
+            if previous["worker"] != self.worker or previous["branch"] != branch:
+                return "assignment_conflict"
+            if previous["state"] != "reserved":
+                return None  # A terminal receipt must never start another run.
+        offer = source.observe(self.project, task_id)
+        if offer is None:
+            return None  # Keep heartbeating until the selected assignment arrives.
+        if (
+            offer.task_id != task_id
+            or offer.branch != branch
+            or not offer.permits(self.project, self.worker)
+        ):
+            return "assignment_conflict"
+        if offer.grant != "active":
+            return "awaiting_active"
+        self._start(db, executor, offer, run_id)
+        return None
 
     def _accept(self, db, source: AssignmentSource, executor: Executor):
         reserved = self._slot(db, "reserved")

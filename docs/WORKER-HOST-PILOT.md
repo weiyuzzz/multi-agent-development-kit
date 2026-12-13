@@ -2,6 +2,60 @@
 
 Worker Host 是通用的前台常驻 Python 进程，可由操作者留在终端或交给本地进程管理器。一个实例使用指定项目和 Worker 身份，仅观察本机 SQLite 中的模拟分配。模拟执行器每次轮询推进一个计数，并为任务创建独立目录。空闲期间只更新心跳。本试点沿用 MADK 的项目及身份边界、活跃和预留容量、Unknown 状态约定，未来的真实执行和远程交互单独评审。
 
+## 单任务常驻模式
+
+在现有 `run` 后追加 `--single-task TASK_ID BRANCH`，把本次进程限定在一个任务 ID
+和一条预期分支。用于复验一个指定任务，避免前面的其他可执行通知被先领取，
+或当前任务结束后继续执行队列。项目和 Worker 仍由原参数指定。只使用本地
+模拟源和计数器，不接入真实 GitHub 派单、模型或业务命令。
+
+### 用两个终端复验
+
+在两个终端使用同一 Python 3.11+ 环境和工作目录，先安装本分支。
+下列命令适用于 macOS、Linux 和 Windows PowerShell。首次运行时指定全新的
+本机私有状态目录。终端 A 启动常驻进程：
+
+~~~text
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac run --single-task selected feature/one --interval 0.5 --stale-after 5 --capability simulation
+~~~
+
+在终端 B 先投递另一个有效任务，再投递两次目标任务，查看状态：
+
+~~~text
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac offer other --branch feature/two
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac offer selected --branch feature/one --steps 20
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac offer selected --branch feature/one --steps 20
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac status
+~~~
+
+第二次相同投递返回 `duplicate`。重复查询状态，观察 `heartbeat_at` 前进。
+约 10 秒后 `history` 只含已完成的 selected，`current` 为空，进程保持在线。
+此时在终端 B 运行终端 A 的启动命令，即使改选 other，也应以退出码 1 拒绝。
+最后在终端 B 正常停止：
+
+~~~text
+python -m madk_core.worker_host --state-dir ../pilot-52 --project pilot --worker mac stop
+~~~
+
+### 判定与恢复
+
+- 本次选择仅在进程中生效。重启务必重复原参数及状态目录。
+  省略 `--single-task` 会启动原有通用队列模式，可能接收其他有效任务。
+- 空闲时只按指定 ID 查询。核对项目、Worker、所有者、任务 ID、预期与
+  观测分支及模拟授权。预留提示为 `awaiting_active`，必须显式模拟激活。
+  冲突显示 `assignment_conflict`。不会为其他任务创建工作区或预留记录。
+- 已有不同 ID 或分支的运行记录时显示 `other_task_held`，保持原任务、
+  步数和工作目录。先核对原任务，再用原参数恢复。过期心跳只表示未知。
+  完成或撤销后重复投递、重启均不会重新启动同一任务。
+- 同一状态目录、项目与 Worker 共用原有进程锁。领取、模拟回执和任务状态
+  在同一 SQLite 写事务内处理。跨机器或不同状态目录没有此互斥保证。
+  这是受监督的本机模拟，不能据此推断正式执行位或项目租约状态。
+
+运行 `python -m pytest -q -s tests/test_single_task_resident.py tests/test_worker_host.py`
+可查看脱敏心跳样本、竞争进程退出码和完成数。真实子进程测试还会强制结束
+持锁进程，等待心跳过期，再按相同选择重启，核对运行 ID 与原始启动时间。
+测试仅使用临时目录，不安装自启动项。
+
 ## 运行演示
 
 在 macOS、Linux 或 Windows 上，使用 Python 3.11+。在源码根目录执行以下命令。`python` 应指向所用虚拟环境的解释器。

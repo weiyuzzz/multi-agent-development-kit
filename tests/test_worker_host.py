@@ -328,7 +328,8 @@ def test_stop_checkpoints_unfinished_work_and_status_matches_schema(pilot):
     validator.validate(status)
 
 
-def test_cli_two_processes_and_hard_crash_reconcile_same_mock_run(tmp_path):
+@pytest.mark.parametrize("single_task", [False, True])
+def test_cli_two_processes_and_hard_crash_reconcile_same_mock_run(tmp_path, single_task):
     command = [
         sys.executable,
         "-m",
@@ -362,6 +363,8 @@ def test_cli_two_processes_and_hard_crash_reconcile_same_mock_run(tmp_path):
 
     call("offer", "task", "--branch", "feature/task", "--steps", "99999")
     args = [*command, "run", "--interval", "0.04", "--stale-after", "1"]
+    if single_task:
+        args.extend(["--single-task", "task", "feature/task"])
     processes = []
     try:
         for _ in range(2):
