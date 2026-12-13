@@ -6,6 +6,14 @@
 python -m madk_core.review_summary --review-dir ../batch-live --cache-dir ../madk-progress
 ```
 
+将 JSON 保存到新文件，在终端查看总数和五种状态的计数：
+
+```sh
+python -m madk_core.review_summary --review-dir ../batch-live --cache-dir ../madk-progress > summary.json
+```
+
+例如「共 4 项，一致 1，同号 HEAD 变更 1，新增 1，不再可见 1，需重查 0」。每个 PR 只计一次。警告单独列出，即使需重查的行数为 0，仍可能因单项报告覆盖范围不明而返回 1。
+
 标准输出为单个 JSON 对象，符合 schemas/review-summary/summary.json。标准错误为中文摘要。若需保存，重定向标准输出到独立文件即可。输出仅含固定仓库、来源、两个观测时间、编号、完整 HEAD、分类与固定警告码。缺失或无法验证的值为 null。退出 0 表示完成比较，即使存在 HEAD 变化也可能为 0。退出 1 表示证据不足，需要重查。退出 2 表示参数错误。
 
 ## 解释分类

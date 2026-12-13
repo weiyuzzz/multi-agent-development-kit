@@ -71,6 +71,16 @@ def run(inputs, capsys, code=0):
     jsonschema.validate(
         data, json.loads(schema.read_text()), format_checker=jsonschema.FormatChecker()
     )
+    states = [row["state"] for row in data["items"]]
+    lines = err.splitlines()
+    total = sum(line.startswith("#") for line in lines)
+    assert total == len(states)
+    assert lines[2] == (
+        f"共 {total} 项，一致 {states.count('same')}，同号 HEAD 变更 {states.count('changed')}，"
+        f"新增 {states.count('added')}，不再可见 {states.count('not_visible')}，"
+        f"需重查 {states.count('recheck')}"
+    )
+    assert sum(line.startswith("需重查 · ") for line in lines) == len(data["warnings"])
     return data, err
 
 
@@ -132,7 +142,7 @@ def test_missing_evidence(inputs, capsys, fault):
         (folder / "cursor.json").write_text("{}")
     path.write_text("{" if fault == "partial" else json.dumps(data))
     result, err = run(inputs, capsys, 1)
-    assert "需重查" in err and result["warnings"]
+    assert "需重查 · " in err and result["warnings"]
     assert all(r["state"] == "recheck" for r in result["items"])
 
 
@@ -177,3 +187,12 @@ def test_cache_replaced_during_comparison(inputs, monkeypatch, capsys):
     data, _ = run(inputs, capsys, 1)
     assert "cache_changed" in data["warnings"]
     assert all(row["state"] == "recheck" for row in data["items"])
+
+
+def test_ambiguous_single_warning_is_not_a_recheck_row(inputs, capsys):
+    publish(inputs[0], {1: A})
+    cache(inputs[1], {1: A})
+    data, err = run(inputs, capsys, 1)
+    assert data["warnings"] == ["ambiguous_single"]
+    assert "需重查 0" in err
+    assert "需重查 · 单项在线报告无法证明覆盖全部开放 PR" in err
