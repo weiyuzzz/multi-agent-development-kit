@@ -1,5 +1,6 @@
 """Compare local PR observations. No network, publication or review decisions."""
 
+from collections import Counter
 from datetime import UTC, datetime
 
 from ..public_progress.github import REPO
@@ -106,9 +107,12 @@ def compare(review_dir, cache_dir):
 
 
 def summary(result):
+    counts = Counter(item["state"] for item in result["items"])
+    breakdown = "，".join(f"{label} {counts[state]}" for state, label in LABELS.items())
     lines = [
         f"{REPO} 待审清单核对（仅比较 HEAD，不作合并判断）",
         f"报告 {result['report_observed_at'] or '未知'}，缓存 {result['cache_observed_at'] or '未知'}",
+        f"共 {len(result['items'])} 项，{breakdown}",
     ]
     lines.extend(f"需重查 · {WARNINGS[code]}" for code in result["warnings"])
     for item in result["items"]:

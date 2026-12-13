@@ -14,7 +14,7 @@ from unittest.mock import patch
 from madk_core.public_progress import progress
 
 
-def run(cache):
+def run(cache, *, reports=None, change=None):
     master, slave = pty.openpty()
 
     def prompt(command=None):
@@ -35,6 +35,7 @@ def run(cache):
             "--state-dir",
             str(cache),
             "--browser-session",
+            *(["--review-dir", str(reports)] if reports else []),
         ],
         stdin=slave,
         stdout=slave,
@@ -43,7 +44,16 @@ def run(cache):
         try:
             port = int(re.search(rb"127.0.0.1:(\d+)/pair", prompt())[1])
             with subprocess.Popen(
-                ["node", str(Path(__file__).with_suffix(".mjs"))],
+                [
+                    "node",
+                    str(
+                        Path(__file__).with_name(
+                            "check_launcher_reviews.mjs"
+                            if reports
+                            else "check_launcher_pairing.mjs"
+                        )
+                    ),
+                ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 env={**os.environ, "DEBUG": "", "PWDEBUG": ""},
@@ -61,6 +71,11 @@ def run(cache):
                             break
                         if action in (b"pair", b"revoke"):
                             prompt(action)
+                        elif change and action in (b"publish", b"stale", b"damage"):
+                            change(action)
+                        elif reports and re.fullmatch(rb"review [0-9]{8}", action):
+                            output = prompt(b"confirm-reviews\n" + action.split()[1])
+                            assert "仅可读取待审报告".encode() in output
                         elif re.fullmatch(rb"[0-9]{8}|bad", action):
                             output = prompt(b"confirm\n" + action)
                             assert ("配对成功".encode() in output) == (action != b"bad")
