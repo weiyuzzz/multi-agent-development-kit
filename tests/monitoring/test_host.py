@@ -139,3 +139,43 @@ def test_recovery_and_isolation():
         {"current": {"task_id": "/private", "run_id": "a" * 64}},
     ]:
         assert read(snapshot(HOST | mismatch))["error"] == "invalid_snapshot"
+
+
+def test_worker_host_demo_samples_through_read_api(tmp_path):
+    from runpy import run_path
+
+    from madk_core.web_access import Authority, Grant, ReadAPI
+
+    demo = run_path(str(SCHEMA.parents[2] / "examples/worker-host/demo.py"))
+    samples = demo["heartbeat_samples"](tmp_path)
+    now = datetime.fromtimestamp(samples["online"]["observed_at"], UTC)
+    auth = Authority(leaders={"demo": "leader"}, clock=lambda: now)
+    auth.provision("leader", Grant("leader", frozenset({"demo"})))
+    session = auth.issue("leader", ttl=timedelta(minutes=1))
+    source = snapshot(samples["online"])
+    api = ReadAPI(auth, source)
+    request = {"method": "GET", "project_id": "demo", "resource": "workers"}
+    for label, availability in [
+        ("online", "online"),
+        ("paused", "online"),
+        ("age_10_seconds", "online"),
+        ("age_11_seconds", "unknown"),
+        ("stopped", "offline"),
+        ("reconnected", "online"),
+    ]:
+        sample = samples[label]
+        now = datetime.fromtimestamp(sample["observed_at"], UTC)
+        source["workers"][0]["host"] = sample
+        response = api.read(request, session=session)
+        validator.validate(response)
+        worker = response["data"][0]
+        assert worker["availability"] == availability
+        assert worker["host"]["accepting"] == sample["accepting"]
+        assert worker["assignment_id"] is None
+        for slot in ("current", "reserved"):
+            task = sample[slot]
+            assert worker["host"][slot] == (
+                {k: task[k] for k in ("task_id", "run_id")} if task else None
+            )
+        leases = api.read({**request, "resource": "assignments"}, session=session)
+        assert leases["data"][0]["lease_status"] == "held"
