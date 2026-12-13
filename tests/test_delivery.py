@@ -427,3 +427,31 @@ def test_unrelated_checkpoint_blocks_publication(transferred, status):
         adapter.publish_delivery(report, URL, "main", actor_credential=WORKER_B_CREDENTIAL)
     assert adapter.client.put_count == before
     assert counts(adapter) == (0, 0)
+
+
+def test_reconcile_lost_release_response(project, monkeypatch):
+    adapter, _ = project
+    publish(project)
+    client = adapter.client
+    original = client.put_contents
+
+    def lose_release(repo, path, content, **kwargs):
+        response = original(repo, path, content, **kwargs)
+        if (
+            "/partitions/" in path
+            and json.loads(content)["events"][-1]["event_type"] == "lease.released"
+        ):
+            raise GitHubApiError("release response lost")
+        return response
+
+    monkeypatch.setattr(client, "put_contents", lose_release)
+    with pytest.raises(GitHubApiError, match="release response lost"):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    writes = client.put_count
+    # Resolve an ambiguous write by reading the remote history before considering a retry.
+    reader = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    result = reader.verify_delivery(KEY, **LEADER)
+    assert result["delivery_persisted"] and result["lease_released"]
+    assert result["report"]["checkpoint_commit"] == CHECKPOINT_SHA
+    assert counts(reader) == (1, 1)
+    assert client.put_count == writes
