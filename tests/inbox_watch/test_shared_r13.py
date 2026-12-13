@@ -68,3 +68,19 @@ def test_worker_locks(tmp_path):
     cloud, _ = team._scope(tmp_path, SHARED, [53], CLOUD)
     with _exclusive(mac), _exclusive(cloud), pytest.raises(WatchError), _exclusive(mac):
         pytest.fail("second writer entered")
+
+
+def test_reserved_53_history_replay(tmp_path, capsys):
+    # Reduced from #53 comment 7675188948. Keep the scope and the relevant prose.
+    row = item(53)
+    row.update(id=7675188948, updated_at="2026-12-13T15:39:35Z")
+    row["body"] = (
+        "### Leader 派单 · MADK-53-R12 · Reserved 预留 · 8 点\n"
+        + row["body"].splitlines()[1]
+        + "\n禁止透传自由正文，预留、过期、错范围、已替代、回执冲突、离线或状态不明只给核对原因。"
+    )
+    read(tmp_path, CLOUD, 53, [row])
+    team.watch_team(tmp_path, SHARED, [53], worker_id=CLOUD)
+    out = capsys.readouterr().out
+    assert "预留 · MADK-53-R12" in out and "issuecomment-7675188948" in out
+    assert "待核对" not in out and "首项候选" not in out
