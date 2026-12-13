@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "repository", "codex", "version", "local_help", "manual", "execution_authorized"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "repository": {"enum": ["offline", "no_repository", "invalid_head", "drift", "dirty", "not_blank", "clean_blank", "git_missing", "timeout", "unknown"]},
+    "codex": {"enum": ["offline", "missing", "timeout", "unknown", "incomplete", "help_present"]},
+    "version": {"enum": ["unknown", "0.172.0-alpha.2"]},
+    "local_help": {"type": "array", "uniqueItems": true, "items": {"enum": ["start", "status", "resume", "append", "pause", "stop"]}},
+    "manual": {"const": ["费用上限", "本次单次授权", "停机负责人", "实际回执、暂停和退出证据"]},
+    "execution_authorized": {"const": false}
+  }
+}
