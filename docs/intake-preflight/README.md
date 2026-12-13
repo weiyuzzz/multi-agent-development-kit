@@ -71,3 +71,27 @@ prepared- 标记按项目和分配 ID 防止同缓存重复准备。中断、复
 现场，须由操作者检查原目录与标记。不同机器或不同缓存间仍需人工核对。
 此命令不注册会话、推送或发放租约。madk start 负责正式设备认证、权威项目核验、
 远端分支和会话登记，仍须遵循其原有工作流程。
+
+## 单命令引导准备
+
+在可信终端中使用独立持久缓存。将下列本地变量替换为操作者已经核实的证据。
+评论 ID 由前台扫描确定。省略 --live 只做诊断。
+
+```sh
+python -m madk_core.intake_preflight.guided --live --account JohnBrown-31243 --worker-id mac --issue 52 --cache-dir ./guided-cache --worker "$AGENT_ID" --mapping ./mapping.json --project ./project --revision "$PROJECT_SHA" --source ./trusted-source --branch "$ASSIGNED_BRANCH" --baseline "$BASE_SHA" --destination ./fresh
+```
+
+唯一新首项须通过前台发现、正式映射、固定项目分配及本地 main 核验。
+来源、分支及基线均由操作者提供并核对，不从评论生成 Git 参数。核对终端显示的
+来源、版本和目录，确认授权及执行位后按提示输入包含任务和评论编号的确认短语。
+每次独立确认，重新扫描排除改派、撤回及新增冲突，再按 assigned 原有条件准备。
+成功输出目标下的 repo。命令不注册会话或发放执行权。
+
+仅观察可运行以下命令。观察也会推进专用缓存游标，已提示、拒绝或中断的版本
+不会自动重试，请保留现场，通过清单和 assigned 指定评论复核。
+
+```sh
+python -m madk_core.intake_preflight.guided --cache-dir ./observe-cache --account JohnBrown-31243 --worker-id mac --issue 52 --live
+```
+
+Mac 实读发现 R22 已有回执，R23 仍预留，未创建目录。正常创建仅使用临时合成 Git 库演练。

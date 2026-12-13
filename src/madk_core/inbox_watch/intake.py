@@ -15,7 +15,7 @@ from . import MIN_INTERVAL, WatchError, _exclusive
 from .team import _before, _commit, _scope, _store, _unread
 
 
-def _round(directory, owner, selector):
+def _round(directory, owner, selector, *, selected=None, expected=None):
     issue = selector["issue"]
     comments = []
     endpoint = ENDPOINT.replace("/52/", f"/{issue}/")
@@ -64,11 +64,16 @@ def _round(directory, owner, selector):
         print("多个首项待人工核对。" if eligible else "没有符合条件的新首项。")
         return None
     key, brief = eligible[0]
-    if key not in new or (*key, 0) not in unread:
+    if (expected is None and key not in new) or (*key, 0) not in unread:
         print("旧版本、编辑或重复通知，不再提示。")
         return None
     if triage(directory, **selector) != snapshot:
         return "snapshot_changed"
+    if expected is not None:
+        if (key, brief) != expected:
+            return "snapshot_changed"
+        selected.append(expected)
+        return None
     path = owner / f"intake-{issue}.sqlite3"
     if path.is_symlink():
         return "cache_error"
@@ -77,7 +82,9 @@ def _round(directory, owner, selector):
             "CREATE TABLE IF NOT EXISTS shown(id INTEGER, updated TEXT, PRIMARY KEY(id,updated))"
         )
         inserted = db.execute("INSERT OR IGNORE INTO shown VALUES (?,?)", key).rowcount
-    if inserted:
+    if inserted and selected is not None:
+        selected.append((key, brief))
+    elif inserted:
         print(
             "{repository} · {worker} · #{issue} · {task} · 版本 {version}\n{url}\n{requirement}".format(
                 **brief
