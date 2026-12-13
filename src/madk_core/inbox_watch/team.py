@@ -3,8 +3,9 @@
 import sqlite3
 import time
 from contextlib import closing, contextmanager, nullcontext
-from pathlib import Path
 
+from madk_core.assignment_inbox import InboxError
+from madk_core.assignment_inbox.identity import scope
 from madk_core.assignment_inbox.reconcile import decisions
 from madk_core.assignment_inbox.team import ACCOUNTS, ISSUES, inspect_team
 
@@ -14,20 +15,21 @@ APP_ID = 0x4D415457
 CHANGES = {"new": "新增", "edited": "编辑", "withdrawn": "撤回或不再可见", "cached": "缓存候选"}
 
 
-def _scope(directory, account, issues):
-    if (
-        account not in ACCOUNTS
-        or not issues
-        or any(type(i) is not int or i not in ISSUES for i in issues)
-    ):
+def _scope(directory, account, issues, worker_id=None):
+    if account not in ACCOUNTS or not issues or any(type(i) is not int for i in issues):
         raise WatchError("账号或 Issue 超出团队提醒范围。")
     if len(set(issues)) != len(issues):
         raise WatchError("同一个 Issue 只能选择一次。")
-    root = Path(directory) / "team-watch-v1"
+    try:
+        for issue in issues:
+            scoped = scope(directory, account, issue, worker_id, ISSUES)
+    except InboxError as exc:
+        raise WatchError("Worker 身份或范围需人工核实。") from exc
+    root = scoped / "team-watch-v1"
     owner = root / account
     if root.is_symlink() or owner.is_symlink():
         raise WatchError("团队提醒路径无效。")
-    return owner
+    return owner, scoped
 
 
 @contextmanager
@@ -177,10 +179,11 @@ def _show(owner, issue, cached, fresh, emitted, relations, failed):
         print(f"Issue #{issue} 没有新增显示的未读提醒。", flush=True)
 
 
-def acknowledge_team(directory, account, issue, version):
-    owner = _scope(directory, account, (issue,))
+def acknowledge_team(directory, account, issue, version, *, worker_id=None):
+    owner, _ = _scope(directory, account, (issue,), worker_id)
+    selector = {"worker_id": worker_id} if worker_id else {}
     with _exclusive(owner):
-        cached = inspect_team(directory, account=account, issue=issue)
+        cached = inspect_team(directory, account=account, **selector, issue=issue)
         with _store(owner, issue, write=True) as db:
             matching = {
                 key: fields for key, fields in _unread(db, cached).items() if key[:2] == version
@@ -193,11 +196,14 @@ def acknowledge_team(directory, account, issue, version):
     print(f"已在本地标记已读 · {_url(issue, version[0])} · {version[1]}", flush=True)
 
 
-def watch_team(directory, account, issues, *, live=False, rounds=1, interval=MIN_INTERVAL):
-    owner = _scope(directory, account, issues)
+def watch_team(
+    directory, account, issues, *, worker_id=None, live=False, rounds=1, interval=MIN_INTERVAL
+):
+    owner, scoped = _scope(directory, account, issues, worker_id)
     if type(rounds) is not int or not 1 <= rounds <= 3 or interval < MIN_INTERVAL:
         raise WatchError("在线检查限 1–3 轮，间隔至少 120 秒。")
 
+    selector = {"worker_id": worker_id} if worker_id else {}
     emitted = {issue: set() for issue in issues}
     with _exclusive(owner) if live else nullcontext():
         for number in range(1, (rounds if live else 1) + 1):
@@ -205,22 +211,24 @@ def watch_team(directory, account, issues, *, live=False, rounds=1, interval=MIN
             if live:
                 print(f"检查第 {number}/{rounds} 轮 · {account}", flush=True)
             for issue in issues:
-                cached = inspect_team(directory, account=account, issue=issue)
+                cached = inspect_team(directory, account=account, **selector, issue=issue)
                 fresh = ()
                 error = None
                 if live:
                     _before(owner, issue, cached)
-                    result = inspect_team(directory, account=account, issue=issue, live=True)
+                    result = inspect_team(
+                        directory, account=account, **selector, issue=issue, live=True
+                    )
                     error = result["error_code"]
                     if not error:
-                        cached = inspect_team(directory, account=account, issue=issue)
+                        cached = inspect_team(directory, account=account, **selector, issue=issue)
                         fresh = _commit(owner, issue, cached, result)
                 if error or cached["error_code"]:
                     unknown = True
                     print(
                         f"Issue #{issue} 状态未知（{error or cached['error_code']}）。", flush=True
                     )
-                relations = decisions(directory, account, issue)
+                relations = decisions(scoped, account, issue)
                 _show(
                     owner,
                     issue,

@@ -39,3 +39,16 @@ python -m madk_core.assignment_inbox --cache-dir ./inbox-cache --account zephyrl
 同一版本不重复返回；超时、分页异常和限流让本次结果为 `unknown`，
 保留上次成功提交的记录。GitHub 分页没有事务快照，跨页重复会被视为扫描不稳定；
 `withdrawn` 仅描述匿名扫描结果，不能证明删除原因或执行权变化。
+
+## 共用登录名
+
+显式选择本地通知范围，输出使用 [3.0 格式](../../schemas/assignment-inbox/worker-result.schema.json)。
+
+```sh
+python -m madk_core.assignment_inbox --cache-dir ./cache --worker-id mac --account JohnBrown-31243 --issue 52 --live
+python -m madk_core.assignment_inbox --cache-dir ./cache --worker-id cloud-codex-02 --account JohnBrown-31243 --issue 53 --live
+```
+
+mac 是本地过滤名称。云端次行必须以“指定 云 Codex 2 @JohnBrown-31243，Refs #53。Worker ID cloud-codex-02。”开头。
+身份歧义返回 identity_needs_review，交由人工核实。省略 Worker 时沿用旧范围及缓存。
+显式模式在 worker-inbox-v1 下按 Worker 分区，首次扫描独立发现候选。通知无授权效力。

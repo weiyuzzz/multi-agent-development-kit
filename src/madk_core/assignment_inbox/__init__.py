@@ -22,7 +22,7 @@ LEADER_ID = 108586793
 HEADER = re.compile(
     r"### Leader 派单 · (MADK-52-R[1-9][0-9]*) · (首项执行|Reserved 预留) · [1-9][0-9]* 点"
 )
-WORKER = re.compile(r"指定 Mac @JohnBrown-31243，Refs #52。")
+WORKER = re.compile(r"指定 Mac @JohnBrown-31243，Refs #52。(?!.*Worker ID)")
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
