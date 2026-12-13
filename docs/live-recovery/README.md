@@ -25,3 +25,16 @@ madk github release-delivery --project-repository owner/project --device leader-
 ~~~
 
 离线复验使用 `python -m pytest -q tests/live_recovery`。
+
+## 2026-12-13 受控恢复核验（#22）
+
+**结论：保留原分支，停止旧链释放。** [Leader 授权](https://github.com/weiyuzzz/multi-agent-development-kit/issues/22#issuecomment-7681057539)后，cloud-codex-02 按 [派单 asg_cebada2b3a01](https://github.com/weiyuzzz/multi-agent-development-kit/issues/22#issuecomment-7680785128) 复核现场。该派单属于工具包项目。验收项目的 Windows 分配仍绑定原 Worker，注册表中没有 cloud-codex-02，未发现接替分配。
+
+| 核验对象 | 本次证据 |
+| --- | --- |
+| 工作副本 | [Windows 本人声明](https://github.com/weiyuzzz/multi-agent-development-kit/issues/22#issuecomment-7681016771)记录 21:48 UTC 工作区干净、无未推送提交、无待写入操作。声明来自另一会话，原会话正式停工和推送归属均为 UNKNOWN。 |
+| 分支与测试 | [PR #4](https://github.com/weiyuzzz/madk-live-business/pull/4) 仍开放。重新读取 PR 和远端分支 `madk-live/issue-3-normalize-fa3c596`，均指向 `c240faa6f7546ba8f8e78920c94da83cfb80cbae`，与声明一致。从该提交导出 Python 文件到空目录，运行 `python3 -B -m unittest -v`，9 项通过。 |
+| 交接 | [业务 Issue #3](https://github.com/weiyuzzz/madk-live-business/issues/3) 的 reconcile-comments 只读核对为 clean，零写入。三个标记分别是 Mac 分配、Mac 在 7fc8cb3 的交接和 Windows 分配。clean 只覆盖现有标记。 |
+| 事件 | 验收项目快照 c0a7c2e 的修订 7–11 依次为 Mac 分配、注册、交接、Windows 分配、注册。最后一条登记 windows-issue3-01。asg_live_3_windows_01 缺少交付文件、交付事件和释放事件。PR 正文不能替代这三项。 |
+
+依照[执行租约规则](../CORE-PROTOCOL.md)，本次未代签、未发布历史交付、未调用释放命令。若取得原会话停工证明和可验证的既有交付，验收 Leader 应重新核对分支、完整 SHA 和事件后再决定释放。若原交付不存在，请管理员和验收 Leader 单独决定安全清理及取消方案。取消不能计作交付验收通过。新演练仍需另行授权。
