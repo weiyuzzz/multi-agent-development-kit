@@ -32,6 +32,8 @@ PYTHONIOENCODING=ascii python -m madk_core.review_summary --review-dir ../batch-
 | not_visible | 较新的清单中不再可见，原因未知 |
 | recheck | 无法可靠比较，需重新获取证据 |
 
+中文摘要只在 `changed` 和 `recheck` 行末附上本仓库的 PR 链接，例如 `https://github.com/weiyuzzz/multi-agent-development-kit/pull/7`。链接由固定仓库名和有效的正整数编号生成，供人工打开核对。命令不读取报告中的链接，不发起网络请求，也不向标准输出的 JSON 添加字段。
+
 只比较两份本地证据。HEAD 一致不能证明 CI 通过、批准、可合并或执行位释放。不根据可见性推断 PR 已关闭。最新仅指本地读取的缓存，不保证 GitHub 此刻未发生变化。
 
 ## 证据与并发

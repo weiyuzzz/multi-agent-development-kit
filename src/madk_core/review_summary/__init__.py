@@ -116,9 +116,16 @@ def summary(result):
     ]
     lines.extend(f"需重查 · {WARNINGS[code]}" for code in result["warnings"])
     for item in result["items"]:
-        lines.append(
-            f"#{item['pr']} · {LABELS[item['state']]} · {item['report_head'] or '—'} → {item['cache_head'] or '—'}"
+        number = item["pr"]
+        valid = type(number) is int and 0 < number < 2**63
+        state = item["state"]
+        line = (
+            f"#{number if valid else '?'} · {LABELS[state]} · "
+            f"{item['report_head'] or '—'} → {item['cache_head'] or '—'}"
         )
+        if valid and state in ("changed", "recheck"):
+            line += f" · https://github.com/{REPO}/pull/{number}"
+        lines.append(line)
     if not result["items"] and not result["warnings"]:
         lines.append("两份清单均为空。")
     return "\n".join(lines)
