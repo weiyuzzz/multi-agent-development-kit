@@ -42,6 +42,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--worker", type=_label, required=True)
     commands = parser.add_subparsers(required=True, dest="command")
     run = commands.add_parser("run", help="run the foreground service until stopped")
+    run.add_argument(
+        "--single-task",
+        nargs=2,
+        type=_label,
+        metavar=("TASK_ID", "BRANCH"),
+        help="only claim or resume this exact simulated assignment and branch",
+    )
     run.add_argument("--interval", type=_positive_seconds, default=1)
     run.add_argument("--stale-after", type=_positive_seconds, default=DEFAULT_STALE_AFTER_SECONDS)
     run.add_argument("--capability", type=_label, action="append", default=[])
@@ -89,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
                 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
                 WorkerHost(
                     control,
+                    single_task=tuple(args.single_task) if args.single_task else None,
                     interval=args.interval,
                     stale_after=args.stale_after,
                     capabilities=tuple(dict.fromkeys(args.capability)),
