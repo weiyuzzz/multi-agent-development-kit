@@ -25,6 +25,12 @@ without explicit user authorization, or approval/merge of your own PR.
    dispatch, ownership, review or account decisions. Never overwrite human
    changes. Resolve conflicting state first. Chat memory cannot authorize work.
 
+Before treating dispatch as complete, verify the stored packet and ownership event
+against the Issue and assigned Worker. Reconcile partial publication under
+the original ID. For [cross-environment review](../../docs/SKILL-PLATFORM-VALIDATION.md),
+match each intake to its stopped Session, PR head and independent decision.
+Record which checks were manual. A shared login cannot establish capacity.
+
 ## Plan one demonstrable outcome
 
 - Define what the user can do, the requirement, acceptance demonstration,
