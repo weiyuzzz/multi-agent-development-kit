@@ -1,0 +1,238 @@
+"""Read-only, bounded Leader projection of GitHub adapter evidence."""
+
+import json
+import re
+from collections import Counter
+
+from .errors import MadkError, PolicyViolation
+from .github_adapter import GitHubProjectAdapter, _validate_id
+from .issue_ref import validate_issue_ref
+
+_SHA = re.compile("[0-9a-f]{40}")
+_REMOTE_ERRORS = (MadkError, OSError, ValueError, KeyError, TypeError, AttributeError)
+MAX_BYTES = 32768
+
+
+def _require(condition):
+    if not condition:
+        raise PolicyViolation("Inconsistent status evidence")
+
+
+def _ci(client, repo, sha):
+    """Fold latest Checks and legacy commit statuses at exactly the displayed head."""
+    base = f"/repos/{repo}/commits/{sha}"
+    try:
+        checks = client.get_json(base + "/check-runs", params={"filter": "latest", "per_page": 100})
+        statuses = client.get_json(base + "/status", params={"per_page": 100})
+        runs = checks["check_runs"]
+        _require(isinstance(runs, list) and checks["total_count"] == len(runs))
+        _require(statuses["sha"] == sha and type(statuses["total_count"]) is int)
+        states = []
+        if statuses["total_count"]:
+            states.append(statuses["state"])
+        for run in runs:
+            _require(run["head_sha"] == sha)
+            if run["status"] != "completed":
+                states.append("pending")
+            elif run["conclusion"] in (
+                "failure",
+                "cancelled",
+                "timed_out",
+                "action_required",
+                "startup_failure",
+                "stale",
+            ):
+                states.append("failure")
+            elif run["conclusion"] not in ("skipped", "neutral"):
+                states.append(run["conclusion"])
+        if "failure" in states or "error" in states:
+            return "failure"
+        if "pending" in states:
+            return "pending"
+        if states and all(s == "success" for s in states):
+            return "success"
+    except _REMOTE_ERRORS:
+        pass
+    return "unknown"
+
+
+def _pulls(client, repos, limit):
+    rows = []
+    unavailable = []
+    scanned = 0
+    more = False
+    for repo in repos[:10]:
+        remaining = limit - len(rows)
+        if not remaining:
+            break
+        scanned += 1
+        try:
+            pulls = client.get_json(
+                f"/repos/{repo}/pulls",
+                params={
+                    "state": "open",
+                    "sort": "updated",
+                    "direction": "desc",
+                    "per_page": remaining + 1,
+                },
+            )
+            _require(isinstance(pulls, list))
+            batch = []
+            for pr in pulls[:remaining]:
+                number, sha = pr["number"], pr["head"]["sha"]
+                _require(pr["state"] == "open" and type(number) is int and 0 < number < 10**16)
+                _require(_SHA.fullmatch(sha))
+                batch.append({"pr": f"{repo}#{number}", "head": sha, "ci": _ci(client, repo, sha)})
+            rows.extend(batch)
+            more |= len(pulls) > remaining
+        except _REMOTE_ERRORS:
+            unavailable.append(repo)
+    return {
+        "items": rows,
+        "truncated": more or scanned < len(repos),
+        "unavailable": unavailable,
+        "unscanned": len(repos) - scanned,
+    }
+
+
+def _bounded(rows, limit):
+    return {"items": rows[:limit], "omitted": max(0, len(rows) - limit)}
+
+
+def _ownership(events, project, leader, registry, limit):
+    tasks = {}
+    reviews = {}
+    deliveries = {}
+    seen = set()
+    for event in events:
+        _require(event["project_id"] == project and event["event_id"] not in seen)
+        seen.add(event["event_id"])
+        kind, key, payload = event["event_type"], event["aggregate_id"], event["payload"]
+        if kind.startswith("assignment."):
+            _require(event["aggregate_type"] == "assignment")
+        if kind == "assignment.created":
+            worker = payload["preferred_worker_agent_id"]
+            _validate_id(worker, "worker")
+            _validate_id(key, "assignment")
+            mode = payload["assignment_type"]
+            issue = validate_issue_ref(payload["issue_ref"])
+            _require(key not in tasks and mode in ("active", "reserved") and len(issue) <= 180)
+            tasks[key] = {"worker": worker, "assignment": key, "issue": issue, "state": mode}
+        elif kind in ("assignment.delivered", "assignment.handed_off"):
+            task = tasks[key]
+            _require(task["worker"] == event["actor_id"] and task["issue"] == payload["issue_ref"])
+            _require(key not in reviews and _SHA.fullmatch(payload["checkpoint_commit"]))
+            _validate_id(payload["from_session_id"], "session")
+            task["state"] = kind.split(".")[1]
+            reviews[key] = {
+                **task,
+                "checkpoint": payload["checkpoint_commit"],
+                "session": payload["from_session_id"],
+            }
+            if kind == "assignment.delivered":
+                _require(payload["assignment_id"] == key)
+                deliveries[key] = payload
+        elif kind == "lease.released":
+            assignment = payload["assignment_id"]
+            task = tasks[assignment]
+            _require(event["aggregate_type"] == "execution_lease" and event["actor_id"] == leader)
+            if task["state"] == "delivered":
+                _require(
+                    key == "delivery-" + assignment
+                    and payload
+                    == {
+                        **deliveries[assignment],
+                        "reason": "pr_created",
+                        "stopped_session": reviews[assignment]["session"],
+                    }
+                )
+            task["state"] = "released"
+            reviews.pop(assignment, None)
+        elif kind in (
+            "assignment.started",
+            "assignment.reserved",
+            "assignment.cancelled",
+            "assignment.completed",
+        ):
+            tasks[key]["state"] = "active" if kind == "assignment.started" else kind.split(".")[1]
+            reviews.pop(key, None)
+
+    workers = {
+        a["agent_id"]: {"worker": a["agent_id"], "registration": a["status"], "counts": Counter()}
+        for a in registry["agents"]
+        if a["agent_id"] != leader
+    }
+    for task in reversed(tasks.values()):
+        if task["state"] in ("released", "cancelled", "completed"):
+            continue
+        worker = task["worker"]
+        row = workers.setdefault(
+            worker, {"worker": worker, "registration": "unknown", "counts": Counter()}
+        )
+        row["counts"][task["state"]] += 1
+        if "latest" not in row or (
+            task["state"] == "active" and row["latest"]["state"] != "active"
+        ):
+            row["latest"] = {k: task[k] for k in ("state", "assignment", "issue")}
+    rows = sorted(workers.values(), key=lambda r: (not bool(r["counts"]), r["worker"]))
+    recent = []
+    for e in reversed(events[-limit:]):
+        row = {
+            k: e[k] for k in ("event_id", "event_type", "aggregate_id", "actor_id", "recorded_at")
+        }
+        for value in row.values():
+            _require(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:+-]{1,128}", value))
+        recent.append(row)
+    return {
+        "workers": _bounded(rows, limit),
+        "awaiting_review": _bounded(list(reversed(reviews.values())), limit),
+        "recent_events": {"items": recent, "omitted": len(events) - len(recent)},
+    }
+
+
+def leader_status(adapter, credential, limit=5, device=None):
+    """Return one JSON line. Never include upstream exceptions, bodies or repository content."""
+    if not 1 <= limit <= 10:
+        raise PolicyViolation("Use --limit 1 through 10")
+    if not credential or adapter.project_branch or adapter.agents_path or adapter.config_path:
+        raise PolicyViolation(
+            "Leader status requires an Agent credential and default project paths"
+        )
+    try:
+        client, repo = adapter.client, adapter.project_repository
+        revision = client.get_json(f"/repos/{repo}/commits/HEAD")["sha"]
+        _require(_SHA.fullmatch(revision))
+        pinned = GitHubProjectAdapter(client, repo, project_branch=revision)
+        identity = pinned.check_identity(credential, device)
+        _require(identity["is_leader"])
+        project = identity["project_id"]
+        _validate_id(project, "project")
+        repos = [item["full_name"] for item in pinned.load_project_config()["repositories"]]
+        _require(
+            all(
+                re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,49}/[a-zA-Z0-9_.-]{1,100}", r)
+                and r.split("/")[1] not in (".", "..")
+                for r in repos
+            )
+        )
+        result = _ownership(
+            pinned.read_events(),
+            project,
+            identity["agent_id"],
+            pinned.load_agents_registry(),
+            limit,
+        )
+        result.update(
+            project=project,
+            revision=revision,
+            execution_authorized=False,
+            open_prs=_pulls(client, repos, limit),
+        )
+        _require(adapter.check_identity(credential, device) == identity)
+        line = json.dumps(result, separators=(",", ":"))
+        _require(len(line) + 1 <= MAX_BYTES)
+        return line
+    except _REMOTE_ERRORS:
+        raise PolicyViolation(
+            "Leader status unavailable. Check Leader identity and project evidence."
+        ) from None

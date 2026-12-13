@@ -12,6 +12,7 @@ The adapter currently supports:
 - reading native parent/Sub-issue relationships across configured Business Repositories, with repository-qualified references and allowlist validation;
 - publishing Assignment Packets as machine-readable Issue comments;
 - appending Ownership Events to the Project MADK Repository event log;
+- [reading a bounded Leader status summary](LEADER-STATUS.md) without modifying project state;
 - [polling for personal assignments or Leader delivery notices](DISPATCH-WATCH.md) without claiming work;
 - persisting immutable Assignment Packet and Handoff Report JSON artifacts;
 - verifying that a reported handoff checkpoint commit exists in the assigned delivery repository and is equal to or an ancestor of the Assignment Packet's branch head;

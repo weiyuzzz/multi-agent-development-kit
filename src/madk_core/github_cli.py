@@ -24,6 +24,10 @@ def add_github_subcommands(subparsers: Any) -> None:
     poll.add_argument("--rounds", type=int, default=1)
     poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
 
+    status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
+    _add_connection_arguments(status)
+    status.add_argument("--limit", type=int, default=5, help="Rows per section (1–10)")
+
     summary = commands.add_parser("context", help="Bounded evidence summary, never execution authority")
     _add_connection_arguments(summary)
     summary.add_argument("--issue")
@@ -207,6 +211,12 @@ def run_github_command(args: argparse.Namespace) -> int:
     )
     credential = (device_secret(adapter, args.device) if args.device
                   else os.environ.get(args.agent_credential_env))
+
+    if args.github_command == "leader-status":
+        from .leader_status import leader_status
+
+        print(leader_status(adapter, credential, args.limit, args.device))
+        return 0
 
     if args.github_command == "poll":
         from .dispatch_watch import watch
