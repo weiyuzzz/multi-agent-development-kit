@@ -36,3 +36,10 @@ Git 提交与团队收件箱文件。公开评论原文、私库路径、映射�
 
 macOS 演示使用本轮 R9 首项和 R10 预留的真实通知文件，两条均因缺少正式映射
 返回 `manual_check`。完整链路使用临时合成 Git 仓库验证。
+
+## Worker 范围
+
+v3 通知须同时指定 --worker-id mac 或 --worker-id cloud-codex-02。
+操作者提供的 [2.0 映射](../../schemas/candidate-check/worker-mapping.schema.json)
+新增 worker_id，绑定公开选择器。worker_agent_id 仍对应正式项目分配。
+账号、Issue、任务、评论编号及更新时间都须匹配。v2 继续使用原映射。

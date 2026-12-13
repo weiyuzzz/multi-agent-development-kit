@@ -31,3 +31,14 @@ python -m madk_core.worker_precheck --account JohnBrown-31243 --issue 52 --comme
 
 程序在读取历史前后检查 SQLite 数据版本，核对可见评论及更新时间，并在资格
 检查后复核历史关系。所有结果仅反映本地观测，execution_authorized 恒为 false。
+
+## 共享账号预检
+
+```sh
+python -m madk_core.worker_precheck --worker-id mac --account JohnBrown-31243 --issue 52 --comment-id 7674449817 --cache-dir ./cache --live --json
+python -m madk_core.worker_precheck --worker-id cloud-codex-02 --account JohnBrown-31243 --issue 53 --comment-id 7674446424 --cache-dir ./cache --json
+```
+
+指定 worker-id 时读取对应 v3 通知和同范围历史，返回带身份的 2.0 检查表。
+原 v2 入口保留独立缓存。缺证据、版本变化和替代歧义需人工核实。
+历史模块对正文中出现“替代”但未明确指定原预留的情形会保守报告冲突。

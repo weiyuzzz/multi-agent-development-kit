@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from madk_core.assignment_inbox import TIMESTAMP
+from madk_core.assignment_inbox.identity import CLOUD, MAC, SHARED
 from madk_core.assignment_inbox.team import ACCOUNTS, ISSUES
 from madk_core.intake_audit.__main__ import evaluate, git
 
@@ -97,11 +98,11 @@ def _timestamp(value):
     return True
 
 
-def _mapping_valid(mapping):
+def _mapping_valid(mapping, scoped):
     return (
         isinstance(mapping, dict)
-        and mapping.keys() == MAPPING_KEYS
-        and mapping["schema_version"] == "1.0"
+        and mapping.keys() == (MAPPING_KEYS | {"worker_id"} if scoped else MAPPING_KEYS)
+        and mapping["schema_version"] == ("2.0" if scoped else "1.0")
         and _positive(mapping["comment_id"])
         and _timestamp(mapping["updated_at"])
         and _matches(FULL_REVISION, mapping["revision"])
@@ -149,16 +150,25 @@ def _verify_snapshot(project, revision, mapping):
     return _result("needs_live_check", "local_checks_matched")
 
 
-def check(notification, account, comment_id, *, mapping=None, project=None, revision=None):
+def check(
+    notification, account, comment_id, *, worker_id=None, mapping=None, project=None, revision=None
+):
     if (
         not isinstance(notification, dict)
         or not isinstance(account, str)
         or account not in ACCOUNTS
     ):
         return _result("unknown", "notification_invalid")
-    if notification.get("schema_version") != "2.0":
+    scoped = worker_id is not None
+    if notification.get("schema_version") != ("3.0" if scoped else "2.0"):
         return _result("unknown", "legacy_notification")
-    if notification.keys() != NOTICE_KEYS:
+    if scoped and (
+        account != SHARED
+        or notification.get("worker_id") != worker_id
+        or (worker_id, notification.get("issue")) not in ((MAC, 52), (CLOUD, 53))
+    ):
+        return _result("blocked", "wrong_worker")
+    if notification.keys() != (NOTICE_KEYS | {"worker_id"} if scoped else NOTICE_KEYS):
         return _result("unknown", "notification_invalid")
     if notification.get("account") != account:
         return _result("blocked", "wrong_account")
@@ -171,7 +181,7 @@ def check(notification, account, comment_id, *, mapping=None, project=None, revi
     candidates = notification.get("candidates")
     if (
         type(issue) is not int
-        or issue not in ISSUES
+        or (not scoped and issue not in ISSUES)
         or not _positive(comment_id)
         or not isinstance(candidates, list)
     ):
@@ -197,8 +207,14 @@ def check(notification, account, comment_id, *, mapping=None, project=None, revi
         return _result("unknown", "notification_invalid")
     if mapping is None:
         return _result("manual_check", "mapping_missing")
-    if not _mapping_valid(mapping):
+    if not _mapping_valid(mapping, scoped):
         return _result("unknown", "mapping_invalid")
+    if scoped and (
+        mapping["worker_id"] != worker_id
+        or mapping["worker_agent_id"] in (MAC, CLOUD)
+        and mapping["worker_agent_id"] != worker_id
+    ):
+        return _result("blocked", "wrong_worker")
     issue_ref = f"{REPO}#{issue}"
     if any(
         mapping[key] != value
