@@ -18,6 +18,8 @@ An Agent or adapter is MADK V1-compatible only if it can:
 - [ ] Report quota provenance, observed_at, and confidence; use Unknown when unavailable.
 - [ ] Never read or modify another project's private management state.
 
+See the [Mac and cloud Worker field report](SKILL-PLATFORM-VALIDATION.md) for observed results and unverified scenarios.
+
 ## GitHub Adapter MVP conformance
 
 The current GitHub Adapter provides these operational capabilities:

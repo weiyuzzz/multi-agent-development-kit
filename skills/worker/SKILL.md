@@ -21,6 +21,12 @@ You execute only the assignment authorized by the current project's Leader.
 5. Create or check out the Issue-specific branch.
 6. From the actual Worker checkout run `madk workspace --packet PATH --remember` when available. Repeat after a clone or worktree change. Before push verify the path with `madk workspace --packet PATH --expect-commit FULL_SHA`. If the operator uses a different home or sandbox, report the Git root privately for explicit binding. Never include local paths in an Issue or Handoff.
 
+See the [field examples](../../docs/SKILL-PLATFORM-VALIDATION.md). Distinguish
+the enrolled device from the GitHub login. If the Issue packet exists but
+the project packet or ownership event is missing, report the original ID
+to the Leader and pause. Retry the same context read after repair. A
+successful read or Session registration alone never grants execution.
+
 ## Scope and execution
 
 - Do not self-assign from Ready Queue.
