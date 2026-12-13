@@ -1,0 +1,104 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "worker_id",
+    "issue",
+    "assignment_comment_id",
+    "source",
+    "status",
+    "reason",
+    "receipts",
+    "execution_authorized",
+    "release_verified"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "worker_id": {
+      "enum": [
+        "mac",
+        "cloud-codex-02"
+      ]
+    },
+    "issue": {
+      "enum": [
+        52,
+        53
+      ]
+    },
+    "assignment_comment_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "enum": [
+        "cache",
+        "live"
+      ]
+    },
+    "status": {
+      "enum": [
+        "observed",
+        "unknown"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "receipts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "comment_id",
+          "statements"
+        ],
+        "properties": {
+          "comment_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "statements": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "enum": [
+                "ACCEPTED",
+                "DELIVERED",
+                "BLOCKED",
+                "STOPPED"
+              ]
+            }
+          },
+          "pr": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          }
+        },
+        "dependentRequired": {
+          "pr": [
+            "sha"
+          ],
+          "sha": [
+            "pr"
+          ]
+        }
+      }
+    },
+    "execution_authorized": {
+      "const": false
+    },
+    "release_verified": {
+      "const": false
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
