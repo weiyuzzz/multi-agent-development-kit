@@ -20,13 +20,19 @@
     "worker_id": {
       "enum": [
         "mac",
-        "cloud-codex-02"
+        "cloud-codex-02",
+        "zephyrlin72-source",
+        "weiyuzzz"
       ]
     },
     "issue": {
       "enum": [
         52,
-        53
+        53,
+        26,
+        27,
+        28,
+        48
       ]
     },
     "assignment_comment_id": {
