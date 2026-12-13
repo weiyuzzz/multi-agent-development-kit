@@ -75,3 +75,25 @@ python -m madk_core.inbox_watch --cache-dir ./inbox-cache --account JohnBrown-31
 在团队命令或本机已读命令上增加 `--worker-id mac`（#52）或
 `--worker-id cloud-codex-02`（#53），配合 `--account JohnBrown-31243`。
 两个范围独立保存通知、版本已读与锁。示例见[收件箱](../assignment-inbox/README.md)。
+
+## 前台发现新首项
+
+```sh
+python -m madk_core.inbox_watch.intake --cache-dir ./intake-cache --account JohnBrown-31243 --worker-id mac --issue 52 --live
+```
+
+共享账号选择 mac/#52 或 cloud-codex-02/#53。其他账号只传账号及允许的 Issue。
+默认离线只给原因。在线可指定 --rounds 1 至 3 和 --interval 120 或更大。
+每轮只做一次完整扫描，复用团队缓存、离线预检与核对短句的 24 小时窗口。
+指定独立、持续使用的缓存目录。已读状态由操作者管理。新版本提示记录按范围
+保存在 intake-ISSUE.sqlite3，仅存编号和时间。中断发生在收件箱提交与打印之间
+时可能错过一次提示，可用 worker_triage 复查。旧项、歧义或回执只显示原因。
+指令供人工核对，命令不接单或启动模型。
+
+Mac 按上例实读 #52，输出节选如下。
+
+```text
+MADK-52-R21 仍为预留
+MADK-52-R20 存在同任务回执或关联评论，请人工核对
+没有符合条件的新首项。
+```
