@@ -18,6 +18,12 @@ def add_github_subcommands(subparsers: Any) -> None:
     github = subparsers.add_parser("github", help="Read and publish Project MADK data through GitHub")
     commands = github.add_subparsers(dest="github_command", required=True)
 
+    poll = commands.add_parser("poll", help="Read new dispatch or delivery notices without claiming")
+    _add_connection_arguments(poll)
+    poll.add_argument("--cache-dir", required=True, type=Path)
+    poll.add_argument("--rounds", type=int, default=1)
+    poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
+
     summary = commands.add_parser("context", help="Bounded evidence summary, never execution authority")
     _add_connection_arguments(summary)
     summary.add_argument("--issue")
@@ -182,6 +188,9 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
+    if args.github_command == "poll" and args.api_url != "https://api.github.com":
+        raise ValueError("Polling requires github.com")
+
     if args.device:
         if (args.api_url != "https://api.github.com" or args.agents_path
                 or args.config_path or args.project_branch):
@@ -198,6 +207,11 @@ def run_github_command(args: argparse.Namespace) -> int:
     )
     credential = (device_secret(adapter, args.device) if args.device
                   else os.environ.get(args.agent_credential_env))
+
+    if args.github_command == "poll":
+        from .dispatch_watch import watch
+
+        return watch(adapter, credential, args)
 
     if args.github_command == "context":
         from .context import context
