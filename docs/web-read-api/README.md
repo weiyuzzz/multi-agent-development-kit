@@ -141,3 +141,23 @@ python tests/web_read_api/check_dashboard.py
 ```
 
 配对检查使用真实 Chromium、临时合成缓存、独立浏览器上下文的跨端口表单和真实回环 HTTP。测试驱动通过私有管道传递核对码，在进程内调用终端侧控制方法，推进测试时钟验证到期。交互控制台分支另由单元测试验证。旧页面回归另测手动授权、刷新和撤销保留数据。
+
+## R8 待审报告读取契约
+
+先用 #104 在独立可信本地目录发布一轮报告，再启动服务。例如在开发环境仓库根目录执行以下命令。
+
+```sh
+python -m madk_core.review_watch --cache-dir ../madk-progress --output ../madk-reviews
+python -m madk_core.web_read_api --cache-dir ../madk-progress --browser-session --review-dir ../madk-reviews
+```
+
+仅三个选项同时指定才启用固定的同源 GET /v1/projects/madk/reviews。未提供报告目录时原有模式不变。接口不会同步 GitHub、刷新缓存、创建目录或写入报告。
+
+1. 沿用 /pair/request 和 /pair/logout 的空体 POST 契约。私人终端输入 pair，浏览器请求后显示核对码。仅终端命令 confirm-reviews 加正确核对码可授权读取报告。confirm 仍只授权进度。两种权限互斥，重新发起会废止旧句柄。确认后有效 60 秒，退出、revoke 和关服均失效。
+2. 同文档内存句柄通过 X-MADK-Session 请求头发送。使用 same-origin、credentials omit、no-store、redirect error、no-referrer。禁止混入 Bearer 或 Cookie，禁止在 URL、日志和持久化存储中记录句柄。要求 Sec-Fetch-Site 为 same-origin。现有 /pair 页面仍只展示进度，报告模式供后续 UI 接入，本次没有新增报告页面。
+3. 成功响应为 200，正文直接遵循 schemas/review-inbox/report.json。X-MADK-Review-Status 为 fresh，X-MADK-Review-Max-Age 为 300 秒。以 observed_at 为准，满 5 分钟即过期。客户端应按此时间更新展示，fresh 只指观测时间，缓存来源仍无 CI 证据。不得据此做自动审批或停工判断。
+4. 未授权返回 403，非法请求返回 400。过期返回 503、状态 stale、错误码 stale_report。缺失、未来时间、损坏或不一致返回 503、状态 unknown、错误码 report_unavailable。任何失败都应取消当前绿色标记。旧记录仅可作为历史展示。
+
+每次授权读取仅解析一次 CURRENT，固定读取该版本的 report.json，核对同目录 summary.txt 及 cursor.json 中相关行的 HEAD 和摘要。单文件限制 4 MiB，拒绝链接、重复键、重复编号、非固定字段及矛盾的 CI 结果。并发切换时本次可能返回切换前的完整观测。只有 CURRENT 指向的版本有效，不扫描暂存目录，不推断后续未发布轮次是否成功。发布端需保持版本目录不可变，保留在读版本。此检查不提供本机恶意篡改防护或数字签名。
+
+按 R6 复验命令运行。check_pairing.py 使用 #104 实际发布器和合成缓存，通过 Chromium 同源请求验证分权、并发切换、撤销与超时。check_dashboard.py 独立验证旧页面。
