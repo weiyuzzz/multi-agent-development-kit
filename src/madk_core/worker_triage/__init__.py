@@ -1,8 +1,12 @@
 """Read-only, scoped task list from a single team inbox refresh."""
 
+import os
+
 from madk_core.assignment_inbox.identity import CLOUD, MAC, SHARED
 from madk_core.assignment_inbox.team import ACCOUNTS, ISSUES, inspect_team
 from madk_core.worker_precheck import precheck
+
+from .receipts import receipt_label
 
 WARNING = "历史通知可能已交付，领取前请核对最新回执及执行权。"
 LABELS = {
@@ -37,7 +41,7 @@ def _state(item, result):
     return "unknown"
 
 
-def triage(directory, account, issue, *, worker_id=None, live=False):
+def triage(directory, account, issue, *, worker_id=None, live=False, include_receipts=None):
     if not valid_scope(account, issue, worker_id):
         raise ValueError("请核对账号、Worker 和 Issue 的对应关系。")
     result = {
@@ -50,6 +54,9 @@ def triage(directory, account, issue, *, worker_id=None, live=False):
         "warning": WARNING,
         "execution_authorized": False,
     }
+    if include_receipts is None:
+        include_receipts = os.environ.get("MADK_TRIAGE_RECEIPTS") == "1"
+    include_receipts = include_receipts and account == SHARED
     selector = {"account": account, "issue": issue, "worker_id": worker_id}
     if live:
         refresh = inspect_team(directory, **selector, live=True)
@@ -63,6 +70,13 @@ def triage(directory, account, issue, *, worker_id=None, live=False):
         identifier = item["comment_id"]
         checked = precheck(directory, **selector, comment_id=identifier, live=False)
         state = _state(item, checked)
+        label = LABELS[state]
+        if include_receipts:
+            hint = receipt_label(directory, worker_id, issue, item)
+            label = f"{hint} · {label}"
+            # The original text CLI overrides labels for ambiguous reservations.
+            if item["stage"] == "reserved" and state == "unknown":
+                result["warning"] += f" {item['task_id']}（{identifier}）· {hint}。"
         items.append(
             {
                 "task_id": item["task_id"],
@@ -70,7 +84,7 @@ def triage(directory, account, issue, *, worker_id=None, live=False):
                 "url": f"{URL}/{issue}#issuecomment-{identifier}",
                 "stage": item["stage"],
                 "state": state,
-                "label": LABELS[state],
+                "label": label,
             }
         )
     # Recheck the local snapshot so a concurrent refresh cannot silently mix versions.
