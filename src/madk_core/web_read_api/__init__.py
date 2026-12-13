@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from threading import Lock, Thread
 
 from madk_core.web_access import Authority, Grant, ReadAPI
@@ -165,6 +166,12 @@ class _Handler(BaseHTTPRequestHandler):
 class _Server(ThreadingHTTPServer):
     daemon_threads = False
     request_queue_size = 32
+
+    def server_bind(self):
+        # HTTPServer.server_bind calls getfqdn even for a numeric loopback address.
+        # The demo needs no DNS and must become ready before console input.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
     def handle_error(self, request, client_address):
         # Drop broken connections without exposing parser or transport diagnostics.

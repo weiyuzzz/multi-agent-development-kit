@@ -159,9 +159,18 @@ def test_no_handoff_if_redirected(redirect, monkeypatch):
     demo.grant.assert_not_called()
 
 
+def test_loopback_startup_without_resolver(monkeypatch, dist, tmp_path):
+    def unexpected(*args):
+        pytest.fail("loopback startup attempted name resolution")
+
+    monkeypatch.setattr(socket, "getfqdn", unexpected)
+    with serve(cache_dir=tmp_path, web_dist=dist) as server:
+        assert server.port > 0
+
+
 def test_scripted_input_cannot_grant(dist, tmp_path):
     root = Path(__file__).resolve().parents[2]
-    cmd = [sys.executable, "-m", "madk_core.web_read_api", "--web-dist", dist]
+    cmd = [sys.executable, "-u", "-m", "madk_core.web_read_api", "--web-dist", dist]
     options = {
         "capture_output": True,
         "text": True,
@@ -169,12 +178,29 @@ def test_scripted_input_cannot_grant(dist, tmp_path):
         "env": {**os.environ, "PYTHONPATH": str(root / "src")},
     }
     assert subprocess.run(cmd, check=False, **options).returncode == 2
-    result = subprocess.run(
-        [*cmd, "--cache-dir", tmp_path], input=f"handoff\nget {API}\nquit\n", check=True, **options
-    )
+    try:
+        result = subprocess.run(
+            [*cmd, "--cache-dir", tmp_path],
+            input=f"handoff\nget {API}\nquit\n",
+            check=False,
+            **options,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # TimeoutExpired carries raw bytes even in text mode. Never print them.
+        out = exc.stdout or b""
+        stage = "startup"
+        for marker, following in (
+            (b"> ", "pipe input"),
+            (b"Interactive terminal required", "loopback GET"),
+            (b"403", "quit/shutdown"),
+        ):
+            if marker in out:
+                stage = following
+        pytest.fail(f"CLI timed out during {stage}", pytrace=False)
+    if result.returncode or result.stderr or "Operator (60s)" in result.stdout:
+        pytest.fail("unexpected CLI exit or unsafe output", pytrace=False)
     assert "Interactive terminal required" in result.stdout
-    assert "403" in result.stdout and "Operator (60s)" not in result.stdout
-    assert result.stderr == ""
+    assert "403" in result.stdout
 
 
 def test_interactive_handoff_clears_display(monkeypatch):

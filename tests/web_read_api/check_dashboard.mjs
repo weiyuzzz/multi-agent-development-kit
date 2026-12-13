@@ -39,6 +39,20 @@ try {
         expect(status).toBe(200);
         expect(snapshot).toEqual(expected);
     }
+    async function refresh(status) {
+        await page.getByRole("button", {name: "从本机刷新"}).click();
+        await page.locator("#gpPassword").fill(grant);
+        const response = page.waitForResponse(origin + "/v1/projects/madk/progress");
+        await page.getByRole("button", {name: "确认刷新"}).click();
+        expect((await response).status()).toBe(status);
+    }
+    await refresh(200);
+    await expect(page.getByText("来源：本机缓存")).toBeVisible();
+    await expect(page.getByText("synthetic")).toBeVisible();
+    await refresh(403);
+    await expect(page.getByRole("alert")).toContainText("仍显示上次有效结果");
+    await expect(page.getByText("synthetic")).toBeVisible();
+    console.log("UI refresh 200, revoked 403, previous row retained");
     expect(errors).toEqual([]);
     expect(external).toBe(false);
     console.log("Chromium", browser.version(), "dashboard and progress UI; anonymous 403; 4 same-origin snapshots matched");
