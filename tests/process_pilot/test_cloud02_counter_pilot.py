@@ -72,3 +72,48 @@ def test_interrupt():
             raise KeyboardInterrupt
     assert task.child.returncode == 3 and task.state == "unknown"
     assert not Path(task.directory).exists()
+
+
+def test_exit_during_pause():
+    with pilot(TARGET) as task:
+        task.request(cmd("pause"))
+        task.child.kill()
+        task.child.wait()
+        with pytest.raises(RuntimeError, match="unexpected exit"):
+            task.request(cmd("resume"))
+        assert task.state == "unknown"
+    assert task.child.returncode != 0
+    assert task.child.stdin.closed and task.child.stdout.closed
+    assert not task.reader.is_alive()
+    assert not Path(task.directory).exists()
+
+
+@pytest.mark.parametrize("unexpected", [False, True])
+def test_pipe_close_error(monkeypatch, unexpected):
+    import errno
+    from contextlib import nullcontext
+
+    expected = pytest.raises(OSError, match="unrelated") if unexpected else nullcontext()
+    with expected:
+        with pilot(TARGET) as task:
+            stream = task.child.stdin
+
+            class ClosingPipe:
+                @property
+                def closed(self):
+                    return stream.closed
+
+                def close(self):
+                    if not stream.closed:
+                        stream.close()
+                        if unexpected:
+                            raise OSError(errno.EIO, "unrelated")
+                        raise OSError(errno.EINVAL, "disconnected")
+
+            task.child.kill()
+            task.child.wait()
+            monkeypatch.setattr(task.child, "stdin", ClosingPipe())
+    assert task.state == "unknown"
+    assert not task.reader.is_alive()
+    assert stream.closed and task.child.stdout.closed
+    assert not Path(task.directory).exists()
