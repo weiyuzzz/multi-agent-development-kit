@@ -16,6 +16,7 @@ from madk_core.web_read_api import reviews
 
 A = "a" * 40
 B = "b" * 40
+PR_BASE = "https://github.com/weiyuzzz/multi-agent-development-kit/pull/"
 
 
 def publish(root, rows, age=30, *, historical=False):
@@ -98,6 +99,8 @@ def test_states_and_read_only(inputs, capsys):
     result, err = run(inputs, capsys)
     assert [r["state"] for r in result["items"]] == ["same", "changed", "not_visible", "added"]
     assert "不再可见" in err and "关闭" not in err
+    assert err.count("https://") == 1
+    assert next(line for line in err.splitlines() if line.startswith("#2 ")).endswith(PR_BASE + "2")
     assert before == files()
 
 
@@ -109,6 +112,7 @@ def test_empty_and_missing(inputs, capsys):
     cache(inputs[1], {})
     data, err = run(inputs, capsys)
     assert not data["items"] and "均为空" in err
+    assert "https://" not in err
 
 
 @pytest.mark.parametrize(
@@ -227,8 +231,26 @@ def test_review_summary_utf8_pipes(inputs, encoding, recheck):
     assert json.loads(proc.stdout.decode("utf-8")) == expected
     lines = proc.stderr.decode("utf-8").splitlines()
     assert lines == review_summary.summary(expected).splitlines()
+    linked = [line for line in lines if "https://" in line]
+    numbers = [1, 2, 3, 4] if recheck else [2]
+    assert [line.split()[-1] for line in linked] == [PR_BASE + str(n) for n in numbers]
+    assert "https://" not in proc.stdout.decode("utf-8")
     assert lines[2] == (
         "共 4 项，一致 0，同号 HEAD 变更 0，新增 0，不再可见 0，需重查 4"
         if recheck
         else "共 4 项，一致 1，同号 HEAD 变更 1，新增 1，不再可见 1，需重查 0"
     )
+
+
+@pytest.mark.parametrize("number", [True, 0, -1, 2**63, 1.5, "7", "7\nhttps://other.invalid/"])
+def test_summary_links_ignore_untrusted_fields(inputs, number):
+    publish(inputs[0], {1: A, 2: A})
+    cache(inputs[1], {1: B, 2: B})
+    result = review_summary.compare(review_dir=inputs[0], cache_dir=inputs[1])
+    result["repository"] = "other.invalid/repo"
+    result["items"][0]["url"] = "https://other.invalid/pr"
+    result["items"][1]["pr"] = number
+    text = review_summary.summary(result)
+    assert "other.invalid" not in text
+    assert text.count("https://") == 1
+    assert PR_BASE + "1" in text
