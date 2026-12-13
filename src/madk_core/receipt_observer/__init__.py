@@ -20,6 +20,8 @@ from madk_core.assignment_inbox import (
 from madk_core.assignment_inbox.identity import CLOUD, MAC, SHARED, scope
 from madk_core.assignment_inbox.team import ISSUES, PROJECT
 
+from .team import PROFILES, parse
+
 ACCOUNT_ID = 367607264
 STATES = {
     "ACCEPTED": "接单声明",
@@ -67,6 +69,8 @@ def _scan(issue, worker, reader):
         if worker == MAC
         else "指定 云 Codex 2 @JohnBrown-31243，Refs #53。Worker ID cloud-codex-02。"
     )
+    if worker in PROFILES:
+        prefix = f"指定 {PROFILES[worker][2]} @{worker}，Refs #{issue}。"
     rows = _collect(
         capture,
         endpoint,
@@ -144,26 +148,35 @@ def _associate(comments, tasks, identifier, worker):
             return "order", []
         else:
             user = comment.get("user") or {}
-            if user.get("login") != SHARED and user.get("id") != ACCOUNT_ID:
-                continue
-            line = comment["body"].split("\n", 1)[0].rstrip()
-            if not re.search(rf"(?<![\w-]){re.escape(task)}(?![\w-])", line):
-                continue
-            parsed = _parse(worker, line)
-            if (
-                not parsed
-                or parsed[1] != task
-                or user.get("login") != SHARED
-                or user.get("id") != ACCOUNT_ID
-            ):
-                return "identity", []
-            kind, _, current = parsed
+            if worker in PROFILES:
+                parsed_team = parse(worker, task, comment)
+                if not parsed_team:
+                    continue
+                if user.get("login") != worker or user.get("id") != PROFILES[worker][0]:
+                    return "identity", []
+                current, event = parsed_team
+            else:
+                if user.get("login") != SHARED and user.get("id") != ACCOUNT_ID:
+                    continue
+                line = comment["body"].split("\n", 1)[0].rstrip()
+                if not re.search(rf"(?<![\w-]){re.escape(task)}(?![\w-])", line):
+                    continue
+                parsed = _parse(worker, line)
+                if (
+                    not parsed
+                    or parsed[1] != task
+                    or user.get("login") != SHARED
+                    or user.get("id") != ACCOUNT_ID
+                ):
+                    return "identity", []
+                kind, _, current = parsed
+                event = _evidence(comment, kind)
             if session and session != current:
                 return "identity", []
             session = current
             if not started:
                 return "order", []
-            events.append(_evidence(comment, kind))
+            events.append(event)
         created = comment.get("created_at")
         if (
             not isinstance(created, str)
@@ -223,7 +236,9 @@ def _cached_events(raw):
     return events
 
 
-def observe(directory, worker, issue, identifier, *, live=False, reader=None):
+def observe(directory, worker, issue, identifier, *, live=False, reader=None, account=None):
+    if worker is None and account in PROFILES:
+        worker = account
     result = {
         "schema_version": "1.0",
         "worker_id": worker,
@@ -235,9 +250,14 @@ def observe(directory, worker, issue, identifier, *, live=False, reader=None):
     }
     reason, events = "cache", []
     try:
-        if worker not in (MAC, CLOUD) or not _positive(identifier) or type(issue) is not int:
+        if not _positive(identifier) or type(issue) is not int:
             raise InboxError("invalid_scope")
-        root = scope(directory, SHARED, issue, worker, ISSUES) / PROJECT / SHARED / str(issue)
+        if worker in PROFILES and account == worker and issue in PROFILES[worker][1]:
+            root = scope(directory, account, issue, None, ISSUES) / PROJECT / account / str(issue)
+        elif worker in (MAC, CLOUD) and account in (None, SHARED):
+            root = scope(directory, SHARED, issue, worker, ISSUES) / PROJECT / SHARED / str(issue)
+        else:
+            raise InboxError("invalid_scope")
         path = root / "receipt-observer-v1.sqlite3"
         if path.is_symlink() or any(
             parent.is_symlink() for parent in (root, root.parent, root.parent.parent)
