@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline monitoring read request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["method", "project_id", "resource"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", "not": {"pattern": "[\\r\\n]"}}
+  },
+  "properties": {
+    "method": {"const": "GET"},
+    "project_id": {"$ref": "#/$defs/id"},
+    "resource": {"enum": ["summary", "workers", "assignments", "sessions"]},
+    "detail_id": {"$ref": "#/$defs/id"}
+  },
+  "if": {"required": ["detail_id"]},
+  "then": {"properties": {"resource": {"enum": ["assignments", "sessions"]}}}
+}
