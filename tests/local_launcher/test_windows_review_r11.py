@@ -34,6 +34,7 @@ def test_powershell_rejects_reports_without_browser_session(tmp_path):
         cwd=tmp_path,
         input=b"quit\n",
         capture_output=True,
+        check=False,
         timeout=30,
     )
     assert result.returncode == 1
