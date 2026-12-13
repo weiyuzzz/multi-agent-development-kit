@@ -35,7 +35,8 @@
 .gp button {
     min-height: 44px;
 }
-.gp .gpImport {
+.gp .gpImport,
+.gpAuth button:first-of-type {
     background: var(--ink);
     color: var(--paper);
 }
@@ -113,4 +114,45 @@
     .gp h1 {
         font-size: 20px;
     }
+}
+
+.gpActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.gpAuth {
+    padding: 16px;
+    background: var(--soft);
+    margin: 16px 0;
+}
+.gpAuth label {
+    font-weight: 600;
+}
+.gpAuth input {
+    min-height: 44px;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+.gpSource {
+    margin-right: auto;
+}
+@media (max-width: 680px) {
+    .gpHeading .gpActions {
+        width: 100%;
+    }
+    .gpActions button {
+        flex: 1;
+    }
+    .gpAuth input {
+        flex-basis: 100%;
+    }
+}
+
+.gpActions button {
+    justify-content: center;
+}
+.gpAuth .gpActions {
+    max-width: 640px;
 }
