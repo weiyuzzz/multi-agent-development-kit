@@ -12,8 +12,9 @@ The adapter currently supports:
 - reading native parent/Sub-issue relationships across configured Business Repositories, with repository-qualified references and allowlist validation;
 - publishing Assignment Packets as machine-readable Issue comments;
 - appending Ownership Events to the Project MADK Repository event log;
+- [polling for personal assignments or Leader delivery notices](DISPATCH-WATCH.md) without claiming work;
 - persisting immutable Assignment Packet and Handoff Report JSON artifacts;
-- verifying that a reported handoff checkpoint commit exists in its Business Repository and is equal to or an ancestor of the Assignment Packet's branch head;
+- verifying that a reported handoff checkpoint commit exists in the assigned delivery repository and is equal to or an ancestor of the Assignment Packet's branch head;
 - publishing Handoff Reports to the corresponding Issue conversation.
 
 It does not implement native Sub-issue relationship writes, a hosted GitHub App installation flow or token broker, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up. Live disposable-repository validation of the current permission matrix and multi-Agent workflow is still pending.
@@ -56,7 +57,7 @@ agents:
     status: enabled
 ~~~
 
-Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. The manual CLI path uses `github_user_id`. The `github_installation_id` field is reserved for a trusted service integration that constructs the adapter with the matching `broker_verified_installation_id`; do not pass an installation ID through CLI flags, environment variables, Agent input, or repository-controlled data. Multiple Agents may share the same identity because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
+Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. The manual CLI path uses `github_user_id`. The `github_installation_id` field is reserved for a trusted service integration that constructs the adapter with the matching broker client; do not pass an installation ID through CLI flags, environment variables, Agent input, or repository-controlled data. Multiple Agents may share the same identity because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
 
 Generate a one-time Agent secret:
 
@@ -91,7 +92,7 @@ The current CLI uses one GITHUB_TOKEN for both repository classes, so that token
 
 Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
 
-**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or trusted broker-verified App installation ID plus the per-Agent secret; `--actor-id` is only an optional assertion and must match the derived Agent. The `broker_verified_installation_id` constructor argument is an in-process trust boundary: only the trusted token broker may set it, after minting the exact token for that installation. It is never exposed as a CLI flag or environment override. Without that broker context, an installation token fails closed before MADK state is written. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
+**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or trusted broker-verified App installation ID plus the per-Agent secret; `--actor-id` is only an optional assertion and must match the derived Agent. The adapter rejects standalone installation IDs. Use the [trusted server router](token-broker/README.md) in process. Without that broker context, an installation token fails closed before MADK state is written. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
 
 ## 4. Project state branch
 
@@ -134,6 +135,39 @@ madk github publish-assignment \
 ~~~
 
 The Assignment Packet must set `created_by_leader` to the authenticated Leader and `preferred_worker_agent_id` to an enabled Agent in this project. That field is the authorization binding for the Worker that may later submit a Handoff. A Leader may be selected as Worker only when `leader.mode` explicitly enables Leader-as-Worker.
+
+### Delivery in a different repository
+
+The Leader can add an optional `delivery_repository` to the Assignment Packet.
+For example, include these fields in the full packet for an Issue in a
+business repository and a change in the Project MADK repository:
+
+~~~json
+{
+  "issue_ref": "owner/business#160",
+  "delivery_repository": "owner/project-madk",
+  "branch": "ops/160-workflows"
+}
+~~~
+
+Keep the Issue in a configured business repository. Assignment and handoff
+comments stay there. The delivery target must be a configured business
+repository or the Project MADK repository itself. Use its GitHub `owner/name`
+and grant the operator appropriate access separately. Only use names suitable
+for publication on the Issue.
+
+The assignment.created event records an explicit target. Use the same target
+on replacement assignments. Workspace origin checks, checkpoint lookup, branch
+ancestry, transfer and supervised PR checks use the assigned repository.
+The Worker must not supply an override in the Handoff Report. A missing commit,
+wrong branch or failed compare blocks publication without trying other repositories.
+
+Omission preserves the Issue repository default. Upgrade participating clients
+before dispatching across repositories. Old clients may still look up the SHA
+in the Issue repository and receive HTTP 422. Do not edit a historical packet
+or replay its handoff to change the target.
+
+### Handoff publication
 
 Publish a Handoff Report JSON file:
 
@@ -316,6 +350,10 @@ Only `identical` (same commit) and `behind` (checkpoint is an ancestor of the br
 The comparison is intentionally oriented with the assigned branch head as the base and the checkpoint as the head. Reversing those arguments would invert the meaning of `ahead` and `behind`.
 
 ## 11. Native Issue hierarchy discovery
+
+A [direct collaborator GraphQL check](SUB-ISSUE-LIVE-VALIDATION.md) verified
+same-repository add, reparent and remove outside the adapter. App installation
+permissions remain unverified.
 
 The adapter provides read-only access to GitHub's native parent/sub-issue hierarchy:
 

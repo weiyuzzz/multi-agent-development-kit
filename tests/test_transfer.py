@@ -116,3 +116,18 @@ def test_export(transfer, tmp_path, monkeypatch):
     assert json.loads((out / "packet.json").read_bytes()) == verify(transfer)["packet"]
     assert json.loads((out / "report.json").read_bytes()) == handoff_report()
     assert main(args) == 2
+
+
+def test_transfer_cannot_redirect_the_same_branch_to_another_repo():
+    adapter = GitHubProjectAdapter(FakeGitHubClient(), PROJECT_REPOSITORY)
+    adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
+    adapter.register_session("session-worker-a", actor_credential=WORKER_CREDENTIAL)
+    adapter.publish_handoff(handoff_report(), actor_credential=WORKER_CREDENTIAL)
+    new = assignment_packet() | {
+        "assignment_id": "asg_next",
+        "preferred_worker_agent_id": "worker-b",
+        "delivery_repository": PROJECT_REPOSITORY,
+    }
+    with pytest.raises(ConflictError, match="delivery repository"):
+        adapter.publish_assignment(new, actor_credential=LEADER_CREDENTIAL)
+    assert len(adapter.read_events()) == 3

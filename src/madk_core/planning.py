@@ -103,6 +103,7 @@ def check_dispatch(plan, packet, history=()):
                     for k in (
                         "issue_ref",
                         "assignment_type",
+                        "delivery_repository",
                         "branch",
                         "points",
                         "preferred_worker_agent_id",

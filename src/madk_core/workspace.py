@@ -141,7 +141,7 @@ def _resolve_workspace(args, packet):
         raise PolicyViolation(
             "Git resolved a different workspace. Check Git environment variables."
         )
-    _check_origin(root, packet["issue_ref"].split("#")[0])
+    _check_origin(root, packet.get("delivery_repository", packet["issue_ref"].split("#")[0]))
     ref = "refs/heads/" + packet["branch"]
     if _git(root, "symbolic-ref", "HEAD") != ref:
         raise PolicyViolation("Check out the assigned branch first")
