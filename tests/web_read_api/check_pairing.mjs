@@ -71,6 +71,36 @@ try {
     await pair();
     await click("exit",origin + "/pair/logout",200);
     await read(403);
+    stage = "review scope";
+    const reviews = token => page.evaluate(async token => {
+        const response = await fetch("/v1/projects/madk/reviews", {
+            headers: token ? {"X-MADK-Session":token} : {}, credentials:"omit"
+        });
+        const data = await response.json();
+        return [response.status,response.headers.get("X-MADK-Review-Status"),data.source,data.items?.[0]?.pr];
+    },token);
+    async function authorizeReview() {
+        await terminal("begin");
+        const r = await click("pair",origin + "/pair/request",200);
+        const {handle,code} = await r.json();
+        ensure((await reviews(handle))[0] === 403);
+        await terminal({review:code});
+        await read(403);
+        return handle;
+    }
+    ensure((await reviews(null))[0] === 403);
+    ensure((await reviews(await pair()))[0] === 403);
+    const granted = await authorizeReview();
+    stage = "review publication";
+    const reads = Array.from({length:6},()=>reviews(granted));
+    await terminal("publish");
+    for (const [status, freshness,source,number] of await Promise.all(reads))
+        ensure(status===200 && freshness==="fresh" && source==="cache" && number===2);
+    await terminal("revoke");
+    ensure((await reviews(granted))[0]===403);
+    const expiring = await authorizeReview();
+    await terminal("expire");
+    ensure((await reviews(expiring))[0]===403);
     ensure(!unsafe && page.url() === origin + "/pair");
     ensure(await page.evaluate(()=>!localStorage.length && !sessionStorage.length && !document.cookie));
     process.stdout.write('"done"\n');
