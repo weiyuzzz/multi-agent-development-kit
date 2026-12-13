@@ -6,9 +6,15 @@ from madk_core import review_inbox as inbox
 from .public import comments
 
 
-def review(directory, worker, issue, identifier, *, live=False):
+def review(directory, worker, issue, identifier, *, live=False, account=None):
     declaration = receipt_observer.observe(
-        directory, worker, issue, identifier, live=live, reader=comments(issue) if live else None
+        directory,
+        worker,
+        issue,
+        identifier,
+        live=live,
+        reader=comments(issue) if live else None,
+        account=account,
     )
     result = {
         "schema_version": 1,

@@ -3,19 +3,31 @@ import json
 import sys
 from pathlib import Path
 
+from madk_core.assignment_inbox.identity import WORKERS
+from madk_core.receipt_observer.team import PROFILES
+
 from . import review
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="交付声明与当前 PR 只读核对")
-    parser.add_argument("--worker-id", required=True, choices=["mac", "cloud-codex-02"])
+    selector = parser.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--worker-id", choices=WORKERS)
+    selector.add_argument("--account", choices=PROFILES)
     parser.add_argument("--issue", required=True, type=int)
     parser.add_argument("--comment-id", required=True, type=int)
     parser.add_argument("--cache-dir", required=True, type=Path)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
-    data = review(args.cache_dir, args.worker_id, args.issue, args.comment_id, live=args.live)
+    args = parser.parse_args(argv)
+    data = review(
+        args.cache_dir,
+        args.worker_id,
+        args.issue,
+        args.comment_id,
+        live=args.live,
+        account=args.account,
+    )
     if args.json:
         print(json.dumps(data, ensure_ascii=False))
         return
