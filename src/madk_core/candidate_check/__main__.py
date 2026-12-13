@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from madk_core.assignment_inbox.identity import WORKERS
 from madk_core.assignment_inbox.team import ACCOUNTS
 
 from . import _result, check
@@ -32,6 +33,7 @@ def main(argv=None):
     parser.add_argument("--mapping", type=Path)
     parser.add_argument("--project", type=Path)
     parser.add_argument("--revision")
+    parser.add_argument("--worker-id", choices=WORKERS)
     args = parser.parse_args(argv)
     try:
         notification = _load(args.notification)
@@ -43,6 +45,7 @@ def main(argv=None):
                 notification,
                 args.account,
                 args.comment_id,
+                worker_id=args.worker_id,
                 mapping=mapping,
                 project=args.project,
                 revision=args.revision,

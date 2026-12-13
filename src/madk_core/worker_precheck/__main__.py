@@ -4,16 +4,17 @@ import argparse
 import json
 from pathlib import Path
 
+from madk_core.assignment_inbox.identity import WORKERS
 from madk_core.assignment_inbox.team import ACCOUNTS, ISSUES
 from madk_core.candidate_check.__main__ import _load
 
-from . import precheck, report
+from . import identify, precheck, report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--account", choices=ACCOUNTS, required=True)
-    parser.add_argument("--issue", type=int, choices=ISSUES, required=True)
+    parser.add_argument("--issue", type=int, choices=(*ISSUES, 53), required=True)
     parser.add_argument("--comment-id", type=int, required=True)
     parser.add_argument("--cache-dir", type=Path, required=True)
     parser.add_argument("--live", action="store_true")
@@ -21,6 +22,7 @@ def main(argv=None):
     parser.add_argument("--project", type=Path)
     parser.add_argument("--revision")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--worker-id", choices=WORKERS)
     args = parser.parse_args(argv)
     if not 0 < args.comment_id < 2**63:
         parser.error("评论编号超出范围")
@@ -29,13 +31,20 @@ def main(argv=None):
         if args.mapping and not isinstance(mapping, dict):
             raise ValueError
     except (OSError, ValueError, RecursionError):
-        result = report("unknown", "映射不可读或格式错误。")
+        result = identify(
+            report("unknown", "映射不可读或格式错误。"),
+            args.worker_id,
+            args.account,
+            args.issue,
+            args.comment_id,
+        )
     else:
         result = precheck(
             args.cache_dir,
             args.account,
             args.issue,
             args.comment_id,
+            worker_id=args.worker_id,
             live=args.live,
             mapping=mapping,
             project=args.project,
