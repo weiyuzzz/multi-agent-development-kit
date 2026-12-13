@@ -62,7 +62,9 @@ def test_read_real_batch_and_clear_on_interrupt(tmp_path, args, monkeypatch):
     original = cli.console
     monkeypatch.setattr(local_launcher, "_private_terminal", lambda: True)
 
-    def console(demo, open_browser):
+    def console(demo, open_browser, *, concurrent):
+        assert concurrent is None
+
         def lines():
             yield "pair"
             claim = demo.pairing.request()
@@ -83,7 +85,7 @@ def test_read_real_batch_and_clear_on_interrupt(tmp_path, args, monkeypatch):
 
         iterator = lines()
         monkeypatch.setattr("builtins.input", lambda _: next(iterator))
-        original(demo, open_browser)
+        original(demo, open_browser, concurrent=concurrent)
 
     monkeypatch.setattr(cli, "console", console)
     assert cli.main([*args, "--browser-session", "--review-dir", str(output)]) == 130
