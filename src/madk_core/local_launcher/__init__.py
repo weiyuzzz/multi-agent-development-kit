@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ..web_read_api import serve
-from ..web_read_api.__main__ import _handoff
+from ..web_read_api.__main__ import _handoff, _private_terminal
 from ..web_read_api.dashboard import load_build
 
 
@@ -17,7 +17,7 @@ class LaunchError(Exception):
 
 
 @contextmanager
-def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120):
+def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120, browser_session=False):
     if not 1 <= cycles <= 3 or interval < 120 or (not live and cycles != 1):
         raise LaunchError("仅联网模式可同步 1 至 3 轮，间隔至少 120 秒。")
     try:
@@ -58,17 +58,22 @@ def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120):
                 raise LaunchError("同步未成功，未启动工作台。可去掉 --live 查看已有缓存。")
         else:
             print("离线模式，仅查看已有缓存。")
-        with serve(cache_dir=root, web_dist=dist) as demo:
+        with serve(cache_dir=root, web_dist=dist, browser_session=browser_session) as demo:
             yield demo
 
 
 def console(demo, open_browser=False):
     url = f"http://127.0.0.1:{demo.port}"
     print(f"本机工作台 {url}", flush=True)
-    print(
-        "打开 GitHub 进度 → 从本机刷新。在私人交互终端输入 handoff，"
-        "将临时测试授权填入页面，60 秒内确认刷新并按回车清屏。"
-    )
+    if demo.pairing:
+        url += "/pair"
+        print(f"独立配对页 {url}")
+        print("请在私人终端输入 pair，在页面申请配对，再输入 confirm 核对。")
+    else:
+        print(
+            "打开 GitHub 进度 → 从本机刷新。在私人交互终端输入 handoff，"
+            "将临时测试授权填入页面，60 秒内确认刷新并按回车清屏。"
+        )
     print("revoke 撤销授权，quit 或 Ctrl+C 停止工作台。请勿输入真实凭据。", flush=True)
     if open_browser:
         try:
@@ -81,12 +86,30 @@ def console(demo, open_browser=False):
             command = input("> ")
             if command == "quit":
                 return
-            if command == "handoff":
+            if demo.pairing and command in ("pair", "confirm"):
+                if not _private_terminal():
+                    print("仅允许私人交互终端发起或确认配对。")
+                    continue
+                if command == "pair":
+                    demo.pairing.begin()
+                    print("旧配对已失效，请在页面申请，60 秒内输入 confirm 核对。")
+                else:
+                    code = input("请输入本机配对页的八位核对码：")
+                    if demo.pairing.confirm(code):
+                        print("配对成功，可在 60 秒内重复读取本机进度。")
+                    else:
+                        print("配对失败，请重新输入 pair。")
+                continue
+            if command == "handoff" and not demo.pairing:
                 if not _handoff(demo):
                     print("仅允许私人交互终端交接授权。")
             elif command == "revoke":
+                if demo.pairing:
+                    demo.pairing.revoke()
                 demo.revoke("operator")
                 print("已撤销。")
+            elif demo.pairing:
+                print("可用命令：pair、confirm、revoke、quit")
             else:
                 print("可用命令：handoff、revoke、quit")
         except EOFError:

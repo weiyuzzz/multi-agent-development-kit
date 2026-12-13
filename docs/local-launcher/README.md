@@ -28,3 +28,34 @@ python tests/local_launcher/check_workbench.py --state-dir $dir --test-operator
 ```
 
 本机实测采用入口相同的 workbench 上下文重新打开上述缓存。真实 Chromium 加载 dist，手动测试命令显式选择合成 operator，经内存管道交给浏览器测试进程。刷新 200 且完整响应与缓存一致，编号搜索命中，撤销后 403、原行保留，停服后连接失败。未手工复制授权，未向产品添加签发接口。
+
+## 可选浏览器配对（MADK-27-R7）
+
+构建可信 Web 后，从仓库根目录启动。Windows PowerShell 沿用透传参数的脚本。
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA 'MADK 公开进度'
+.\scripts\local-launcher\start.ps1 --state-dir $dir --browser-session --open
+```
+
+Linux 示例使用独立缓存目录。没有进度缓存时显示未知。
+
+```sh
+(cd web && npm ci && npm run build)
+export PYTHONPATH="$PWD/src"
+python -m madk_core.local_launcher --state-dir "$HOME/.madk-progress" --browser-session --open
+```
+
+1. 确认浏览器打开终端显示的回环地址下的 /pair。未指定 --open 时手动打开。配对页与工作台首页共用监听和缓存，首页的 GitHub 进度表单仍使用原手动授权。
+2. 私人终端输入 pair，在独立页点击“申请配对”。60 秒内在同一终端输入 confirm，再输入自己页面上的八位核对码。管道或重定向不能确认。码错误或超时请重新发起。不要录制终端或请求。
+3. 确认后点击“读取进度”，可在 60 秒内重复读取。读取不会续期。整页重载需重新配对，重新发起会使旧配对失效。会话仅限本机进度，在浏览器页面内存中保存。
+4. 页面“退出”结束配对，终端 revoke 立即撤销，quit 停服。配对模式不提供 handoff，去掉 --browser-session 重启即可按原流程手动授权。两种模式使用同一目录锁。配对不触发同步，仍需显式 --live。
+
+Linux 真实 Chromium 验收使用临时合成缓存和伪终端，实际等待 61 秒检查过期，再执行默认手动授权路径的合成 operator 回归。请先构建 Web。
+
+```sh
+export PYTHONPATH="$PWD/src"
+export CHROMIUM_PATH=/usr/bin/chromium
+python -m pytest -q tests/local_launcher
+python tests/local_launcher/check_launcher_pairing.py
+```
