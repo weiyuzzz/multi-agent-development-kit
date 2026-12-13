@@ -220,3 +220,17 @@
     margin: 0;
     accent-color: var(--ink);
 }
+
+.rvDelivery header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 20px;
+    font-size: 15px;
+}
+.rvDelivery header a { min-width: 0; }
+.rvDelivery header b { color: var(--sub); }
+.rvDelivery article { padding-top: 14px; }
+.rvDelivery code { overflow-wrap: anywhere; }

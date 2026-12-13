@@ -81,3 +81,25 @@ python -m madk_core.web_read_api --cache-dir $cache --review-dir $reviews --web-
 
 合成样本见[桌面](changes-1440.png)、[窄屏](changes-320.png)和[刷新失败时的空结果](changes-empty-320.png)。
 在 web 目录运行 `npm test -- reviewChanges.spec.ts`，配对与刷新均使用同源响应替身。
+
+## MADK-53-R15 · cloud-codex-02 · cc02-53-b824fa
+
+在已安装工具包的环境执行一次只读公开扫描。示例使用独立输出目录。
+
+```sh
+python -m madk_core.review_watch.deliveries --worker cloud-codex-02 --issue 53 --output ./delivery-cache --live
+```
+
+读取 delivery-cache/deliveries-cloud-codex-02-53/CURRENT 指向的目录，
+在工作台「待审 PR」点击「导入报告」选择其中的 report.json。
+交付格式 version 1 仅从文件接收。原 review_inbox 格式仍支持本地文件和原配对读取。
+两种报告互相替换，不合并来源。损坏文件保留上次有效数据。导入不联网，
+点击派单或 PR 链接才打开固定工具仓库。文件没有签名或观测时间，
+界面只展示历史证据，不能证明当前可合并、已停工或已释放。
+
+实际 #53 样本共 10 条，#146、#144 已关闭，另有预算外和返工记录。
+在 web 下运行 npm ci、npm run build 和 npm test。将 DELIVERY_FILE
+设为上述 report.json 的绝对路径即可复验真实导入，未设置时使用合成样本。
+云 Linux 使用项目已有 CHROMIUM_PATH 选项指定独立 Chromium 158，
+验证 320px 和 1440px、完整 SHA、固定链接、零导入请求、错误回退、
+旧报告切换和拒绝配对接口注入交付格式。窄屏采用视口模拟。
