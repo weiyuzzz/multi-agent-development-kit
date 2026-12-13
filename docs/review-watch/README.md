@@ -32,3 +32,25 @@ cat "$root/$current/report.json"
 - 退出码 0 表示发布成功，1 表示观测未知，2 表示参数、目录锁或读写错误，130 表示人工中断。失败时旧文件仅供历史复核。需要支持 SQLite 锁和同文件系统原子替换的可信本地目录。轮询无法捕获两轮之间已消失的短暂状态。
 
 离线验证可运行 `python -m pytest -q tests/review_watch tests/review_inbox`。
+
+## MADK-53-R13 · cloud-codex-02 · cc02-53-b824fa
+
+在已安装的项目环境运行前台命令，无需 PR 或评论号。
+
+```sh
+python -m madk_core.review_watch.deliveries --worker cloud-codex-02 --issue 53 --output ./leader-cache --live
+```
+
+mac 对应 52，cloud-codex-02 对应 53。zephyrlin72-source 对应 26、28，
+weiyuzzz 对应 27、48，后两账号仅列声明。省略 --live 只读历史。
+可加 --cycles 2 --interval 120，最多两轮，轮间等待 120 至 86400 秒。
+每轮按 #136 的固定公开地址和收件箱分页规则扫描及回读各最多五页，
+复用 #121/#134 关联声明。按最新回执编号优先对两份完整交付各做最多
+五次 PR、CI 与同仓回读请求，每轮最多 20 次，整次最多 40 次。
+预算外 request_budget 均未核。限流、分页不全或回读不一致停止，不推进游标。
+
+同一输出目录按身份与 Issue 隔离。SQLite 单写锁覆盖等待期，CURRENT 原子切换。
+仅变化时打印 UTF-8 JSON，重启沿用本地游标。退出码 2 表示未核，130 表示中断。
+草稿和开放提醒仍需人工审查，历史、声明或缺失 CI 均不代表通过或已释放。
+实读 #53 自动关联 #140 和 #136，#140 已关闭且本次未取得 CI，仅展示历史。
+不发消息、不批准或合并。使用可信独立本地目录，历史快照由操作者管理。
