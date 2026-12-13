@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "review_inbox_version",
+    "seen"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "review_inbox_version": {
+      "const": "1.0"
+    },
+    "seen": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[1-9][0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "head",
+          "digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "repository",
+    "source",
+    "observed_at",
+    "error",
+    "items"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "repository": {
+      "const": "weiyuzzz/multi-agent-development-kit"
+    },
+    "source": {
+      "enum": [
+        "cache",
+        "live"
+      ]
+    },
+    "observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z_]+$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pr",
+          "head",
+          "draft",
+          "target",
+          "ci",
+          "green",
+          "reasons",
+          "change"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pr": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "head": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "draft": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "target": {
+            "enum": [
+              "main",
+              "other",
+              null
+            ]
+          },
+          "ci": {
+            "type": "object",
+            "required": [
+              "test (ubuntu-latest, 3.11)",
+              "test (ubuntu-latest, 3.12)",
+              "test (windows-latest, 3.11)",
+              "test (windows-latest, 3.12)",
+              "test (macos-latest, 3.11)",
+              "test (macos-latest, 3.12)"
+            ],
+            "maxProperties": 6,
+            "additionalProperties": {
+              "enum": [
+                "missing",
+                "pending",
+                "success",
+                "cancelled",
+                "failure",
+                "skipped",
+                "timed_out",
+                "unknown"
+              ]
+            }
+          },
+          "green": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z_]+$"
+            }
+          },
+          "change": {
+            "enum": [
+              "new",
+              "updated",
+              "duplicate",
+              "status_changed"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
