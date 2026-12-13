@@ -313,3 +313,15 @@ def test_invalid_local_evidence_runs_regression(tmp_path, monkeypatch):
     monkeypatch.setattr(verify.subprocess, "run", run)
     assert verify.main(["--reuse"]) == 0
     assert len(calls) == 2 and marker.read_bytes() == b"key"
+
+
+def test_worker_context_includes_explicit_delivery_repository(tmp_path):
+    client = SnapshotClient()
+    install(client, project())
+    adapter = GitHubProjectAdapter(client, REPO)
+    packet = assignment_packet() | {"delivery_repository": REPO}
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    result = context(adapter, WORKER_CREDENTIAL, tmp_path,
+                     issue=packet["issue_ref"], assignment_id=packet["assignment_id"])
+    assert result["task"]["delivery_repository"] == REPO
+    assert not result["execution_authorized"]
