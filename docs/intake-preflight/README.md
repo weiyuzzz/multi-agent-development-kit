@@ -42,3 +42,32 @@ Packet 必须属于当前项目、指向配置的仓库并指定当前 Worker。
 `run_id` 沿用 Host 的项目及分配标识哈希。独立状态目录保存版本 1 的 SQLite 准备记录，工作区的专属标记用于证明目录来自该记录。显式复核可恢复已经克隆且证据齐备的 checkout。标记不存在、克隆不完整或目录已变化时，需要操作者核对。本试点会保留现场，供后续检查。工作区路径只用于本地诊断，避免写入公开报告。
 
 本轮使用已知本地合成仓库，工作区目录由本地操作者管理。这个独立适配器保留现有 Worker Host 入口，正式派发接线、真实授权与依赖的权威验证由后续评审决定。
+
+## 受监督的真实派单准备
+
+先以诊断模式运行，以下命令只核对公开派单。默认离线，显式 --live 才匿名读取。
+
+```sh
+python -m madk_core.intake_preflight.assigned --account JohnBrown-31243 --worker-id mac --worker mac --issue 52 --comment-id 7675615830 --baseline c83432747efd8a1f50893fddb905245dd16993ce --branch feature/52-prepare-assigned-workspace --source ./trusted-source --destination ./fresh --cache-dir ./notice-cache --live
+```
+
+此条实际公开评论的原阶段为预留，Mac 实读输出“仅诊断 · 仍为预留”。
+对新的首项，在上述参数中选定其实际编号、身份、分支与完整基线。--worker 是正式项目
+Agent ID，--worker-id 为共享账号的公开选择器。额外提供以下已有证据。
+
+- --mapping 指向操作者确认的 candidate_check 映射。共享账号使用 2.0。
+- --project 指向已获准读取的 Project MADK 本地 Git 检出，--revision 指定其完整 HEAD。
+- --source 指向可信工具库根目录，其 origin 须匹配固定工具库，main 必须位于指定提交。
+- --destination 指向已有父目录下尚不存在的新目录。缓存使用独立、持续复用的路径。
+
+仅在操作者已实时确认权限、执行位、会话和无冲突后，增加 --confirm-verified 确认本次本地准备。
+公开通知按 worker_brief 的时效与回执规则复查。只处理唯一明确的首项、无依赖的 Active
+Packet 和全新的 feature 分支。基线、分支必须匹配固定格式的派单字段。Git 参数由本地
+输入提供。复用 check_source、clone、verify_checkout，创建目标下的 repo，origin 指向
+可信本地源。准备前后复核证据，执行期间可能多次读取公开评论。
+
+退出 0 表示本地 checkout 准备完成，1 表示阻止或需复核，130 表示中断。缓存中的
+prepared- 标记按项目和分配 ID 防止同缓存重复准备。中断、复查失败和未交付文件均保留
+现场，须由操作者检查原目录与标记。不同机器或不同缓存间仍需人工核对。
+此命令不注册会话、推送或发放租约。madk start 负责正式设备认证、权威项目核验、
+远端分支和会话登记，仍须遵循其原有工作流程。
