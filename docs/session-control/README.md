@@ -66,3 +66,5 @@ python -m pytest -q tests/session_control
 ```
 
 本演示仅在单个进程内的同一实例保证去重。输出是诊断快照，不用于重启恢复。未接入真实存储、网络、系统命令、Codex、Worker 主机或 Web。#53 仍依赖 #52。跨进程协调、认证、持久化及真实执行结果核验留给集成阶段。
+
+本机 Codex App Server 的隔离线程、合成追加和重开证据见 [#53 独立会话试点](codex-session.md)。
