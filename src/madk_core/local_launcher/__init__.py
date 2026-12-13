@@ -16,8 +16,52 @@ class LaunchError(Exception):
     pass
 
 
+def _command(root, cycles, interval, *, module="madk_core.windows_monitor"):
+    return [
+        sys.executable,
+        "-m",
+        module,
+        "start",
+        "--state-dir",
+        str(root.resolve()),
+        "--live",
+        "--cycles",
+        str(cycles),
+        "--interval",
+        str(interval),
+    ]
+
+
 @contextmanager
-def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120, browser_session=False):
+def background(root, cycles, interval):
+    command = _command(root, cycles, interval, module="madk_core.local_launcher.worker")
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as child:
+        try:
+            yield child
+        finally:
+            # The private stdin pipe belongs only to this launch. Never stop by directory/PID.
+            child.stdin.close()
+            try:
+                child.wait(timeout=6)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                if child.poll() is None:
+                    child.kill()
+                child.wait()
+
+
+@contextmanager
+def workbench(
+    root: Path,
+    dist: Path,
+    *,
+    live=False,
+    cycles=1,
+    interval=120,
+    browser_session=False,
+    concurrent=False,
+):
+    if concurrent and not live:
+        raise LaunchError("并行同步必须显式指定 --live。")
     if not 1 <= cycles <= 3 or interval < 120 or (not live and cycles != 1):
         raise LaunchError("仅联网模式可同步 1 至 3 轮，间隔至少 120 秒。")
     try:
@@ -36,33 +80,21 @@ def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120, bro
             db.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
             raise LaunchError("工作台已启动或目录忙，请检查原窗口。") from exc
-        if live:
-            command = [
-                sys.executable,
-                "-m",
-                "madk_core.windows_monitor",
-                "start",
-                "--state-dir",
-                str(root.resolve()),
-                "--live",
-                "--cycles",
-                str(cycles),
-                "--interval",
-                str(interval),
-            ]
+        if live and not concurrent:
+            command = _command(root, cycles, interval)
             # Wait before binding. subprocess.run reaps its own child even on Ctrl+C.
             result = subprocess.run(command, stdin=subprocess.DEVNULL, check=False)
             if result.returncode == 130:
                 raise KeyboardInterrupt
             if result.returncode:
                 raise LaunchError("同步未成功，未启动工作台。可去掉 --live 查看已有缓存。")
-        else:
+        elif not live:
             print("离线模式，仅查看已有缓存。")
         with serve(cache_dir=root, web_dist=dist, browser_session=browser_session) as demo:
             yield demo
 
 
-def console(demo, open_browser=False):
+def console(demo, open_browser=False, *, concurrent=None):
     url = f"http://127.0.0.1:{demo.port}"
     print(f"本机工作台 {url}", flush=True)
     if demo.pairing:
@@ -81,9 +113,30 @@ def console(demo, open_browser=False):
                 print("请手动打开上方地址。")
         except (OSError, webbrowser.Error):
             print("请手动打开上方地址。")
+    if concurrent:
+        print(
+            "面板已就绪，开始有界同步。输入 sync 查询状态，在 GitHub 进度页手动刷新。", flush=True
+        )
+        with background(*concurrent) as child:
+            return _interact(demo, child)
+    return _interact(demo, None)
+
+
+def _interact(demo, child):
     while True:
         try:
             command = input("> ")
+            if command == "sync" and child is not None:
+                code = child.poll()
+                if code is None:
+                    print("同步进行中。")
+                elif code == 0:
+                    print("同步进程已结束，请核对缓存观测时间。")
+                else:
+                    print(
+                        f"同步异常结束（{code}），请检查目录占用、限流或网络。面板仍可读取已有缓存。"
+                    )
+                continue
             if command == "quit":
                 return
             if demo.pairing and command in ("pair", "confirm"):
