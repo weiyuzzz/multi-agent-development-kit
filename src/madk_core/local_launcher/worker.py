@@ -2,6 +2,7 @@
 
 import _thread
 import os
+import stat
 import sys
 import threading
 import time
@@ -17,6 +18,14 @@ def _parent_pipe():
         # A disconnected Windows pipe can report an error instead of EOF.
         pass
     finally:
+        # A dead launcher may also have closed the reader of the report pipe.
+        # Avoid a second failure while #92 reports interruption or Python flushes.
+        try:
+            if sys.stdout is not None and stat.S_ISFIFO(os.fstat(1).st_mode):
+                with open(os.devnull, "wb") as sink:
+                    os.dup2(sink.fileno(), 1)
+        except OSError:
+            pass
         _thread.interrupt_main()
         # A blocked network operation may defer KeyboardInterrupt. Only exit ourselves.
         time.sleep(5)
