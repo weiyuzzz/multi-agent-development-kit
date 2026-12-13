@@ -156,3 +156,72 @@
 .gpAuth .gpActions {
     max-width: 640px;
 }
+
+.gpFilters {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) 110px 170px auto;
+    gap: 12px;
+    align-items: end;
+    margin-top: 24px;
+}
+.gpFilters label {
+    min-width: 0;
+    font-weight: 600;
+}
+.gpFilters input,
+.gpFilters select {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 5px;
+    font-weight: 400;
+}
+.gpFilters button {
+    justify-content: center;
+}
+.gp li a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: var(--sub);
+}
+.gp li a:hover {
+    color: var(--green);
+}
+.gp li a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+.gpHint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+@media (max-width: 720px) {
+    .gpFilters {
+        grid-template-columns: minmax(0, 1fr) minmax(150px, 1.4fr);
+        gap: 10px;
+    }
+    .gpFilters label:first-child,
+    .gpFilters button {
+        grid-column: 1/-1;
+    }
+}
+
+@media (max-width: 720px) {
+    .gpFilters {
+        margin-top: 16px;
+        gap: 8px;
+    }
+    .gpCount {
+        margin: 10px 0;
+    }
+    .gpCount + section {
+        margin-top: 14px;
+    }
+    .gpFilters input {
+        font-size: 16px;
+    }
+}
