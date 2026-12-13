@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "repository",
+    "status",
+    "observed_at",
+    "last_attempt_at",
+    "error_code",
+    "complete",
+    "stale",
+    "issue_count",
+    "pr_count",
+    "issues",
+    "pull_requests"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "repository": {
+      "const": "weiyuzzz/multi-agent-development-kit"
+    },
+    "status": {
+      "enum": [
+        "fresh",
+        "stale",
+        "unknown"
+      ]
+    },
+    "observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "last_attempt_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "error_code": {
+      "enum": [
+        null,
+        "invalid_request",
+        "rate_limited",
+        "http_error",
+        "incomplete_response",
+        "bad_pagination",
+        "inconsistent_pages",
+        "dns_error",
+        "timeout",
+        "tls_error",
+        "network_error",
+        "invalid_response",
+        "busy",
+        "unconfirmed",
+        "cache_error"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "issue_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "pr_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "issues": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "number",
+          "title",
+          "state",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "const": "open"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      }
+    },
+    "pull_requests": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "number",
+          "title",
+          "state",
+          "updated_at",
+          "head_sha"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "const": "open"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "unknown"
+        },
+        "stale": {
+          "const": true
+        },
+        "observed_at": {
+          "type": "null"
+        },
+        "issue_count": {
+          "type": "null"
+        },
+        "pr_count": {
+          "type": "null"
+        },
+        "issues": {
+          "type": "null"
+        },
+        "pull_requests": {
+          "type": "null"
+        },
+        "complete": {
+          "const": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "stale"
+        },
+        "stale": {
+          "const": true
+        },
+        "observed_at": {
+          "type": "string"
+        },
+        "issue_count": {
+          "type": "integer"
+        },
+        "pr_count": {
+          "type": "integer"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "pull_requests": {
+          "type": "array"
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "fresh"
+        },
+        "stale": {
+          "const": false
+        },
+        "observed_at": {
+          "type": "string"
+        },
+        "issue_count": {
+          "type": "integer"
+        },
+        "pr_count": {
+          "type": "integer"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "pull_requests": {
+          "type": "array"
+        },
+        "complete": {
+          "const": true
+        },
+        "error_code": {
+          "type": "null"
+        }
+      }
+    }
+  ]
+}
