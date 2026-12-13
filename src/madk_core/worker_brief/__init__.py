@@ -59,6 +59,14 @@ def brief(directory, account, issue, identifier, *, worker_id=None, live=False):
     if refreshed["status"] != "refreshed" or refreshed["error_code"]:
         return _blocked("完整扫描失败或身份不明")
     snapshot = triage(directory, **selector)
+    result = evaluate_snapshot(snapshot, comments, account, issue, identifier, worker_id)
+    if "brief" in result and triage(directory, **selector) != snapshot:
+        return _blocked("缓存已换代，请重新核对")
+    return result
+
+
+def evaluate_snapshot(snapshot, comments, account, issue, identifier, worker_id):
+    """Apply the single-notice checks to an already validated complete scan."""
     link = f"{URL}/{issue}#issuecomment-{identifier}"
     items = [item for item in snapshot["items"] if item["url"] == link]
     raw = [row for row in comments if row["id"] == identifier]
@@ -113,8 +121,6 @@ def brief(directory, account, issue, identifier, *, worker_id=None, live=False):
         ):
             continue
         return _blocked("存在同任务回执或关联评论，请人工核对")
-    if triage(directory, **selector) != snapshot:
-        return _blocked("缓存已换代，请重新核对")
     return {
         "schema_version": 1,
         "execution_authorized": False,
