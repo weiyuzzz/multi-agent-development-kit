@@ -3,6 +3,9 @@
 Use this optional path for trusted manual pilots on github.com. It uses the
 currently authenticated GitHub CLI account and a native credential store.
 No GitHub token or MADK secret needs to be pasted into a prompt.
+Headless hosts without a native credential store (cloud workers, CI) use the
+[environment credential mode](#environment-credential-mode-headless-hosts)
+instead.
 
 ## Administrator preparation
 
@@ -57,12 +60,59 @@ for subsequent commands. For example, once the Leader authorizes a session
 madk github register-session --project-repository OWNER/PROJECT --device worker-a --session-id unique-session-id
 ~~~
 
+## Environment credential mode (headless hosts)
+
+Cloud workers and CI runners usually have no native credential store: no
+Secret Service/D-Bus session on headless Linux, no GUI keychain. For those,
+pre-provision two environment variables from the platform's secret store and
+enroll with `--environment-credential`:
+
+~~~sh
+export GITHUB_TOKEN=...            # user-bound token for the registered GitHub account
+export MADK_AGENT_CREDENTIAL=...   # this Agent's own pre-provisioned secret
+madk github enroll --project-repository OWNER/PROJECT --agent-id worker-a \
+  --environment-credential
+madk github whoami --project-repository OWNER/PROJECT --actor-id worker-a
+~~~
+
+Requirements and behavior:
+
+- Generate a distinct credential per Agent (for example with
+  `madk github generate-agent-credential --agent-id worker-a` in a trusted
+  terminal) and store the raw value only in that Agent's secret store. Never
+  share one credential between Agents, and never put it in Git, prompts, or
+  chat. Only its SHA-256 digest is written to the registry.
+- The credential must be at least 32 characters and must differ from the
+  GitHub token. The token's GitHub user ID must match the pending entry's
+  `github_user_id`, the Project repository must be private, and only a
+  `pending` entry can be claimed: an enabled or disabled entry is refused and
+  its digest is never overwritten.
+- Scope the GitHub token as narrowly as possible: only the Project MADK
+  repository and the business repositories this Agent works in, with Contents
+  and Issues write access. Plan for token expiry and rotation.
+- Subsequent commands use the same environment variables without `--device`
+  (see `whoami` above). Enrollment itself creates no session or lease.
+
+Security difference from native enrollment: an environment variable is readable
+by every process running as the same user, including agent shells, and the
+credential is provisioned outside the device rather than generated on it.
+Enrollment proves possession of the secret plus the GitHub token, not of a
+physical device. Prefer native enrollment where a desktop credential store
+exists, keep the pending window short, and treat a leaked environment
+credential as a compromised Agent identity.
+
+If the provisioned secret is lost or rotated after enrollment, the enabled
+entry no longer matches and the Agent cannot authenticate. There is no
+self-service recovery: an administrator must reset the entry (back to
+`pending` without a digest, after checking ownership and stopping old
+sessions) before the Agent can enroll again.
+
 ## Limits and recovery
 
 - Backends are macOS Keychain, Windows Credential Manager and Linux Secret
   Service with an unlocked desktop collection. Headless hosts without a
-  secure store must use separately provisioned credentials via the existing
-  trusted environment workflow. There is no file fallback.
+  secure store use the environment credential mode above. There is no file
+  fallback.
 - Never run this command from an untrusted agent shell. Anyone with direct
   Contents write permissions can edit the registry outside MADK. Native
   storage does not isolate hostile processes running as the same OS user.

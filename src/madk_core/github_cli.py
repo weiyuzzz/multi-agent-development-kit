@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .device import GhClient, device_secret
+from .device import GhClient, device_secret, environment_secret
 from .github_adapter import GitHubProjectAdapter
 from .github_client import GitHubClient
 from .identity import generate_agent_credential
@@ -58,9 +58,18 @@ def add_github_subcommands(subparsers: Any) -> None:
         help="Optional assertion checked against the authenticated Agent; never used as identity",
     )
 
-    enroll = commands.add_parser("enroll", help="Activate a pre-approved Agent using gh")
+    enroll = commands.add_parser(
+        "enroll", help="Activate a pre-approved Agent using gh or an environment credential"
+    )
     enroll.add_argument("--project-repository", required=True)
     enroll.add_argument("--agent-id", required=True)
+    enroll.add_argument(
+        "--environment-credential",
+        action="store_true",
+        help="Enroll a pending Agent with the pre-provisioned MADK_AGENT_CREDENTIAL "
+        "and GITHUB_TOKEN environment variables instead of gh and the native "
+        "credential store (headless/cloud hosts)",
+    )
 
     identity = commands.add_parser("whoami", help="Check this device's GitHub and MADK identity")
     _add_connection_arguments(identity)
@@ -156,8 +165,20 @@ def run_github_command(args: argparse.Namespace) -> int:
         return 0
 
     if args.github_command == "enroll":
-        adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
-        credential = device_secret(adapter, args.agent_id, enroll=True)
+        if args.environment_credential:
+            token = os.environ.get("GITHUB_TOKEN")
+            if not token:
+                raise ValueError("GitHub token environment variable 'GITHUB_TOKEN' is not set")
+            adapter = GitHubProjectAdapter(GitHubClient(token), args.project_repository)
+            credential = environment_secret(
+                adapter,
+                args.agent_id,
+                os.environ.get("MADK_AGENT_CREDENTIAL"),
+                token,
+            )
+        else:
+            adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
+            credential = device_secret(adapter, args.agent_id, enroll=True)
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 

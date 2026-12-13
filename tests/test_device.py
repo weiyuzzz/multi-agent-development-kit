@@ -1,10 +1,16 @@
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import jsonschema
 import pytest
-from test_github_adapter import PROJECT_REPOSITORY, FakeGitHubClient, agent_registry
+from test_github_adapter import (
+    LEADER_CREDENTIAL,
+    PROJECT_REPOSITORY,
+    FakeGitHubClient,
+    agent_registry,
+)
 
 from madk_core import device
 from madk_core.cli import main
@@ -166,3 +172,147 @@ def test_gh_transport(monkeypatch):
         client.get_json("/missing")
     with pytest.raises(PolicyViolation):
         client.get_json("//example.org")
+
+
+ENV_CREDENTIAL = "environment-secret-credential-with-at-least-32"
+ENV_TOKEN = "github-token-for-environment-enrollment-tests"
+
+
+@pytest.fixture
+def env_fixture(fixture, monkeypatch):
+    client, vault, adapter = fixture
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("environment enrollment must not use gh or the native store")
+
+    monkeypatch.setattr(device, "native_store", forbidden)
+    monkeypatch.setattr("madk_core.github_cli.GhClient", forbidden)
+    monkeypatch.setattr(
+        "madk_core.github_cli.GitHubClient", lambda token, **kwargs: client
+    )
+    monkeypatch.setenv("GITHUB_TOKEN", ENV_TOKEN)
+    monkeypatch.setenv("MADK_AGENT_CREDENTIAL", ENV_CREDENTIAL)
+    return client, vault, adapter
+
+
+def enroll_env():
+    return main(
+        [
+            "github",
+            "enroll",
+            "--project-repository",
+            PROJECT_REPOSITORY,
+            "--agent-id",
+            "worker-a",
+            "--environment-credential",
+        ]
+    )
+
+
+def test_environment_enroll_and_whoami(env_fixture, capsys):
+    client, vault, adapter = env_fixture
+    assert enroll_env() == 0
+    assert client.put_count == 1
+    assert not vault.entries
+    agent = adapter.load_agents_registry()["agents"][1]
+    assert agent["status"] == "enabled"
+    assert agent["credential_sha256"] == hashlib.sha256(ENV_CREDENTIAL.encode()).hexdigest()
+    # Re-enrolling an enabled entry is refused, never overwritten.
+    assert enroll_env() == 2
+    assert client.put_count == 1
+    assert (
+        main(
+            [
+                "github",
+                "whoami",
+                "--project-repository",
+                PROJECT_REPOSITORY,
+                "--actor-id",
+                "worker-a",
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr()
+    assert ENV_CREDENTIAL not in output.out + output.err + client.files[KEY].content
+    assert ENV_TOKEN not in output.out + output.err
+    assert json.loads(output.out.split("}\n", 1)[0] + "}")["agent_id"] == "worker-a"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing-credential",
+        "short-credential",
+        "credential-equals-token",
+        "missing-token",
+        "wrong-user",
+        "enabled",
+        "disabled",
+        "public",
+        "duplicate-digest",
+        "yaml",
+    ],
+)
+def test_environment_reject(env_fixture, case, monkeypatch, capsys):
+    client, vault, adapter = env_fixture
+    if case == "missing-credential":
+        monkeypatch.delenv("MADK_AGENT_CREDENTIAL")
+    elif case == "short-credential":
+        monkeypatch.setenv("MADK_AGENT_CREDENTIAL", "too-short")
+    elif case == "credential-equals-token":
+        monkeypatch.setenv("GITHUB_TOKEN", ENV_CREDENTIAL)
+    elif case == "missing-token":
+        monkeypatch.delenv("GITHUB_TOKEN")
+    elif case == "wrong-user":
+        client.authenticated_user["id"] = 123
+    elif case in {"enabled", "disabled"}:
+        registry = agent_registry()
+        if case == "disabled":
+            registry["agents"][1]["status"] = "disabled"
+        client.files[KEY] = GitHubFile(json.dumps(registry), case)
+    elif case == "public":
+        monkeypatch.setattr(client, "get_json", lambda *_: {"private": False})
+    elif case == "duplicate-digest":
+        monkeypatch.setenv("MADK_AGENT_CREDENTIAL", LEADER_CREDENTIAL)
+    elif case == "yaml":
+        client.files[PROJECT_REPOSITORY, ".madk/agents.yml"] = client.files[KEY]
+    assert enroll_env() == 2
+    assert client.put_count == 0
+    assert not vault.entries
+    output = capsys.readouterr()
+    assert ENV_CREDENTIAL not in output.out + output.err
+    assert adapter.load_agents_registry()["agents"][1]["status"] != "enabled" or case == "enabled"
+
+
+def test_environment_conflict_retry(env_fixture, monkeypatch):
+    client, _, adapter = env_fixture
+    put = client.put_contents
+    attempts = []
+
+    def conflict_once(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            # Registry changed only in blob identity; binding is unchanged.
+            client.files[KEY] = GitHubFile(client.files[KEY].content, "raced-sha")
+            raise GitHubConflictError("race", status_code=409, path="registry")
+        return put(*args, **kwargs)
+
+    monkeypatch.setattr(client, "put_contents", conflict_once)
+    assert enroll_env() == 0
+    assert len(attempts) == 2
+    assert adapter.load_agents_registry()["agents"][1]["status"] == "enabled"
+
+
+def test_environment_concurrent_binding_change(env_fixture, monkeypatch):
+    client, _, adapter = env_fixture
+
+    def race(*args, **kwargs):
+        registry = adapter.load_agents_registry()
+        registry["agents"][1]["account_id"] = "new-account"
+        client.files[KEY] = GitHubFile(json.dumps(registry), "raced")
+        raise GitHubConflictError("race", status_code=409, path="registry")
+
+    monkeypatch.setattr(client, "put_contents", race)
+    assert enroll_env() == 2
+    assert adapter.load_agents_registry()["agents"][1]["status"] == "pending"

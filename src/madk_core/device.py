@@ -8,7 +8,11 @@ from urllib.parse import urlencode
 
 from .errors import PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError, NotFoundError
-from .identity import generate_agent_credential, validate_agents_registry
+from .identity import (
+    generate_agent_credential,
+    resolve_authenticated_agent,
+    validate_agents_registry,
+)
 
 REGISTRY = ".madk/agents.json"
 
@@ -93,29 +97,68 @@ def _stored(service, digest, new_secret=None):
         ) from None
 
 
-def device_secret(adapter, agent_id, *, enroll=False):
+def _authenticated_user(adapter):
     adapter.require_private_project()
     user = adapter.client.get_json("/user")
     if not isinstance(user, dict) or type(user.get("id")) is not int or not user.get("login"):
         raise PolicyViolation("Expected a signed-in GitHub user")
-    repo = adapter.project_repository
-    service = f"madk:{repo.lower()}:{user['id']}:{agent_id}"
+    return user
+
+
+def _require_single_json_registry(adapter):
     adapter.load_project_config()
     for path in (".madk/agents.yml", ".madk/agents.yaml"):
         try:
-            adapter.client.get_contents(repo, path, ref=adapter.project_branch)
+            adapter.client.get_contents(
+                adapter.project_repository, path, ref=adapter.project_branch
+            )
         except NotFoundError:
             continue
         raise PolicyViolation("Device enrollment requires a single .madk/agents.json registry")
+
+
+def _read_registry_agent(adapter, agent_id, user):
+    """Return (blob, registry, agent) for the pre-approved entry, failing closed."""
+    blob = adapter.client.get_contents(
+        adapter.project_repository, REGISTRY, ref=adapter.project_branch
+    )
+    registry = json.loads(blob.content)
+    if validate_agents_registry(registry):
+        raise PolicyViolation("Invalid Project Agent registry")
+    agent = next((a for a in registry["agents"] if a["agent_id"] == agent_id), None)
+    if not agent or agent.get("github_user_id") != user["id"]:
+        raise PolicyViolation("GitHub user does not match this pre-approved Agent")
+    return blob, registry, agent
+
+
+def _write_enrollment(adapter, blob, registry, agent_id):
+    """Write the updated registry using optimistic concurrency.
+
+    The caller must already have applied the digest/status update to
+    ``registry``. Raises GitHubConflictError when the registry changed since
+    ``blob`` was read.
+    """
+    if validate_agents_registry(registry):
+        raise PolicyViolation("Invalid enrollment update")
+    adapter.require_private_project()
+    adapter.client.put_contents(
+        adapter.project_repository,
+        REGISTRY,
+        json.dumps(registry, indent=2) + "\n",
+        message=f"Enroll pre-approved MADK device {agent_id}",
+        sha=blob.sha,
+        branch=adapter.project_branch,
+    )
+
+
+def device_secret(adapter, agent_id, *, enroll=False):
+    user = _authenticated_user(adapter)
+    repo = adapter.project_repository
+    service = f"madk:{repo.lower()}:{user['id']}:{agent_id}"
+    _require_single_json_registry(adapter)
     candidate = None
     for _ in range(3):
-        blob = adapter.client.get_contents(repo, REGISTRY, ref=adapter.project_branch)
-        registry = json.loads(blob.content)
-        if validate_agents_registry(registry):
-            raise PolicyViolation("Invalid Project Agent registry")
-        agent = next((a for a in registry["agents"] if a["agent_id"] == agent_id), None)
-        if not agent or agent.get("github_user_id") != user["id"]:
-            raise PolicyViolation("GitHub user does not match this pre-approved Agent")
+        blob, registry, agent = _read_registry_agent(adapter, agent_id, user)
         if agent["status"] == "enabled":
             return _stored(service, agent["credential_sha256"])
         if not enroll or agent["status"] != "pending":
@@ -127,19 +170,60 @@ def device_secret(adapter, agent_id, *, enroll=False):
         elif agent != binding:
             raise PolicyViolation("Enrollment changed concurrently. Contact the administrator.")
         agent.update(credential_sha256=candidate[1], status="enabled")
-        if validate_agents_registry(registry):
-            raise PolicyViolation("Invalid enrollment update")
-        adapter.require_private_project()
         try:
-            adapter.client.put_contents(
-                repo,
-                REGISTRY,
-                json.dumps(registry, indent=2) + "\n",
-                message=f"Enroll pre-approved MADK device {agent_id}",
-                sha=blob.sha,
-                branch=adapter.project_branch,
-            )
+            _write_enrollment(adapter, blob, registry, agent_id)
         except GitHubConflictError:
             continue
         return candidate[0]
+    raise PolicyViolation("Registry changed concurrently. Re-run enrollment to verify state.")
+
+
+def environment_secret(adapter, agent_id, credential, github_token):
+    """Enroll a pending Agent with a pre-provisioned environment credential.
+
+    For headless hosts without a native credential store. The credential and
+    the GitHub token come from the caller's environment (secret store); only
+    the credential's SHA-256 digest is written to the registry. Unlike native
+    enrollment this never reuses an enabled entry: only a pending entry can be
+    claimed, and an existing digest is never overwritten.
+    """
+    if not isinstance(credential, str) or len(credential) < 32:
+        raise PolicyViolation(
+            "Environment credential is missing or too short. "
+            "Provision MADK_AGENT_CREDENTIAL with at least 32 characters."
+        )
+    if not github_token:
+        raise PolicyViolation("GitHub token environment variable 'GITHUB_TOKEN' is not set")
+    if credential == github_token:
+        raise PolicyViolation("Environment credential must differ from the GitHub token")
+    digest = hashlib.sha256(credential.encode("utf-8")).hexdigest()
+    user = _authenticated_user(adapter)
+    _require_single_json_registry(adapter)
+    binding = None
+    for _ in range(3):
+        blob, registry, agent = _read_registry_agent(adapter, agent_id, user)
+        if agent["status"] != "pending":
+            raise PolicyViolation(
+                "Environment enrollment requires a pending Agent; "
+                "enabled or disabled entries are never overwritten"
+            )
+        if binding is None:
+            binding = agent.copy()
+        elif agent != binding:
+            raise PolicyViolation("Enrollment changed concurrently. Contact the administrator.")
+        agent.update(credential_sha256=digest, status="enabled")
+        if validate_agents_registry(registry):
+            raise PolicyViolation("Invalid enrollment update")
+        resolved = resolve_authenticated_agent(
+            registry,
+            {"type": "user", "id": user["id"], "login": user["login"]},
+            credential,
+        )
+        if resolved["agent_id"] != agent_id:
+            raise PolicyViolation("Environment credential does not resolve to this Agent")
+        try:
+            _write_enrollment(adapter, blob, registry, agent_id)
+        except GitHubConflictError:
+            continue
+        return credential
     raise PolicyViolation("Registry changed concurrently. Re-run enrollment to verify state.")
