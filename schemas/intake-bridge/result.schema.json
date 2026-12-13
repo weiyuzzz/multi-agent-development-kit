@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic intake bridge result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "outcome", "run_id", "reason"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "outcome": {"enum": ["prepared", "started", "duplicate", "blocked"]},
+    "run_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "reason": {"type": ["string", "null"], "pattern": "^[a-z][a-z_]+$"}
+  },
+  "if": {"properties": {"outcome": {"const": "blocked"}}},
+  "then": {"properties": {"reason": {"type": "string"}}},
+  "else": {"properties": {"reason": {"type": "null"}}}
+}
