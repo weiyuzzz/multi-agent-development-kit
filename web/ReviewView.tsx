@@ -201,15 +201,19 @@ export function ReviewView({
     const input = useRef<HTMLInputElement>(null);
     const [report, set] = useState<Report>();
     const [query, setQuery] = useState("");
+    const [changesOnly, setChangesOnly] = useState(false);
     const filterInput = useRef<HTMLInputElement>(null);
     const term = query.trim();
     const prNumber = term.match(/^#?([0-9]+)$/)?.[1];
     const rows = report?.items ?? [];
-    const matches = term
-        ? rows.filter((row) => row.pr === Number(prNumber))
-        : rows;
+    const matches = rows.filter(
+        (row) =>
+            (!term || row.pr === Number(prNumber)) &&
+            (!changesOnly || row.change === "new" || row.change === "updated"),
+    );
     function clearFilter() {
         setQuery("");
+        setChangesOnly(false);
         filterInput.current?.focus();
     }
     const [invalid, fail] = useState("");
@@ -456,7 +460,7 @@ export function ReviewView({
                                     </strong>
                                 )}
                             </div>
-                            {(rows.length > 0 || query) && (
+                            {(rows.length > 0 || query || changesOnly) && (
                                 <div className="rvFilter">
                                     <label htmlFor="review-pr">PR 编号</label>
                                     <input
@@ -474,16 +478,26 @@ export function ReviewView({
                                     />
                                     <button
                                         type="button"
-                                        disabled={!query}
+                                        disabled={!query && !changesOnly}
                                         onClick={clearFilter}
                                     >
                                         清除筛选
                                     </button>
+                                    <label className="rvChanges">
+                                        <input
+                                            type="checkbox"
+                                            checked={changesOnly}
+                                            onChange={(event) =>
+                                                setChangesOnly(event.target.checked)
+                                            }
+                                        />
+                                        只看新增或 HEAD 变动
+                                    </label>
                                     <span aria-live="polite" aria-atomic="true">
                                         匹配 {matches.length} 条
                                         {term && !prNumber
                                             ? "，请输入数字或 # 加数字。"
-                                            : term && rows.length > 0 && !matches.length
+                                            : rows.length > 0 && !matches.length
                                               ? "，清除筛选可查看全部记录。"
                                               : ""}
                                     </span>

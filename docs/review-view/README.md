@@ -67,3 +67,17 @@ python -m madk_core.web_read_api --cache-dir $cache --review-dir $reviews --web-
 合成报告示例见[桌面](filter-1440.png)、[窄屏](filter-320.png)和[无匹配](empty-320.png)。
 在 web 目录运行 `npm test -- reviewFilter.spec.ts`。测试使用同源响应和剪贴板替身，
 刷新时对调两行顺序并更新 #12 的 HEAD，再检查复制值。
+
+## 只看新增或 HEAD 变动
+
+勾选后只显示报告中首次出现（`new`）或 HEAD 变更（`updated`）的 PR。
+仅状态变化（`status_changed`）和无变化（`duplicate`）的行会隐藏。
+同时填写编号时，两项条件都要满足。报告摘要保留原始总数，筛选栏显示匹配数。
+本地筛选不发请求，也不重新计算报告中的变化类型。
+
+用 Tab 移到复选框、空格切换。点「清除筛选」或在编号框按 Esc 可重置两个条件。
+刷新成功后按原条件筛选新报告。刷新失败时，页面保留上次有效报告的来源和历史提示。
+即使匹配数为零，也要先核对报告时间和错误提示。
+
+合成样本见[桌面](changes-1440.png)、[窄屏](changes-320.png)和[刷新失败时的空结果](changes-empty-320.png)。
+在 web 目录运行 `npm test -- reviewChanges.spec.ts`，配对与刷新均使用同源响应替身。
