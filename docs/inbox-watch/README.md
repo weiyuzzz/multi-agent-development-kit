@@ -64,3 +64,9 @@ python -m madk_core.inbox_watch --cache-dir ./inbox-cache --account JohnBrown-31
 团队收件箱在同一事务内补充 history 表，按评论编号和更新时间保存任务、
 阶段及引用编号，不保存正文。原缓存下次成功扫描时补录。原收件箱结果和
 本机版本已读格式保持兼容。用原团队命令选择账号和 Issue 即可复查。
+
+## 共享 GitHub 账号
+
+在团队命令或本机已读命令上增加 `--worker-id mac`（#52）或
+`--worker-id cloud-codex-02`（#53），配合 `--account JohnBrown-31243`。
+两个范围独立保存通知、版本已读与锁。示例见[收件箱](../assignment-inbox/README.md)。
