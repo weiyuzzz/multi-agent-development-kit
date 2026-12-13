@@ -1,16 +1,8 @@
 """Read local Host status at query time. No dependency on the Host package."""
 
 import re
-from datetime import UTC, datetime
 
-
-def _seconds(value):
-    if type(value) in (int, float) and 0 <= value < 253402300800:
-        try:
-            return datetime.fromtimestamp(value, UTC)
-        except (OverflowError, OSError, ValueError):
-            return None
-    return None
+from ..heartbeat import freshness, unix_utc, valid_deadline
 
 
 def _iso(value):
@@ -53,31 +45,24 @@ def host_fields(row, now):
     if type(host["accepting"]) is not bool or type(host["stop_requested"]) is not bool:
         raise ValueError
 
-    beat = _seconds(host.get("heartbeat_at"))
-    observed = _seconds(host.get("observed_at"))
+    beat = unix_utc(host.get("heartbeat_at"))
+    observed = unix_utc(host.get("observed_at"))
     limit = host.get("stale_after_seconds")
-    if type(limit) not in (float, int) or not 0 < limit < float("inf"):
+    if not valid_deadline(limit):
         limit = None
-    freshness = "unknown"
     version = host.get("schema_version")
-    if (
-        type(version) is int
-        and version == 2
-        and beat
-        and observed
-        and beat <= observed <= now
-        and limit is not None
-    ):
-        freshness = "stale" if (now - beat).total_seconds() > limit else "fresh"
+    age_status = "unknown"
+    if type(version) is int and version == 2:
+        age_status = freshness(beat, observed, now, limit)
 
     availability = "unknown"
     if status == "stopped":
         availability = "offline"
-    elif status == "online" and freshness == "fresh":
+    elif status == "online" and age_status == "fresh":
         availability = "online"
     return {
         "heartbeat_at": _iso(beat),
-        "freshness": freshness,
+        "freshness": age_status,
         "availability": availability,
         "host": {
             "observed_at": _iso(observed),
