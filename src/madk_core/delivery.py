@@ -404,9 +404,7 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
         )
         _require(stored == doc, "Stored delivery changed")
 
-    if publishing and stage:
-        confirm_artifact()
-    elif publishing:
+    if publishing and stage == 0:
         adapter._write_immutable_json(path, doc, f"Record MADK delivery {key}")
     if (publishing and stage == 0) or (confirmation and stage == 1):
         kind, aggregate, identifier, author, data = expected[stage]
@@ -439,6 +437,9 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
         adapter._append_event(event.to_dict(), guard=guard)
         stage, _ = _history(adapter, adapter.read_events(), doc, worker, leader, payload)
         _require(stage >= (1 if publishing else 2), "Unconfirmed delivery state")
+    # The report and event live in different files. A successful event write
+    # alone cannot confirm that the same evidence is still available.
+    confirm_artifact()
     return {
         "pr": doc["pr_url"],
         "report": doc,

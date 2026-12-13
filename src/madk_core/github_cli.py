@@ -85,6 +85,14 @@ def add_github_subcommands(subparsers: Any) -> None:
     _add_connection_arguments(identity)
     identity.add_argument("--actor-id", help="Assert the expected Agent ID")
 
+    publish = commands.add_parser(
+        "publish-delivery", help="Record an existing open submit PR without pushing or releasing"
+    )
+    _add_connection_arguments(publish)
+    publish.add_argument("--report", required=True, type=Path, help="Original submit delivery.json")
+    publish.add_argument("--pr-url", required=True, help="Reviewed PR URL")
+    publish.add_argument("--base", required=True, help="Reviewed PR base branch")
+
     for name in ("verify-delivery", "release-delivery"):
         command = commands.add_parser(name, help="Check delivery or attest stoppage and release")
         _add_connection_arguments(command)
@@ -232,10 +240,16 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(data, ensure_ascii=False))
         return 0
 
-    if args.github_command in {"verify-delivery", "release-delivery"}:
+    if args.github_command in {"publish-delivery", "verify-delivery", "release-delivery"}:
         if not credential:
             raise ValueError("Missing private Agent credential")
-        if args.github_command == "verify-delivery":
+        if args.github_command == "publish-delivery":
+            result = adapter.publish_delivery(
+                _load_json_object(args.report), args.pr_url, args.base, actor_credential=credential
+            )
+            # Keep local evidence out of command logs.
+            result = {k: v for k, v in result.items() if k != "report"}
+        elif args.github_command == "verify-delivery":
             result = adapter.verify_delivery(args.assignment_id, actor_credential=credential)
         else:
             result = adapter.release_delivery(

@@ -63,6 +63,28 @@ includes the evidence you supply. MADK does not run the reported tests,
 release a lease on submit or merge. Check delivery.delivery_persisted is true.
 Stop work and give the Leader the assignment ID, session ID, commit and PR link.
 
+## Recover an existing open submit PR
+
+If submit opened a PR but the canonical delivery is missing, first ask the
+Leader to check the remote record. The original assigned Worker can finish
+publication without a checkout or another push. Use the approved
+`delivery.json` from the original session directory, the exact open PR URL
+and its reviewed default base. Replace the example values below.
+
+~~~sh
+madk github publish-delivery --project-repository owner/project --device worker-a \
+  --report delivery.json --pr-url https://github.com/owner/business/pull/7 --base main
+~~~
+
+Check `delivery_persisted` and the returned PR URL. This command does not
+create or edit a PR, push commits, register a session or request release.
+If the response is lost, verify first and retry with identical inputs as
+needed. A true `lease_released` on retry reflects an earlier Leader release.
+
+Stop if the original receipt is missing, the PR has changed or merged, or the
+session is uncertain. Never reconstruct evidence from a URL or edit history.
+For a published delivery, use the Leader checks below.
+
 ## Leader verification and release
 
 Follow **verify → release → merge**. On the enrolled Leader device, review the report, commit and test evidence.
