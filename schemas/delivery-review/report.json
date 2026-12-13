@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version","declaration","current","status","reason","manual","merge_authorized"],
+  "properties": {
+    "schema_version": {"const":1},
+    "declaration": {"type":"object","required":["source","status","reason","receipts","execution_authorized","release_verified"],"properties":{"execution_authorized":{"const":false},"release_verified":{"const":false}}},
+    "current": {"type":["null","object"],"required":["pr","head","target","draft","ci","reasons"],"properties":{"head":{"pattern":"^[a-f0-9]{40}$"},"ci":{"type":"object","minProperties":6,"maxProperties":6}}},
+    "status": {"enum":["未知","仅历史","已关闭历史","提醒人工审查"]},
+    "reason": {"type":"string"},
+    "manual": {"type":"array","items":{"type":"string"}},
+    "merge_authorized": {"const":false}
+  }
+}
