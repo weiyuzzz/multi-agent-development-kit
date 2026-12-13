@@ -80,10 +80,32 @@ try {
         await expect(head).toBeVisible();
         await expect(head).toHaveText("a".repeat(40));
     }
+    let requests = 0;
+    dashboard.on("request", () => requests++);
+    async function checkFilter(history) {
+        const before = requests;
+        const input = dashboard.getByLabel("PR 编号", {exact:true});
+        const count = dashboard.locator(".rvFilter span");
+        await input.fill("#7");
+        await expect(count).toHaveText("匹配 1 条");
+        await checkRow();
+        await input.fill("#70");
+        await expect(count).toContainText("匹配 0 条");
+        await expect(dashboard.locator("article a")).toHaveCount(0);
+        if (history) await expect(history).toContainText("仅供历史参考");
+        await input.press("Escape");
+        await expect(input).toHaveValue("");
+        await expect(count).toHaveText("匹配 1 条");
+        await checkRow();
+        if (history) await expect(history).toContainText("仅供历史参考");
+        expect(requests).toBe(before);
+    }
     stage = "review page refresh";
     await refresh(200);
     await checkRow();
     await expect(dashboard.getByRole("alert")).toHaveCount(0);
+    stage = "review page filter";
+    await checkFilter();
     stage = "review page revoked";
     await terminal("revoke");
     await refresh(403);
@@ -92,6 +114,9 @@ try {
     await expect(alert).toContainText("刷新失败（403）");
     await expect(alert).toContainText("仍显示上次有效报告。仅供历史参考。");
     await checkRow();
+    stage = "historical review filter";
+    await checkFilter(alert);
+    expect(requests).toBe(2); // Only the explicit refreshes (200 and 403).
     await dashboard.close();
 
     stage = "expiry";
