@@ -9,15 +9,17 @@ from pathlib import Path
 from .team import PROJECT
 
 REFERENCE = re.compile(r"^(?:恢复原任务，)?替代原预留评论 ([1-9][0-9]{0,18})(?: 和旧基线)?。")
+REFERENCE_HINT = re.compile(r"替代\s*(?:原\s*)?预留")
 
 
 def reference(body):
     lines = body.splitlines()
     declaration = lines[2] if len(lines) > 2 else ""
     match = REFERENCE.match(declaration)
-    if match and body.count("替代") == 1:
+    hints = REFERENCE_HINT.findall(body)
+    if match and len(hints) == 1:
         return match[1]
-    return "?" if "替代" in body else ""
+    return "?" if hints else ""
 
 
 def record(db, rows, references):

@@ -72,3 +72,31 @@ def test_interrupt_after_commit(scan, tmp_path, monkeypatch, capsys):
             scan([item(10, stage="Reserved 预留"), item(20, REF)])
     team.watch_team(tmp_path, ACCOUNT, [28])
     assert "已替代预留 10" in capsys.readouterr().out
+
+
+def test_reserved_prose_refreshes_same_cached_version(scan, tmp_path, monkeypatch, capsys):
+    from madk_core.assignment_inbox import reconcile
+
+    row = item(10, "过期、错范围、已替代、回执冲突，只给核对原因。", "Reserved 预留")
+    with monkeypatch.context() as patch:
+        patch.setattr(reconcile, "reference", lambda _: "?")
+        assert "待核对" in scan([row])
+    team.watch_team(tmp_path, ACCOUNT, [28])
+    assert "待核对" in capsys.readouterr().out
+    out = scan([row])
+    assert "预留 · MADK-28-R7" in out and "待核对" not in out
+    team.watch_team(tmp_path, ACCOUNT, [28])
+    assert "预留 · MADK-28-R7" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text", ["替代原预留评论。", "替代原预留评论 0。", "> " + REF, "\n" + REF, REF + REF]
+)
+def test_single_suspicious_reference_still_needs_review(scan, text):
+    assert "待核对" in scan([item(20, text)])
+
+
+def test_reference_with_unrelated_prose(scan):
+    old = item(10, stage="Reserved 预留")
+    new = item(20, "替代原预留评论 10。覆盖已替代、缓存和替代方案。")
+    assert "已替代预留 10" in scan([old, new])
