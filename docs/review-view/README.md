@@ -54,3 +54,16 @@ python -m madk_core.web_read_api --cache-dir $cache --review-dir $reviews --web-
 
 在 web 目录运行 `npm test -- reviewHeadCopy.spec.ts`。
 浏览器测试替换剪贴板接口，核对写入值、键盘操作、失败提示、手动选取和请求数量。
+
+## 按 PR 编号筛选
+
+在报告下方输入 `12` 或 `#12` 只显示 PR #12，不会匹配 #123。
+摘要保留原报告总数，输入框旁显示当前匹配数。筛选在本地完成，
+不会发起请求。点「清除筛选」或在输入框按 Esc 恢复全部记录。
+
+刷新报告后保留输入，重新匹配新报告中的编号。「复制 HEAD」取当前行的完整值。
+若匹配数为零，可清除筛选后核对报告内容和时间。
+
+合成报告示例见[桌面](filter-1440.png)、[窄屏](filter-320.png)和[无匹配](empty-320.png)。
+在 web 目录运行 `npm test -- reviewFilter.spec.ts`。测试使用同源响应和剪贴板替身，
+刷新时对调两行顺序并更新 #12 的 HEAD，再检查复制值。

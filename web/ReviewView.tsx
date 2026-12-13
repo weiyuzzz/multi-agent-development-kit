@@ -200,6 +200,18 @@ export function ReviewView({
 }) {
     const input = useRef<HTMLInputElement>(null);
     const [report, set] = useState<Report>();
+    const [query, setQuery] = useState("");
+    const filterInput = useRef<HTMLInputElement>(null);
+    const term = query.trim();
+    const prNumber = term.match(/^#?([0-9]+)$/)?.[1];
+    const rows = report?.items ?? [];
+    const matches = term
+        ? rows.filter((row) => row.pr === Number(prNumber))
+        : rows;
+    function clearFilter() {
+        setQuery("");
+        filterInput.current?.focus();
+    }
     const [invalid, fail] = useState("");
     const [local, setLocal] = useState(false);
     const pair = usePair();
@@ -444,10 +456,43 @@ export function ReviewView({
                                     </strong>
                                 )}
                             </div>
+                            {(rows.length > 0 || query) && (
+                                <div className="rvFilter">
+                                    <label htmlFor="review-pr">PR 编号</label>
+                                    <input
+                                        id="review-pr"
+                                        ref={filterInput}
+                                        placeholder="12 或 #12"
+                                        autoComplete="off"
+                                        value={query}
+                                        onChange={(event) =>
+                                            setQuery(event.target.value)
+                                        }
+                                        onKeyDown={(event) => {
+                                            if (event.key === "Escape") clearFilter();
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        disabled={!query}
+                                        onClick={clearFilter}
+                                    >
+                                        清除筛选
+                                    </button>
+                                    <span aria-live="polite" aria-atomic="true">
+                                        匹配 {matches.length} 条
+                                        {term && !prNumber
+                                            ? "，请输入数字或 # 加数字。"
+                                            : term && rows.length > 0 && !matches.length
+                                              ? "，清除筛选可查看全部记录。"
+                                              : ""}
+                                    </span>
+                                </div>
+                            )}
                             {!report.items.length && !report.error && (
                                 <p>本次报告没有 PR 记录。</p>
                             )}
-                            {report.items.map((row) => (
+                            {matches.map((row) => (
                                 <Entry
                                     key={row.pr}
                                     row={row}
