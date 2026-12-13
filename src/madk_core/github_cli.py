@@ -18,6 +18,12 @@ def add_github_subcommands(subparsers: Any) -> None:
     github = subparsers.add_parser("github", help="Read and publish Project MADK data through GitHub")
     commands = github.add_subparsers(dest="github_command", required=True)
 
+    summary = commands.add_parser("context", help="Bounded evidence summary, never execution authority")
+    _add_connection_arguments(summary)
+    summary.add_argument("--issue")
+    summary.add_argument("--assignment-id")
+    summary.add_argument("--max-bytes", type=int, default=6000)
+
     validate = commands.add_parser("validate-issue", help="Verify an Issue belongs to the configured project")
     _add_connection_arguments(validate)
     validate.add_argument("--issue", required=True, help="Repository-qualified Issue, owner/repo#123")
@@ -171,6 +177,15 @@ def run_github_command(args: argparse.Namespace) -> int:
     )
     credential = (device_secret(adapter, args.device) if args.device
                   else os.environ.get(args.agent_credential_env))
+
+    if args.github_command == "context":
+        from .context import context
+        if not credential:
+            raise ValueError("Missing private Agent credential")
+        data = context(adapter, credential, Path.home() / ".madk" / "context-v1",
+                       issue=args.issue, assignment_id=args.assignment_id, budget=args.max_bytes)
+        print(json.dumps(data, ensure_ascii=False))
+        return 0
 
     if args.github_command in {"verify-delivery", "release-delivery"}:
         if not credential:

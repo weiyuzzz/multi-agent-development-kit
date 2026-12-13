@@ -288,6 +288,35 @@ def test_replay_uses_existing_engine_events(tmp_path):
     )
     events = [record.to_dict() for record in engine.events if record.project_id == "alpha"]
     ingest(index, "alpha", enumerate(events, 1), len(events))
+    assert active(index)[0]["lease_id"] == lease.lease_id
+    report = {
+        "schema_version": "1.0",
+        "assignment_id": assignment.assignment_id,
+        "project_id": "alpha",
+        "issue_ref": "demo/app#1",
+        "from_session_id": "session",
+        "checkpoint_commit": "a" * 40,
+        "branch": "test",
+        "base": "main",
+        "pr_url": assignment.pr_url,
+        "changed_files": ["file"],
+        "completed": ["done"],
+        "tests_run": [{"command": "test", "result": "passed"}],
+    }
+    engine.confirm_delivery(
+        assignment.assignment_id,
+        actor_id="leader",
+        stopped_session="session",
+        checkpoint="a" * 40,
+        verified={
+            "report": report,
+            "pr": assignment.pr_url,
+            "delivery_persisted": True,
+            "lease_released": True,
+        },
+    )
+    events = [record.to_dict() for record in engine.events if record.project_id == "alpha"]
+    ingest(index, "alpha", enumerate(events, 1), len(events))
     assert not active(index)
 
 

@@ -12,7 +12,7 @@ An Agent or adapter is MADK V1-compatible only if it can:
 - [ ] Never release a lease solely because a Session becomes Unknown.
 - [ ] Push a checkpoint Commit before declaring a successful handoff.
 - [ ] Publish a structured Handoff Report to the Issue and Project MADK Repository history.
-- [ ] Release Active after PR creation and delivery reporting.
+- [ ] Keep Active at PR creation. Release on verified persisted delivery, confirmed stoppage and explicit Leader release.
 - [ ] Keep PR rework in a queue without preempting another Active task.
 - [ ] Report actual test commands/results without fabricating success.
 - [ ] Report quota provenance, observed_at, and confidence; use Unknown when unavailable.

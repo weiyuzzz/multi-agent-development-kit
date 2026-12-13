@@ -2,7 +2,7 @@
 
 This repository implements the Multi-Agent Development Kit itself. Before making changes:
 
-1. Read \`README.md\`, \`docs/CORE-PROTOCOL.md\`, and the relevant Leader/Worker Skill.
+1. Start from the relevant role Skill and current task. Load README and Core Protocol once per content version. Read changed sections and referenced evidence on demand.
 2. Preserve the user's accepted Brainstorm decisions recorded in the protocol and ADRs.
 3. Keep the core package platform-neutral; platform-specific integrations belong in adapters.
 4. Add tests for state transitions, concurrency rules, and recovery behavior.
@@ -11,5 +11,14 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
 8. Run \`python -m pytest -q\` and \`python -m compileall -q src tests\` before delivery.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
+
+For MADK development the V1 baseline is #19 (#20–30). Track #51 extensions separately.
+A user pause blocks new assignments and reservations. Never infer reactivation from quota.
+Use [the outcome workflow](docs/OUTCOME-WORKFLOW.md) before dispatch or review.
+Group implementation, tests and docs by user outcome. No separate assignments for internal steps.
+Reuse unchanged evidence. Do not repeat identical searches or reopen settled analysis
+without a missing fact, changed input or safety requirement. After three unproductive
+reads, change approach or report the actual blocker. Always recheck mutable authority.
+Only merge after explicit user approval for the reviewed version.
 
 The project follows: **GitHub stores facts; the Leader decides; Workers execute.**

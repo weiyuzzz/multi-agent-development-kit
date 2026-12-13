@@ -1,0 +1,114 @@
+# MADK 交付与上下文
+
+## 本仓库的工作顺序
+
+1. 接管时先查 [#19 最新计划与验收](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19)，核实用户最新指令和对应版本。V1 只跟踪 #20 至 #30 的验收项。[#51](https://github.com/weiyuzzz/multi-agent-development-kit/issues/51) 的扩展单列。未经授权不把扩展加入 V1。
+2. 一个交付包解决一个用户能演示的问题。Worker 自行安排内部步骤。状态计数、格式、链接、同一入口的测试和说明一起交付。没有高价值任务就空闲。用户暂停时，停止新增首项和预留。
+3. 只查差异、未决依赖和缺失的证据。记录来源、版本、结论和失效条件。固定版本的同一问题直接引用原结论。遇到授权、所有权、停工、接管、分支变化、写入结果不明或互相矛盾的证据，必须回读。
+4. 每批只更新一次原计划。列明新增可用能力、手工步骤、剩余验收、阻塞、估算偏差和下一项用户决策。没有实际耗时和额度时写未知，不用点数冒充实耗。只有已通过的验收项才计入正式清单。
+
+## 计划检查
+
+新建项目默认暂停。旧版项目保留兼容读取与发布行为，管理员应在已授权的 Project MADK 配置中加入
+`policies.dispatch` 后再恢复派单。先备份配置和事件版本，校验配置，再审核计划差异。
+下面是独立示例，不代表本仓库或其他项目已获得派单授权。
+
+```yaml
+dispatch:
+  version: "1.0"
+  paused: true
+  outcomes:
+    "demo/app#12":
+      goal: "操作者可导出待审清单"
+      scope: ["src/review.py", "tests/test_review.py", "docs/review.md"]
+      acceptance_criteria: ["一次导出包含完整待审记录，失败时不覆盖旧报告"]
+      state: ready
+      budget: 8
+      spent: 0
+      stalled: 0
+      simulation_rounds: 0
+      forecast_rises: 0
+      split: null
+```
+
+按[项目配置 Schema](../schemas/project.schema.json)填写。原始预算和已消耗工作均用可比点数。
+由计划负责人根据每批证据维护计数，缺失数据时保持暂停。不得重置预算或拆出新 Issue 规避限制。
+`stalled` 是连续未推进用户能力的批数，`simulation_rounds` 是连续仅模拟批数，
+`forecast_rises` 是同口径连续上调预测次数。分别达到 2、3、2 时先复盘。
+只有 ready 可选。blocked、deferred、accepted 均禁止派单。
+重复交付需记录拆分原因及省略后果，例如
+`split: {reason: handoff, impact: "原设备不可继续，已安全交接"}`。
+这项说明不会代替所有权核验，也不会允许重复启动同一 Issue。
+预计工作取历史派单累计和已消耗点数中的较大值，再加本次点数，超过原预算 150% 需纠偏。
+核实授权后才可恢复，规划暂停不会释放租约。
+
+```sh
+madk validate-project project.yml
+madk check-dispatch --project project.yml --packet packet.json --events history.jsonl
+```
+
+人工监督派单也应先用对应的完整事件导出和结构化包执行离线检查。输入必须来自同一可信项目。
+本地命令只做计划预检，不能验证导出的新鲜度，不能授予执行权，也无法拦截直接发布的 GitHub 评论。
+缺少可靠历史时先对账。正式适配器在发布前和每次追加尝试时检查已配置的计划。
+配置和事件是不同文件，不能保证跨文件原子性。异常写入先查远端现状，保留原 ID，
+不可借重试绕过暂停。写入仍执行身份、角色、前序交接与冲突检查。
+
+## 最小上下文
+
+已安装项目且已注册设备时，在受信任的本地环境使用下列命令。只支持私有 Project MADK 默认分支和默认注册表。
+
+```sh
+madk github context --project-repository owner/project --device leader
+madk github context --project-repository owner/project --device worker --issue owner/app#12 --assignment-id asg_example
+```
+
+Leader 获得计划状态、事件总数和最近八条事件引用。较早的未完成任务、交接、配额和所有权须另行确认。
+Worker 只获得本人任务，沿用原始派单、事件和评论核验。两种输出都不授予执行权。
+默认上限为 6000 个 UTF-8 字节，超限拒绝输出，不截断权限信息。确需更多时说明原因再调整
+`--max-bytes`。这是确定性的大小限制，不是模型的 Token 账单。
+
+Leader 本机在 `~/.madk/context-v1` 下按项目、身份隔离缓存事件分区，按固定提交的 Git blob ID 验证内容。
+目录必须私有，不得提交或共享。损坏分区重新下载。未列出的分区回源。每次仍在本地验证完整事件连续性。
+旧 JSONL、Worker 及写入操作保留原核验。当前接单试点的匿名单页评论在同进程内按 ETag 回读，
+仅 304 复用。多页、撤回或内容变化走原有核对流程。没有 ETag 时照常完整读取。
+
+## 测试证据
+
+在已安装的仓库根目录运行。首次命令执行完整 pytest 和 compileall。
+第二条只适用于相同可信环境内的重复本地查询。
+
+```sh
+python -m madk_core.verify
+python -m madk_core.verify --reuse
+```
+
+复用有效期一小时。要求工作树干净，代码树、位置、Python、平台、已安装依赖和关键测试开关相同。
+CI、真实验收环境变量或额外 pytest 参数会禁用复用。外部服务、忽略文件或测试环境改变时必须重新运行。
+仅在本地 Git 元数据中记录成功指纹，不能用它证明远程 CI、真实调用或发布验收。
+报告中区分实际执行和复用。权限、恢复、并发、异常重现及正式验收仍独立验证。
+
+## Protocol migration
+
+This branch proposes core protocol **2.0 draft** for supervised PR delivery.
+The product milestone V1 and persisted data schema versions are independent.
+Keep existing event IDs and v1 payloads intact. Never synthesize a release from a PR URL.
+
+1. Before upgrading, pause new dispatch and preserve the previous commit, project config
+   and event head. Reconcile in-flight v1 work against actual reports, leases and Sessions.
+   Unknown stays held. Do not replay the same work under both engines.
+2. The reference engine records the assigned Worker's PR and keeps the task Active.
+   The trusted host must persist delivery, verify the stopped Session independently
+   and call the authenticated Leader release path. Pass its verified result to
+   `ProtocolEngine.confirm_delivery` with the same full checkpoint and Session.
+   The in-memory engine trusts its caller and cannot authenticate a supplied dictionary.
+3. Only then enter review. Previously released v1 work needs no new release. For rollback,
+   pause and reconcile pending work first, restore the reviewed code and configuration,
+   keep append-only history, and do not resume an older auto-release path with pending PRs.
+
+## 历史能力评分
+
+需要对比 #138 以来的历史数据时，沿用同一口径单列产品能力。GitHub 协作、自动领取、真实 Agent 执行、
+交付审核、Web 管理、资源调度和安全终验的权重依次为 10%、15%、20%、15%、15%、10%、15%。
+完整范围的未启动、设计、离线验证、真实接口、端到端、正式验收依次为 0%、20%、40%、60%、80%、100%。
+按权重乘阶段求和。逐项附证据，回归时降级，未知权重单列且不重分配。
+模拟、CLI 帮助或无关进程不能证明真实 Agent 执行。这一历史指标不改变 #19 的验收范围。
