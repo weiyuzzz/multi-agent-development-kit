@@ -1,0 +1,93 @@
+"""Foreground Windows workbench using the existing monitor and local Web demo."""
+
+import sqlite3
+import subprocess
+import sys
+import webbrowser
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from ..web_read_api import serve
+from ..web_read_api.__main__ import _handoff
+from ..web_read_api.dashboard import load_build
+
+
+class LaunchError(Exception):
+    pass
+
+
+@contextmanager
+def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120):
+    if not 1 <= cycles <= 3 or interval < 120 or (not live and cycles != 1):
+        raise LaunchError("仅联网模式可同步 1 至 3 轮，间隔至少 120 秒。")
+    try:
+        load_build(dist)
+    except (OSError, ValueError, RuntimeError):
+        raise LaunchError(
+            "缺少可信构建或资源不完整，请在 web 目录运行 npm ci 和 npm run build。"
+        ) from None
+
+    lock = root / "launcher-lock.db"
+    if root.is_symlink() or lock.is_symlink() or root.resolve().is_relative_to(dist.resolve()):
+        raise LaunchError("请使用独立的本机状态目录。")
+    root.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(lock, timeout=0)) as db:
+        try:
+            db.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            raise LaunchError("工作台已启动或目录忙，请检查原窗口。") from exc
+        if live:
+            command = [
+                sys.executable,
+                "-m",
+                "madk_core.windows_monitor",
+                "start",
+                "--state-dir",
+                str(root.resolve()),
+                "--live",
+                "--cycles",
+                str(cycles),
+                "--interval",
+                str(interval),
+            ]
+            # Wait before binding. subprocess.run reaps its own child even on Ctrl+C.
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, check=False)
+            if result.returncode == 130:
+                raise KeyboardInterrupt
+            if result.returncode:
+                raise LaunchError("同步未成功，未启动工作台。可去掉 --live 查看已有缓存。")
+        else:
+            print("离线模式，仅查看已有缓存。")
+        with serve(cache_dir=root, web_dist=dist) as demo:
+            yield demo
+
+
+def console(demo, open_browser=False):
+    url = f"http://127.0.0.1:{demo.port}"
+    print(f"本机工作台 {url}", flush=True)
+    print(
+        "打开 GitHub 进度 → 从本机刷新。在私人交互终端输入 handoff，"
+        "将临时测试授权填入页面，60 秒内确认刷新并按回车清屏。"
+    )
+    print("revoke 撤销授权，quit 或 Ctrl+C 停止工作台。请勿输入真实凭据。", flush=True)
+    if open_browser:
+        try:
+            if not webbrowser.open(url):
+                print("请手动打开上方地址。")
+        except (OSError, webbrowser.Error):
+            print("请手动打开上方地址。")
+    while True:
+        try:
+            command = input("> ")
+            if command == "quit":
+                return
+            if command == "handoff":
+                if not _handoff(demo):
+                    print("仅允许私人交互终端交接授权。")
+            elif command == "revoke":
+                demo.revoke("operator")
+                print("已撤销。")
+            else:
+                print("可用命令：handoff、revoke、quit")
+        except EOFError:
+            return
