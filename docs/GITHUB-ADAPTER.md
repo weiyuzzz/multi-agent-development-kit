@@ -317,6 +317,10 @@ The comparison is intentionally oriented with the assigned branch head as the ba
 
 ## 11. Native Issue hierarchy discovery
 
+A [direct collaborator GraphQL check](SUB-ISSUE-LIVE-VALIDATION.md) verified
+same-repository add, reparent and remove outside the adapter. App installation
+permissions remain unverified.
+
 The adapter provides read-only access to GitHub's native parent/sub-issue hierarchy:
 
 - `get_parent_issue(issue_ref)` calls `GET /repos/{owner}/{repo}/issues/{number}/parent`.

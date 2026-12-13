@@ -20,6 +20,11 @@ An Agent or adapter is MADK V1-compatible only if it can:
 
 See the [Mac and cloud Worker field report](SKILL-PLATFORM-VALIDATION.md) for observed results and unverified scenarios.
 
+## External GitHub checks
+
+- [x] [Collaborator GraphQL add, reparent and remove](SUB-ISSUE-LIVE-VALIDATION.md) in one disposable repository, outside the adapter.
+- [ ] Validate [installation token boundaries](GITHUB-APP-PERMISSIONS.md) and cross-repository writes after V1.
+
 ## GitHub Adapter MVP conformance
 
 The current GitHub Adapter provides these operational capabilities:
