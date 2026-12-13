@@ -4,6 +4,12 @@ import Ajv from "ajv/dist/2020";
 import formats from "ajv-formats";
 import schema from "../schemas/review-inbox/report.json";
 import "./review.css";
+import {
+    parseDelivery,
+    deliveryReasons,
+    type DeliveryReport,
+    type Delivery,
+} from "./delivery";
 
 const labels = {
     success: "通过",
@@ -36,7 +42,7 @@ const reasons = new Map(
         stale_or_missing_cache: "缓存过期或缺失",
     }),
 );
-type Row = {
+export type Row = {
     pr: number;
     head: string;
     draft: boolean | null;
@@ -56,8 +62,7 @@ type Report = {
 const validate = formats(
     new Ajv({ strict: false, ownProperties: true }),
 ).compile<Report>(schema);
-function parse(text: string) {
-    const report: unknown = JSON.parse(text);
+function parse(report: unknown) {
     if (!validate(report)) throw Error();
     const time = Date.parse(report.observed_at ?? "");
     if (
@@ -101,19 +106,30 @@ function HeadCopy({ head, pr }: Pick<Row, "head" | "pr">) {
                 >
                     复制 HEAD
                 </button>
-                <span aria-live="polite" aria-atomic="true">{message}</span>
+                <span aria-live="polite" aria-atomic="true">
+                    {message}
+                </span>
             </div>
         </>
     );
 }
 
-function Entry({ row, history }: { row: Row; history: boolean }) {
+function Entry({
+    row,
+    history,
+    delivery,
+}: {
+    row: Row;
+    history: boolean;
+    delivery?: Delivery;
+}) {
     const notes = new Set(row.reasons.map(explain));
     if (row.target !== "main")
         notes.add(row.target ? "目标非 main" : "目标未知");
     if (row.draft !== false) notes.add(row.draft ? "草稿" : "草稿状态未知");
     if (Object.values(row.ci).some((s) => s !== "success"))
         notes.add("CI 未全部通过");
+    if (delivery) notes.add(deliveryReasons[delivery.reason]);
     if (history) notes.add("请重新核对当前状态，仍需审核");
     if (!row.green && !notes.size) notes.add("报告未确认 CI");
     return (
@@ -144,7 +160,15 @@ function Entry({ row, history }: { row: Row; history: boolean }) {
                           ? "非 main"
                           : "目标未知"}
                 </p>
-                <p>{changes[row.change]}</p>
+                {delivery ? (
+                    <>
+                        <p>声明 SHA</p>
+                        <code>{delivery.sha}</code>
+                        <p>观测记录</p>
+                    </>
+                ) : (
+                    <p>{changes[row.change]}</p>
+                )}
                 <HeadCopy key={row.head} head={row.head} pr={row.pr} />
             </div>
             <table aria-label={"PR " + row.pr + " 的 CI 检查"}>
@@ -189,6 +213,83 @@ function Entry({ row, history }: { row: Row; history: boolean }) {
         </article>
     );
 }
+function Deliveries({ data }: { data: DeliveryReport }) {
+    return (
+        <>
+            <div className="rvMeta" aria-live="polite">
+                <strong>
+                    交付报告 · {data.worker} · #{data.issue}
+                </strong>
+                <p className="rvSource">
+                    来源：本地文件 · {data.items.length} 条记录
+                </p>
+                <p>
+                    weiyuzzz/multi-agent-development-kit ·
+                    无观测时间，仅供历史核对。
+                </p>
+            </div>
+            {data.items.map((d) => (
+                <section className="rvDelivery" key={d.assignment}>
+                    <header>
+                        <a
+                            href={
+                                "https://github.com/weiyuzzz/multi-agent-development-kit/issues/" +
+                                data.issue +
+                                "#issuecomment-" +
+                                d.assignment
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            {d.task} · 派单 {d.assignment}
+                        </a>
+                        <b>{d.status}</b>
+                    </header>
+                    {d.current && d.pr ? (
+                        <Entry
+                            history
+                            delivery={d}
+                            row={{
+                                ...d.current,
+                                pr: d.pr,
+                                green: false,
+                                change: "duplicate",
+                            }}
+                        />
+                    ) : (
+                        <article>
+                            <div>
+                                {d.pr ? (
+                                    <h2>
+                                        <a
+                                            href={
+                                                "https://github.com/weiyuzzz/multi-agent-development-kit/pull/" +
+                                                d.pr
+                                            }
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            PR #{d.pr}
+                                        </a>
+                                    </h2>
+                                ) : (
+                                    "PR 未核实"
+                                )}
+                                <p>声明 SHA</p>
+                                <code>{d.sha ?? "缺失"}</code>
+                            </div>
+                            <p>观测 HEAD 与 CI 未核实</p>
+                            <div>
+                                <strong>需人工核查</strong>
+                                <p>{deliveryReasons[d.reason]}</p>
+                            </div>
+                        </article>
+                    )}
+                </section>
+            ))}
+        </>
+    );
+}
 export function ReviewView({
     dark,
     mode,
@@ -199,6 +300,7 @@ export function ReviewView({
     leave: () => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
+    const [delivery, setDelivery] = useState<DeliveryReport>();
     const [report, set] = useState<Report>();
     const [query, setQuery] = useState("");
     const [changesOnly, setChangesOnly] = useState(false);
@@ -291,9 +393,18 @@ export function ReviewView({
                 bytes = await response.arrayBuffer();
             }
             controller.signal.throwIfAborted();
-            const data = parse(
+            const raw = JSON.parse(
                 new TextDecoder("utf-8", { fatal: true }).decode(bytes),
             );
+            if (file && raw?.version === 1) {
+                const checked = parseDelivery(raw);
+                setDelivery(checked);
+                set(undefined);
+                setLocal(false);
+                fail("");
+                return;
+            }
+            const data = parse(raw);
             const expired =
                 !!data.observed_at &&
                 Date.now() - Date.parse(data.observed_at) >= 300000;
@@ -305,6 +416,7 @@ export function ReviewView({
                 pair.confirmed();
             }
             age(expired);
+            setDelivery(undefined);
             set(data);
             setLocal(!file);
             fail("");
@@ -348,7 +460,7 @@ export function ReviewView({
                         >
                             {busy
                                 ? "读取中…"
-                                : report
+                                : report || delivery
                                   ? "更换报告"
                                   : "导入报告"}
                         </button>
@@ -409,13 +521,16 @@ export function ReviewView({
                     {invalid && (
                         <p role="alert">
                             {invalid}
-                            {report && "仍显示上次有效报告。仅供历史参考。"}
+                            {(report || delivery) &&
+                                "仍显示上次有效报告。仅供历史参考。"}
                         </p>
                     )}
-                    {!report ? (
+                    {delivery ? (
+                        <Deliveries data={delivery} />
+                    ) : !report ? (
                         <div className="rvMeta">
-                            请选择工具库 review_inbox 或 review_watch 导出的
-                            report.json。
+                            请选择工具库 review_inbox、review_watch 或交付提醒
+                            导出的 report.json。
                         </div>
                     ) : (
                         <>
@@ -473,7 +588,8 @@ export function ReviewView({
                                             setQuery(event.target.value)
                                         }
                                         onKeyDown={(event) => {
-                                            if (event.key === "Escape") clearFilter();
+                                            if (event.key === "Escape")
+                                                clearFilter();
                                         }}
                                     />
                                     <button
@@ -488,7 +604,9 @@ export function ReviewView({
                                             type="checkbox"
                                             checked={changesOnly}
                                             onChange={(event) =>
-                                                setChangesOnly(event.target.checked)
+                                                setChangesOnly(
+                                                    event.target.checked,
+                                                )
                                             }
                                         />
                                         只看新增或 HEAD 变动
