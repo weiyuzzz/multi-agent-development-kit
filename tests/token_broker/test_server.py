@@ -219,3 +219,19 @@ def test_adapter_resolves_minted_installation(host):
     actor, _ = adapter._authenticate_actor(secret, "agent")
     assert actor["authenticated_identity_type"] == "installation"
     app.post_json.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("PUT", "/repos/org/work/pulls/7/merge"),
+        ("DELETE", "/repos/org/work/git/refs/heads/feature"),
+        ("DELETE", "/repos/org/work"),
+    ],
+)
+def test_unapproved_mutations_never_reach_transport(host, method, path):
+    broker, app, clients, _ = host
+    with pytest.raises(Denied):
+        broker.client.request_json(method, path)
+    app.post_json.assert_not_called()
+    assert clients == []
