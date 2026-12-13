@@ -455,3 +455,96 @@ def test_reconcile_lost_release_response(project, monkeypatch):
     assert result["report"]["checkpoint_commit"] == CHECKPOINT_SHA
     assert counts(reader) == (1, 1)
     assert client.put_count == writes
+
+
+@pytest.fixture
+def backfill(project, tmp_path, monkeypatch):
+    adapter, report = project
+    receipt = tmp_path / "delivery.json"
+    receipt.write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setattr(github_cli, "GhClient", lambda **kwargs: adapter.client)
+    monkeypatch.setattr(github_cli, "device_secret", lambda adapter, device: WORKER_CREDENTIAL)
+    return [
+        "github", "publish-delivery", "--project-repository", PROJECT_REPOSITORY,
+        "--device", "worker-a", "--report", str(receipt), "--pr-url", URL, "--base", "main",
+    ]
+
+
+@pytest.mark.parametrize("report_only", [False, True])
+def test_backfill_existing_pr_and_repeat_release(project, backfill, capsys, report_only):
+    adapter, report = project
+    client = adapter.client
+    before = dict(client.pr)
+    document = dict(report, pr_url=URL, base="main")
+    if report_only:
+        # An interrupted submit left the immutable file but no ownership event.
+        adapter._write_immutable_json(PATH, document, "interrupted submit")
+    with pytest.raises((NotFoundError, PolicyViolation)):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (0, 0)
+
+    writes = client.put_count
+    for _ in range(2):
+        assert main(backfill) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "pr": URL, "delivery_path": PATH, "delivery_persisted": True, "lease_released": False,
+        }
+    assert client.put_count == writes + (1 if report_only else 2)
+    assert counts(adapter) == (1, 0)
+    reader = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    assert reader.verify_delivery(KEY, **LEADER)["report"] == document
+    assert reader.release_delivery(KEY, **LEADER, **STOP)["lease_released"]
+    writes = client.put_count
+    assert reader.release_delivery(KEY, **LEADER, **STOP)["lease_released"]
+    assert main(backfill) == 0
+    assert json.loads(capsys.readouterr().out)["lease_released"]
+    assert counts(reader) == (1, 1)
+    assert client.put_count == writes
+    assert client.pr == before and client.pr["state"] == "open"
+
+
+@pytest.mark.parametrize("case", ["branch", "missing_pr", "wrong_worker", "target", "evidence"])
+def test_backfill_rejects_unverified_pr_before_writes(project, backfill, case, monkeypatch):
+    adapter, report = project
+    client = adapter.client
+    if case == "branch":
+        client.branch_head_sha = "b" * 40
+    elif case == "missing_pr":
+        original = client.get_json
+
+        def without_pr(path, **kwargs):
+            return [] if path.endswith("/pulls") else original(path, **kwargs)
+
+        monkeypatch.setattr(client, "get_json", without_pr)
+    elif case == "wrong_worker":
+        monkeypatch.setattr(github_cli, "device_secret", lambda *args: WORKER_B_CREDENTIAL)
+    elif case == "target":
+        path = Path(backfill[backfill.index("--report") + 1])
+        path.write_text(json.dumps(dict(report, pr_url=URL + "0")), encoding="utf-8")
+    else:
+        client.pr["body"] = "changed"
+    writes = client.put_count
+    assert main(backfill) == 2
+    assert client.put_count == writes
+    assert (PROJECT_REPOSITORY, PATH) not in client.files
+    assert counts(adapter) == (0, 0)
+
+
+def test_report_disappears_after_event_write(project, backfill, monkeypatch):
+    adapter, _ = project
+    client = adapter.client
+    original = client.put_contents
+
+    def lose_report(repo, path, content, **kwargs):
+        result = original(repo, path, content, **kwargs)
+        if "/partitions/" in path:
+            del client.files[PROJECT_REPOSITORY, PATH]
+        return result
+
+    monkeypatch.setattr(client, "put_contents", lose_report)
+    assert main(backfill) == 2
+    writes = client.put_count
+    assert main(backfill) == 2
+    with pytest.raises(NotFoundError):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 0) and client.put_count == writes

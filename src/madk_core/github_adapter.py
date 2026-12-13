@@ -1208,6 +1208,8 @@ class GitHubProjectAdapter:
         if not isinstance(report, dict):
             raise PolicyViolation("Expected a delivery report")
         _validate_id(report.get("assignment_id"), "assignment_id")
+        if report.get("pr_url", pr_url) != pr_url or report.get("base", base) != base:
+            raise PolicyViolation("Delivery report and reviewed PR target differ")
         document = dict(report, pr_url=pr_url, base=base)
         return delivery.process(self, report["assignment_id"], actor_credential, document=document)
 

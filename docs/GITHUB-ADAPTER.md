@@ -473,6 +473,28 @@ is missing or changed, stop and reconcile the project history, Issue and PR
 with the Leader. Never overwrite the report or invent another assignment ID
 to bypass a conflict.
 
+### Completing an interrupted PR submission
+
+The [Worker recovery command](WORKER-QUICKSTART.md#recover-an-existing-open-submit-pr)
+calls the same authenticated publication path as submit. The Worker supplies
+the original submit receipt and explicitly confirms the PR URL and base. A
+complete delivery document is also accepted if both target fields match.
+The command returns a summary without echoing the receipt. It requires the
+original registered session, assigned Worker and matching open submit PR.
+It cannot import arbitrary PR descriptions, merged PRs or unregistered work.
+
+| Remote evidence | Safe next action |
+| --- | --- |
+| Matching open PR only | Original Worker publishes the immutable report and delivery event. |
+| Matching report, no event | Retry the same publication. Reuse the identical file and append the missing event. |
+| Report and event | Verify both. An identical retry writes nothing. |
+| Event but missing or altered report | Stop. Publication cannot recreate the missing historical artifact. Release fails. |
+| Verified release already recorded | A matching Leader retry revalidates evidence and performs no writes. |
+
+After appending an event, the adapter reads back the history and the report
+before confirming success. The files are separate writes. A failed readback
+does not roll back a remote write. Reconcile with verify-delivery before retrying.
+
 The event partition uses optimistic SHA checks. Each conflict retry checks
 ownership and remote evidence again. GitHub cannot atomically lock the
 business branch, PR, registry and Project event file together. Keep the branch
