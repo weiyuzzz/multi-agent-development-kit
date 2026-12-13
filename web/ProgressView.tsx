@@ -1,3 +1,4 @@
+import { ProgressPair, usePair } from "./ProgressPair";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, FileInput } from "lucide-react";
 import Ajv2020 from "ajv/dist/2020";
@@ -228,6 +229,7 @@ export function ProgressView({
     leave: () => void;
 }) {
     const { record, result } = useProgressDiff();
+    const pair = usePair();
     const [view, setView] = useState<Snapshot>();
     const [error, setError] = useState("");
     const [local, setLocal] = useState(false);
@@ -262,7 +264,7 @@ export function ProgressView({
         );
         return () => clearTimeout(timer);
     }, [view]);
-    async function load(input?: File) {
+    async function load(input?: File, paired = false) {
         if (busy || active.current) return;
         const controller = new AbortController();
         active.current = controller;
@@ -275,9 +277,13 @@ export function ProgressView({
                 bytes = await input.arrayBuffer();
             } else {
                 const field = password.current;
-                if (!allowed || !field) return;
+                if (!allowed || (paired ? !pair.key() : !field)) return;
                 setAsking(false);
-                if (!/^[A-Za-z0-9_-]{43}$/.test(field.value)) {
+                if (
+                    !paired &&
+                    field &&
+                    !/^[A-Za-z0-9_-]{43}$/.test(field.value)
+                ) {
                     field.value = "";
                     setError("刷新失败。请使用本次演示的临时授权。");
                     return;
@@ -285,7 +291,9 @@ export function ProgressView({
                 const request = fetch(
                     location.origin + "/v1/projects/madk/progress",
                     {
-                        headers: { Authorization: "Bearer " + field.value },
+                        headers: paired
+                            ? { "X-MADK-Session": pair.key() }
+                            : { Authorization: "Bearer " + field!.value },
                         credentials: "omit",
                         cache: "no-store",
                         mode: "same-origin",
@@ -294,15 +302,23 @@ export function ProgressView({
                         signal: controller.signal,
                     },
                 );
-                field.value = "";
+                if (field) field.value = "";
                 const response = await request;
                 if (response.status === 403) {
+                    if (paired) {
+                        pair.rejected();
+                        setError(
+                            "配对刷新失败（403）。尚未确认、授权已撤销或已到期。",
+                        );
+                        return;
+                    }
                     setError(
                         "刷新失败（403）。授权已过期、已撤销或无权访问，请在本机终端重新授权。",
                     );
                     return;
                 }
                 if (response.status !== 200) throw new Error();
+                if (paired && !controller.signal.aborted) pair.confirmed();
                 bytes = await response.arrayBuffer();
             }
             controller.signal.throwIfAborted();
@@ -364,7 +380,13 @@ export function ProgressView({
                             {view ? "更换快照" : "导入快照"}
                         </button>
                         <button
-                            disabled={!allowed || busy || asking}
+                            disabled={
+                                !allowed ||
+                                busy ||
+                                asking ||
+                                !!pair.code ||
+                                pair.working
+                            }
                             onClick={() => setAsking(true)}
                         >
                             从本机刷新
@@ -375,6 +397,13 @@ export function ProgressView({
                     文件仅在浏览器内读取。本机刷新只读取缓存，不触发 GitHub
                     同步。
                 </p>
+                {allowed && !asking && (
+                    <ProgressPair
+                        pair={pair}
+                        busy={busy}
+                        refresh={() => void load(undefined, true)}
+                    />
+                )}
                 {!allowed && (
                     <p>
                         本机刷新仅限通过 http://127.0.0.1:端口 打开的演示页面。
