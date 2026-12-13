@@ -56,7 +56,7 @@ agents:
     status: enabled
 ~~~
 
-Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. The manual CLI path uses `github_user_id`. The `github_installation_id` field is reserved for a trusted service integration that constructs the adapter with the matching `broker_verified_installation_id`; do not pass an installation ID through CLI flags, environment variables, Agent input, or repository-controlled data. Multiple Agents may share the same identity because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
+Each Agent Registry entry must set exactly one of `github_user_id` or `github_installation_id`. The manual CLI path uses `github_user_id`. The `github_installation_id` field is reserved for a trusted service integration that constructs the adapter with the matching broker client; do not pass an installation ID through CLI flags, environment variables, Agent input, or repository-controlled data. Multiple Agents may share the same identity because their unique per-Agent secrets distinguish them. Each Agent must have a unique credential digest. `account_id` may repeat when one platform account has more than one project Agent identity. Disabled Agents are rejected immediately.
 
 Generate a one-time Agent secret:
 
@@ -91,7 +91,7 @@ The current CLI uses one GITHUB_TOKEN for both repository classes, so that token
 
 Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
 
-**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or trusted broker-verified App installation ID plus the per-Agent secret; `--actor-id` is only an optional assertion and must match the derived Agent. The `broker_verified_installation_id` constructor argument is an in-process trust boundary: only the trusted token broker may set it, after minting the exact token for that installation. It is never exposed as a CLI flag or environment override. Without that broker context, an installation token fails closed before MADK state is written. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
+**Security boundary:** the adapter derives Agent identity from the authenticated GitHub user or trusted broker-verified App installation ID plus the per-Agent secret; `--actor-id` is only an optional assertion and must match the derived Agent. The adapter rejects standalone installation IDs. Use the [trusted server router](token-broker/README.md) in process. Without that broker context, an installation token fails closed before MADK state is written. GitHub itself does not enforce these MADK roles: anyone holding a repository write token can still bypass the adapter and call GitHub APIs directly. Do not give untrusted processes a shared write token. Strong server-enforced role separation requires a trusted broker/GitHub App service and is a later deployment step.
 
 ## 4. Project state branch
 
