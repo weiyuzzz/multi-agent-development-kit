@@ -89,7 +89,21 @@ function List({ name, items }: { name: string; items: Item[] | null }) {
                         <li key={item.number}>
                             <span className="gpNumber">#{item.number}</span>
                             <div>
-                                <bdi>{item.title}</bdi>
+                                <a
+                                    href={
+                                        "https://github.com/weiyuzzz/multi-agent-development-kit/" +
+                                        (name === "PR" ? "pull/" : "issues/") +
+                                        item.number
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <bdi>{item.title}</bdi>
+                                    <span className="gpHint">
+                                        （在新标签页打开 GitHub {name} #
+                                        {item.number}）
+                                    </span>
+                                </a>
                                 {item.head_sha && (
                                     <div className="gpSha">
                                         HEAD <code>{item.head_sha}</code>
@@ -104,6 +118,102 @@ function List({ name, items }: { name: string; items: Item[] | null }) {
                 </ul>
             )}
         </section>
+    );
+}
+
+function Navigation({ view }: { view: Snapshot }) {
+    const [query, search] = useState("");
+    const [kind, choose] = useState("all");
+    const [order, sort] = useState("asc");
+    const input = useRef<HTMLInputElement>(null);
+    const term = query.trim().toLowerCase();
+    function select(items: Item[] | null) {
+        if (!items) return null;
+        return items
+            .filter(
+                (item) =>
+                    item.title.toLowerCase().includes(term) ||
+                    ("#" + item.number).includes(term),
+            )
+            .sort((a, b) => {
+                const number = a.number - b.number;
+                if (order === "asc") return number;
+                if (order === "desc") return -number;
+                const time =
+                    Date.parse(a.updated_at) - Date.parse(b.updated_at);
+                return (order === "recent" ? -time : time) || number;
+            });
+    }
+    const prs = kind === "Issue" ? null : select(view.pull_requests);
+    const issues = kind === "PR" ? null : select(view.issues);
+    const total =
+        view.status === "unknown" ? null : view.pr_count! + view.issue_count!;
+    const matches = (prs?.length ?? 0) + (issues?.length ?? 0);
+    const filtered = !!term || kind !== "all";
+    return (
+        <>
+            <div className="gpFilters" role="search" aria-label="筛选进度">
+                <label>
+                    搜索
+                    <input
+                        ref={input}
+                        type="search"
+                        placeholder="标题或编号"
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                    />
+                </label>
+                <label>
+                    类型
+                    <select
+                        value={kind}
+                        onChange={(e) => choose(e.target.value)}
+                    >
+                        <option value="all">全部</option>
+                        <option>Issue</option>
+                        <option>PR</option>
+                    </select>
+                </label>
+                <label>
+                    组内排序
+                    <select
+                        value={order}
+                        onChange={(e) => sort(e.target.value)}
+                    >
+                        <option value="asc">编号从小到大</option>
+                        <option value="desc">编号从大到小</option>
+                        <option value="recent">最近更新优先</option>
+                        <option value="old">最早更新优先</option>
+                    </select>
+                </label>
+                <button
+                    onClick={() => {
+                        search("");
+                        choose("all");
+                        sort("asc");
+                        input.current?.focus();
+                    }}
+                >
+                    清空筛选
+                </button>
+            </div>
+            <p className="gpCount" aria-live="polite">
+                {total === null
+                    ? "匹配数和总数未知"
+                    : "匹配 " + matches + " 条，共 " + total + " 条"}
+                {total === 0
+                    ? " · 快照为空"
+                    : total !== null && matches === 0
+                      ? " · 没有匹配结果"
+                      : ""}
+            </p>
+            {kind !== "Issue" && (!filtered || prs?.length || !total) ? (
+                <List name="PR" items={prs} />
+            ) : null}
+            {kind !== "PR" && (!filtered || issues?.length || !total) ? (
+                <List name="Issue" items={issues} />
+            ) : null}
+        </>
     );
 }
 
@@ -351,8 +461,7 @@ export function ProgressView({
                                 </p>
                             )}
                         </div>
-                        <List name="PR" items={view.pull_requests} />
-                        <List name="Issue" items={view.issues} />
+                        <Navigation view={view} />
                     </>
                 )}
             </div>
