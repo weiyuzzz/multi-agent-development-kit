@@ -167,3 +167,40 @@
 .rv article code {
     user-select: all;
 }
+.rvFilter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+}
+.rvFilter input {
+    width: 168px;
+    min-width: 0;
+    height: 44px;
+    padding: 0 10px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--ink);
+    font: inherit;
+}
+.rvFilter span {
+    color: var(--sub);
+    font-size: 13px;
+}
+@media (max-width: 520px) {
+    .rvFilter {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 8px;
+    }
+    .rvFilter input {
+        width: 100%;
+        font-size: 16px;
+    }
+    .rvFilter span {
+        grid-column: 1 / -1;
+    }
+}
