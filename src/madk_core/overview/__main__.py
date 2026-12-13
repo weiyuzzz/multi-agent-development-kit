@@ -1,6 +1,7 @@
-"""Local synthetic demonstration. No network, credentials or persistent sessions."""
+"""Render the synthetic demo or one private GitHub project."""
 
 import argparse
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -69,7 +70,27 @@ def demo(leader=False):
         authority.logout(session)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--leader", action="store_true", help="Simulate the atlas Leader")
-    sys.stdout.buffer.write(demo(parser.parse_args().leader).encode())
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--leader", action="store_true", help="Simulate the atlas Leader")
+    mode.add_argument(
+        "--project-repository", metavar="OWNER/REPO", help="Read a private Project via GITHUB_TOKEN"
+    )
+    args = parser.parse_args(argv)
+    if args.project_repository is None:
+        html = demo(args.leader)
+    else:
+        from .github import SnapshotClient, github_page
+
+        try:
+            html = github_page(SnapshotClient(os.environ["GITHUB_TOKEN"]), args.project_repository)
+        except Exception:  # noqa: BLE001 - never emit API errors or private record contents
+            parser.error(
+                "GitHub snapshot unavailable. Check access, project data and event history."
+            )
+    sys.stdout.buffer.write(html.encode())
+
+
+if __name__ == "__main__":
+    main()
