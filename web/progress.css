@@ -1,0 +1,116 @@
+.gp {
+    overflow-wrap: anywhere;
+}
+.gp nav,
+.gpMain {
+    width: min(1080px, 92%);
+    margin: auto;
+}
+.gp nav,
+.gpHeading,
+.gpMeta > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.gp nav {
+    height: auto;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    flex-direction: row;
+}
+.gpMain {
+    padding: 32px 0 60px;
+}
+.gp h1,
+.gp h2 {
+    margin: 0;
+    font-size: 24px;
+}
+.gp h2 {
+    font-size: 17px;
+}
+.gp button {
+    min-height: 44px;
+}
+.gp .gpImport {
+    background: var(--ink);
+    color: var(--paper);
+}
+.gp p,
+.gp time,
+.gpSha,
+.gpNumber,
+.gp h2 span,
+.gpMeta span {
+    color: var(--sub);
+}
+.gp [role="alert"] {
+    color: var(--red);
+    font-weight: 600;
+}
+.gpIntro,
+.gpMeta {
+    margin-top: 24px;
+    background: var(--soft);
+    padding: 20px;
+}
+.gpMeta > div + div {
+    margin-top: 8px;
+    justify-content: flex-start;
+    gap: 6px 24px;
+    font-size: 13px;
+}
+.gpOld {
+    color: var(--amber);
+}
+.gpNew {
+    color: var(--green);
+}
+.gp section {
+    margin-top: 28px;
+}
+.gp ul {
+    list-style: none;
+    padding: 0;
+    margin: 10px 0;
+    border-top: 1px solid var(--line);
+}
+.gp li {
+    display: grid;
+    grid-template-columns: 56px 1fr auto;
+    gap: 10px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+}
+.gp time,
+.gpSha {
+    font-size: 13px;
+}
+.gpSha {
+    margin-top: 4px;
+}
+.gp h2 span {
+    margin-left: 6px;
+    font-weight: 400;
+}
+@media (max-width: 680px) {
+    .gpMain {
+        padding-top: 20px;
+    }
+    .gp li {
+        grid-template-columns: 40px 1fr;
+        gap: 5px;
+    }
+    .gp time {
+        grid-column: 2;
+    }
+    .gpMeta {
+        padding: 14px;
+    }
+    .gp h1 {
+        font-size: 20px;
+    }
+}
