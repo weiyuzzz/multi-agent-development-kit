@@ -23,6 +23,7 @@ def main():
     parser.add_argument(
         "command",
         choices=[
+            "start",
             "run",
             "stop",
             "status",
@@ -36,6 +37,10 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.command == "start":
+            from .windows import start
+
+            return start(args.state_dir)
         if args.command in ("github-check", "github-status"):
             result = metadata(args.state_dir, check=args.command == "github-check")
             print(json.dumps(result))

@@ -232,11 +232,15 @@ def test_regression_reuse_requires_clean_matching_inputs(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=int(len(calls) == 7))
 
     monkeypatch.setattr(verify.subprocess, "run", run)
+    # Keep the cache hit inside the reuse window even when Windows file
+    # timestamps are ahead of the current wall-clock tick.
+    cached = tmp_path / "madk-checks" / "a"
+    monkeypatch.setattr(verify, "time", SimpleNamespace(time=lambda: cached.stat().st_mtime + 1))
     for count in (2, 2, 4, 6):
         assert verify.main(["--reuse"]) == 0
         assert len(calls) == count
     assert verify.main([]) == 1
-    assert not (tmp_path / "madk-checks" / "a").exists()
+    assert not cached.exists()
 
 
 def test_retry_does_not_charge_recorded_points_twice():
