@@ -46,7 +46,7 @@ def _changes(db, rows):
     return sorted(changes, key=lambda value: value["comment_id"])
 
 
-def _run(path, live, collect):
+def _run(path, live, collect, references):
     for entry in (path, path.parent, *list(path.parents)[1:3]):
         if entry.is_symlink():
             raise InboxError("cache_error")
@@ -76,7 +76,11 @@ def _run(path, live, collect):
         elif (app, version) != (APP_ID, VERSION):
             raise InboxError("cache_error")
         if live:
-            return _changes(db, collect())
+            from .reconcile import record
+
+            rows = list(collect())
+            record(db, rows, references)
+            return _changes(db, rows)
         return [
             dict(_candidate(row), change="cached")
             for row in db.execute(
@@ -106,9 +110,26 @@ def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
             r" · (首项执行|Reserved 预留) · [1-9][0-9]* 点"
         )
         worker = re.compile(rf"指定 {ACCOUNTS[account]} @{re.escape(account)}，Refs #{issue}。")
+        from .reconcile import reference
+
+        references = {}
+        fetch = reader or partial(_page, endpoint=endpoint)
+
+        def capture(page, deadline):
+            items, link = fetch(page, deadline)
+            if isinstance(items, list):
+                for item in items:
+                    if (
+                        isinstance(item, dict)
+                        and type(item.get("id")) is int
+                        and isinstance(item.get("body"), str)
+                    ):
+                        references[item["id"]] = reference(item["body"])
+            return items, link
+
         collect = partial(
             _collect,
-            reader or partial(_page, endpoint=endpoint),
+            capture,
             endpoint,
             canonical,
             header,
@@ -116,7 +137,7 @@ def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
             stable=True,
         )
         path = Path(cache_dir) / PROJECT / account / str(issue) / "inbox.sqlite3"
-        result["candidates"] = _run(path, live, collect)
+        result["candidates"] = _run(path, live, collect, references)
     except InboxError as exc:
         result["error_code"] = str(exc)
     except TimeoutError:
