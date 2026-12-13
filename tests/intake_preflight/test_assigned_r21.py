@@ -234,3 +234,67 @@ def test_interrupt(case, monkeypatch):
     assert assigned.main(args) == 130
     assert target.is_dir()
     assert assigned.main(args) == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "success",
+        "ambiguous",
+        "reserved",
+        "withdrawn",
+        "network",
+        "interrupt",
+        "decline",
+        "receipt",
+        "edited",
+        "offline",
+    ],
+)
+def test_guided_r22(case, monkeypatch, fault, capsys):
+    from madk_core.inbox_watch import intake
+    from madk_core.intake_preflight import guided
+
+    args, _source, target, rows = case
+    index = args.index("--comment-id")
+    del args[index : index + 2]
+    if fault == "offline":
+        args.remove("--live")
+    if fault == "reserved":
+        rows[0]["body"] = rows[0]["body"].replace("首项执行", "Reserved 预留")
+    if fault == "ambiguous":
+        rows.append(dict(rows[0], id=456, body=rows[0]["body"].replace(TASK, "MADK-52-R11")))
+
+    def fetch(*params):
+        if fault == "network":
+            raise OSError
+        return rows, None
+
+    monkeypatch.setattr(intake, "_page", fetch)
+    prompts = []
+
+    def confirm(prompt):
+        prompts.append(prompt)
+        if fault == "interrupt":
+            raise KeyboardInterrupt
+        if fault == "withdrawn":
+            rows.clear()
+        if fault == "receipt":
+            rows.append(dict(rows[0], id=999, body=f"ACCEPTED · {TASK}"))
+        if fault == "edited":
+            rows[0]["updated_at"] = "2020-01-01T00:00:00Z"
+        return "no" if fault == "decline" else f"确认 {TASK} {COMMENT}"
+
+    monkeypatch.setattr("builtins.input", confirm)
+    code = guided.main(args)
+    if fault == "success":
+        assert code == 0
+        assert (target / "repo" / "sample").read_text() == "data"
+        assert str(target.resolve() / "repo") in capsys.readouterr().out
+        assert guided.main(args) == 1
+        assert len(prompts) == 1
+    else:
+        assert code == (130 if fault == "interrupt" else 1)
+        assert not target.exists()
+        if fault in ("ambiguous", "reserved", "network", "offline"):
+            assert not prompts

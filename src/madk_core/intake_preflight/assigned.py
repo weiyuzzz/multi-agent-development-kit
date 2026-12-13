@@ -141,12 +141,17 @@ def _source(args, source):
     )
 
 
-def prepare(args):
+def validate_cache(args):
     cache = args.cache_dir.resolve()
     for path in (args.source, args.destination, args.project):
         if path is not None:
             _require(not cache.is_relative_to(path.resolve()), "缓存须位于独立目录")
+
+
+def prepare(args, *, confirm=None, expected=None):
+    validate_cache(args)
     notice = _notice(args)
+    _require(expected is None or notice == expected, "发现后派单已变化")
     _require("-F" not in notice["task"], "返工请复核原工作区")
     mapping = _packet(args, notice)
     source = args.source.resolve(strict=True)
@@ -157,6 +162,8 @@ def prepare(args):
         _require(not target.is_relative_to(root), "请使用独立目录")
     _source(args, source)
     _confirm_public_fields(args, notice)
+    if confirm is not None:
+        args.confirm_verified = confirm(notice, mapping)
     _require(args.confirm_verified, "待操作者确认实时授权、无冲突及仅准备本地工作区")
     _require(_notice(args) == notice and _packet(args, notice) == mapping, "派单已变化")
     _source(args, source)
