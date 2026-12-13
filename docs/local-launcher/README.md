@@ -89,3 +89,11 @@ $dir = Join-Path $env:LOCALAPPDATA 'MADK 并行工作台'
 已确认两轮结束后退出关闭监听。复验需配置 PYTHONPATH 和 CHROMIUM_PATH，显式执行 python tests/local_launcher/check_concurrent_refresh.py --live。此脚本用内存管道和测试控制函数代替人在终端确认，使用真实页面与回环 API。页面加载与首轮网络请求存在竞速，极快的同步可能先完成。
 
 另以实际 PowerShell 启动，等待下一轮期间输入 sync、pair 和 confirm，Chromium 1440/390/320 视口连续刷新通过，revoke 后 403 保留结果。重复启动被拒绝。Ctrl+C 后状态未运行，端口关闭，最后完整缓存仍为 17 Issue、7 PR。python -m pytest -q tests/local_launcher 默认离线，模拟限流、独立写锁及父进程管道断开，使用合成来源实测子进程突然退出。
+
+### Windows 重定向及父管道断开
+
+MADK-26-R9-F1 · feature/26-concurrent-refresh · 由 ac820b1d7d3bb7b2f4c8f7cfd8a375bf18288818 常规合入 828ad25c6371a0120757e1c9af7bece78c07618f · Refs #26
+
+在 Windows Python 3.11.9 和 3.12.10 复现 Actions 49119939527 的中文输出编码异常。仅将同步子进程的重定向标准流设为 UTF-8。控制台、父进程、系统编码和 CI 配置不变。读取专用父管道遇到断开错误也触发中断。
+
+在仓库根目录使用配置好 src 导入路径的 Python 执行 tests/local_launcher/test_worker_redirect.py。用合成观测、独立中文目录及子进程专用 cp1252:strict 环境，第一轮完成后关闭父写端。两版本修复前均退出 1，修复后均返回 130，重定向中文可解码、无 stderr、完整快照不变且锁可重新获得。原 test_parent_pipe_lost 的退出码断言保留。

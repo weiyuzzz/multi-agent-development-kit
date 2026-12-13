@@ -2,6 +2,7 @@
 
 import _thread
 import os
+import sys
 import threading
 import time
 
@@ -12,6 +13,9 @@ def _parent_pipe():
     try:
         while os.read(0, 1):
             pass
+    except OSError:
+        # A disconnected Windows pipe can report an error instead of EOF.
+        pass
     finally:
         _thread.interrupt_main()
         # A blocked network operation may defer KeyboardInterrupt. Only exit ourselves.
@@ -20,8 +24,13 @@ def _parent_pipe():
 
 
 if __name__ == "__main__":
-    threading.Thread(target=_parent_pipe, daemon=True).start()
+    # The monitor reports in Chinese, including while handling KeyboardInterrupt.
+    # Only change this private worker's redirected streams, never the console or parent.
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
+        threading.Thread(target=_parent_pipe, daemon=True).start()
         raise SystemExit(main())
     except KeyboardInterrupt:
         raise SystemExit(130) from None
