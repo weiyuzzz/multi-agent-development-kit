@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "reason_code",
+    "reason",
+    "blockers",
+    "execution_authorized"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "status": {
+      "enum": [
+        "blocked",
+        "unknown",
+        "needs_live_check",
+        "manual_check"
+      ]
+    },
+    "reason_code": {
+      "enum": [
+        "invalid_input",
+        "legacy_notification",
+        "notification_unknown",
+        "wrong_account",
+        "notification_missing",
+        "notification_invalid",
+        "mapping_missing",
+        "mapping_invalid",
+        "mapping_conflict",
+        "notification_version_conflict",
+        "notification_withdrawn",
+        "notification_reserved",
+        "snapshot_missing",
+        "revision_conflict",
+        "assignment_scope_conflict",
+        "wrong_worker",
+        "reserved_or_rework",
+        "stale_revision",
+        "missing_committed_evidence",
+        "event_conflict",
+        "assignment_blocked",
+        "evidence_unknown",
+        "local_checks_matched"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "blockers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "execution_authorized": {
+      "const": false
+    }
+  }
+}
