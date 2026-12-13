@@ -1032,15 +1032,18 @@ class GitHubProjectAdapter:
             delivery.guard_transition(event.to_dict(), history)
         plan = config["policies"].get("dispatch")
 
-        def check(current):
-            latest = self.load_project_config()
-            if latest != config:
+        def check_config():
+            if self.load_project_config() != config:
                 raise ConflictError("Project plan changed during dispatch")
-            planning.check_dispatch(plan, packet, current)
+
+        def check(current):
+            check_config()
+            if plan is not None:
+                planning.check_dispatch(plan, packet, current)
 
         if plan is not None:
             planning.check_dispatch(plan, packet, history)
-        revision = self._append_event(event.to_dict(), guard=check if plan is not None else None)
+        revision = self._append_event(event.to_dict(), guard=check)
         assignment_path = f".madk/assignments/{assignment_id}.json"
         self._write_immutable_json(
             assignment_path, packet, f"Record MADK assignment {assignment_id}"
@@ -1049,7 +1052,7 @@ class GitHubProjectAdapter:
         marker = f"<!-- madk:assignment:{assignment_id} -->"
         comment_body = _render_marked_document(marker, "MADK Assignment Packet", packet)
         comment_id, created, comment_report = self._ensure_issue_comment(
-            issue_ref, marker, comment_body
+            issue_ref, marker, comment_body, before_post=check_config
         )
         return {
             "assignment_id": assignment_id,
@@ -1063,7 +1066,8 @@ class GitHubProjectAdapter:
         }
 
     def get_assignment_packet(
-        self, issue_ref: str, assignment_id: str
+        self, issue_ref: str, assignment_id: str, *, expected_worker: str | None = None,
+        expected_project: str | None = None,
     ) -> dict[str, Any]:
         _validate_id(assignment_id, "assignment_id")
         path = f".madk/assignments/{assignment_id}.json"
@@ -1079,6 +1083,9 @@ class GitHubProjectAdapter:
         _validate_assignment_packet(packet)
         if packet.get("assignment_id") != assignment_id or packet.get("issue_ref") != issue_ref:
             raise PolicyViolation("Stored Assignment Packet identity or Issue reference does not match the request")
+        if (expected_worker is not None and packet.get("preferred_worker_agent_id") != expected_worker
+                or expected_project is not None and packet["project_id"] != expected_project):
+            raise PolicyViolation("Assignment does not belong to this Worker")
         self._require_ownership_event("assignment.created", assignment_id, issue_ref)
         self._assert_marker_comments_consistent(
             issue_ref,
@@ -1683,7 +1690,7 @@ class GitHubProjectAdapter:
             )
 
     def _ensure_issue_comment(
-        self, issue_ref: str, marker: str, body: str
+        self, issue_ref: str, marker: str, body: str, *, before_post=None
     ) -> tuple[int, bool, dict[str, Any]]:
         expected_document = _extract_json_document(body, marker)
         before = self._inspect_marker_comments(issue_ref, marker, expected_document)
@@ -1703,6 +1710,8 @@ class GitHubProjectAdapter:
             )
 
         repository, issue_number, _ = self._resolve_issue_ref(issue_ref)
+        if before_post is not None:
+            before_post()
         response = self.client.post_json(
             f"/repos/{_quote_repo(repository)}/issues/{issue_number}/comments",
             {"body": body},

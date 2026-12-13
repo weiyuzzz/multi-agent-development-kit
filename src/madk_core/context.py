@@ -84,12 +84,12 @@ def context(adapter, credential, cache, *, issue=None, assignment_id=None, budge
         raise PolicyViolation("Project identity changed")
     result = {"project": identity["project_id"], "revision": rev, "execution_authorized": False}
     if worker:
-        packet = snapshot.get_assignment_packet(issue, assignment_id)
-        if (
-            packet.get("preferred_worker_agent_id") != identity["agent_id"]
-            or packet["project_id"] != identity["project_id"]
-        ):
-            raise PolicyViolation("Assignment does not belong to this Worker")
+        packet = snapshot.get_assignment_packet(
+            issue,
+            assignment_id,
+            expected_worker=identity["agent_id"],
+            expected_project=identity["project_id"],
+        )
         result["task"] = {
             k: packet[k]
             for k in (

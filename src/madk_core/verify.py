@@ -70,7 +70,7 @@ def main(argv=None):
             args.reuse
             and not path.is_symlink()
             and 0 <= time.time() - path.stat().st_mtime < 3600
-            and path.read_text() == key
+            and path.read_bytes() == key.encode("ascii")
         ):
             print("Reused local pytest and compileall evidence", key, "(no rerun)")
             return 0

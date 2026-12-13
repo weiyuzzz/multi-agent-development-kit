@@ -80,21 +80,43 @@ def check_dispatch(plan, packet, history=()):
         and all(map(text, packet["tests"] + packet["delivery"])),
         "incomplete delivery",
     )
+    prior_points = 0
+    retry = False
     for event in history:
-        require(isinstance(event, dict) and event.get("project_id") == packet["project_id"]
-                and text(event.get("event_type")) and text(event.get("aggregate_id"))
-                and isinstance(event.get("payload"), dict), "invalid or foreign event history")
-    prior = [
-        e["payload"]
-        for e in history
-        if e["event_type"] == "assignment.created"
-        and e["project_id"] == packet["project_id"]
-        and e["payload"].get("issue_ref") == issue
-        and e["aggregate_id"] != packet["assignment_id"]
-    ]
-    require(not prior or rule["split"] is not None, "missing split rationale")
-    points = [row.get("points") for row in prior]
-    require(all(type(p) is int and p > 0 for p in points), "unknown prior effort")
-    projected = max(rule["spent"], sum(points)) + packet["points"]
+        require(
+            isinstance(event, dict)
+            and event.get("project_id") == packet["project_id"]
+            and text(event.get("event_type"))
+            and text(event.get("aggregate_id"))
+            and isinstance(event.get("payload"), dict),
+            "invalid or foreign event history",
+        )
+        if event["event_type"] != "assignment.created":
+            continue
+        row = event["payload"]
+        same_id = event["aggregate_id"] == packet["assignment_id"]
+        if same_id:
+            require(
+                not retry
+                and all(
+                    row.get(k) == packet.get(k)
+                    for k in (
+                        "issue_ref",
+                        "assignment_type",
+                        "branch",
+                        "points",
+                        "preferred_worker_agent_id",
+                    )
+                ),
+                "conflicting assignment retry",
+            )
+            retry = True
+        if row.get("issue_ref") == issue:
+            points = row.get("points")
+            require(type(points) is int and points > 0, "unknown prior effort")
+            prior_points += points
+    # A retry recovers an existing write. Include its original cost only once.
+    require(not prior_points or retry or rule["split"] is not None, "missing split rationale")
+    projected = max(rule["spent"], prior_points) + (0 if retry else packet["points"])
     require(2 * projected <= 3 * rule["budget"], "over 150% of original budget")
     return {"issue_ref": issue, "projected_points": projected, "execution_authorized": False}

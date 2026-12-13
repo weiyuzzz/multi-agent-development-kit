@@ -237,3 +237,79 @@ def test_regression_reuse_requires_clean_matching_inputs(tmp_path, monkeypatch):
         assert len(calls) == count
     assert verify.main([]) == 1
     assert not (tmp_path / "madk-checks" / "a").exists()
+
+
+def test_retry_does_not_charge_recorded_points_twice():
+    client = FakeGitHubClient()
+    adapter = GitHubProjectAdapter(client, REPO)
+    install(client, project())
+    packet = assignment_packet()
+    first = adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    install(client, project(spent=packet["points"]))
+    retry = adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    assert retry["comment_id"] == first["comment_id"]
+    assert len(client.comments) == len(adapter.read_events()) == 1
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_pause_between_event_and_notice(monkeypatch, legacy):
+    client = FakeGitHubClient()
+    if not legacy:
+        install(client, project())
+    adapter = GitHubProjectAdapter(client, REPO)
+    save = adapter._write_immutable_json
+
+    def pause(path, *args, **kwargs):
+        result = save(path, *args, **kwargs)
+        if path.startswith(".madk/assignments/"):
+            config = project()
+            config["policies"]["dispatch"]["paused"] = True
+            install(client, config)
+        return result
+
+    monkeypatch.setattr(adapter, "_write_immutable_json", pause)
+    with pytest.raises(ConflictError):
+        adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
+    assert not client.comments and len(adapter.read_events()) == 1
+    monkeypatch.setattr(adapter, "_write_immutable_json", save)
+    install(client, project(spent=3))
+    adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
+    assert len(client.comments) == len(adapter.read_events()) == 1
+
+
+def test_wrong_worker_stops_before_history_and_comments(tmp_path, monkeypatch):
+    client = SnapshotClient()
+    adapter = GitHubProjectAdapter(client, REPO)
+    packet = assignment_packet()
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    client.get_json_calls.clear()
+    monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: pytest.fail("history"))
+    with pytest.raises(PolicyViolation):
+        context(
+            adapter,
+            WORKER_B_CREDENTIAL,
+            tmp_path,
+            issue=packet["issue_ref"],
+            assignment_id=packet["assignment_id"],
+        )
+    assert not any(path.endswith("/comments") for path, _ in client.get_json_calls)
+
+
+def test_invalid_local_evidence_runs_regression(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from madk_core import verify
+
+    monkeypatch.setattr(verify, "git", lambda *a: "" if a[-1] == "--show-prefix" else str(tmp_path))
+    monkeypatch.setattr(verify, "fingerprint", lambda: "key")
+    marker = tmp_path / "madk-checks" / "key"
+    marker.parent.mkdir()
+    marker.write_bytes(b"\xff")
+    calls = []
+
+    def run(cmd, *, check):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(verify.subprocess, "run", run)
+    assert verify.main(["--reuse"]) == 0
+    assert len(calls) == 2 and marker.read_bytes() == b"key"
