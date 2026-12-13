@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "observed_commit", "event_count", "checks", "manual_verification"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "observed_commit": {"type": ["string", "null"], "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
+    "event_count": {"type": ["integer", "null"], "minimum": 0},
+    "checks": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {"enum": ["confirmed", "missing", "conflict", "unknown"]},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "manual_verification": {"type": "array", "items": {"type": "string"}}
+  }
+}
