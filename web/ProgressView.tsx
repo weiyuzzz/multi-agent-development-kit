@@ -117,7 +117,27 @@ export function ProgressView({
     leave: () => void;
 }) {
     const [view, setView] = useState<Snapshot>();
-    const [error, setError] = useState(false);
+    const [error, setError] = useState("");
+    const [local, setLocal] = useState(false);
+    const [asking, setAsking] = useState(false);
+    const password = useRef<HTMLInputElement>(null);
+    const active = useRef<AbortController | null>(null);
+    const allowed =
+        location.protocol === "http:" &&
+        location.hostname === "127.0.0.1" &&
+        !!location.port;
+    useEffect(() => {
+        function cancel() {
+            if (password.current) password.current.value = "";
+            active.current?.abort();
+            setAsking(false);
+        }
+        window.addEventListener("pagehide", cancel);
+        return () => {
+            window.removeEventListener("pagehide", cancel);
+            active.current?.abort();
+        };
+    }, []);
     const [busy, setBusy] = useState(false);
     const [expired, setExpired] = useState(false);
     const file = useRef<HTMLInputElement>(null);
@@ -130,23 +150,68 @@ export function ProgressView({
         );
         return () => clearTimeout(timer);
     }, [view]);
-    async function load(input: File) {
+    async function load(input?: File) {
+        if (busy || active.current) return;
+        const controller = new AbortController();
+        active.current = controller;
         setBusy(true);
+        setError("");
+        const timeout = window.setTimeout(() => controller.abort(), 10000);
         try {
+            let bytes: ArrayBuffer;
+            if (input) {
+                bytes = await input.arrayBuffer();
+            } else {
+                const field = password.current;
+                if (!allowed || !field) return;
+                setAsking(false);
+                if (!/^[A-Za-z0-9_-]{43}$/.test(field.value)) {
+                    field.value = "";
+                    setError("刷新失败。请使用本次演示的临时授权。");
+                    return;
+                }
+                const request = fetch(
+                    location.origin + "/v1/projects/madk/progress",
+                    {
+                        headers: { Authorization: "Bearer " + field.value },
+                        credentials: "omit",
+                        cache: "no-store",
+                        mode: "same-origin",
+                        redirect: "error",
+                        referrerPolicy: "no-referrer",
+                        signal: controller.signal,
+                    },
+                );
+                field.value = "";
+                const response = await request;
+                if (response.status === 403) {
+                    setError(
+                        "刷新失败（403）。授权已过期、已撤销或无权访问，请在本机终端重新授权。",
+                    );
+                    return;
+                }
+                if (response.status !== 200) throw new Error();
+                bytes = await response.arrayBuffer();
+            }
+            controller.signal.throwIfAborted();
             const data = parse(
-                new TextDecoder("utf-8", { fatal: true }).decode(
-                    await input.arrayBuffer(),
-                ),
+                new TextDecoder("utf-8", { fatal: true }).decode(bytes),
             );
             setExpired(
                 !!data.observed_at &&
                     Date.now() - Date.parse(data.observed_at) >= ttl,
             );
             setView(data);
-            setError(false);
+            setLocal(!input);
         } catch {
-            setError(true);
+            setError(
+                input
+                    ? "无法导入。请检查 JSON 格式、仓库、数量、编号和时间。"
+                    : "刷新失败。请检查本机服务是否可用，以及返回的快照格式是否正确。",
+            );
         } finally {
+            window.clearTimeout(timeout);
+            active.current = null;
             setBusy(false);
         }
     }
@@ -174,20 +239,71 @@ export function ProgressView({
                             if (f) void load(f);
                         }}
                     />
-                    <button
-                        autoFocus
-                        className="gpImport"
-                        disabled={busy}
-                        onClick={() => file.current?.click()}
-                    >
-                        <FileInput />
-                        {busy ? "读取中…" : view ? "更换快照" : "导入快照"}
-                    </button>
+                    <div className="gpActions">
+                        {" "}
+                        <button
+                            autoFocus
+                            className="gpImport"
+                            disabled={busy || asking}
+                            onClick={() => file.current?.click()}
+                        >
+                            <FileInput />
+                            {view ? "更换快照" : "导入快照"}
+                        </button>
+                        <button
+                            disabled={!allowed || busy || asking}
+                            onClick={() => setAsking(true)}
+                        >
+                            从本机刷新
+                        </button>
+                    </div>
                 </div>
-                <p>仅在本机读取文件，不会上传或自动同步。</p>
+                <p>
+                    文件仅在浏览器内读取。本机刷新只读取缓存，不触发 GitHub
+                    同步。
+                </p>
+                {!allowed && (
+                    <p>
+                        本机刷新仅限通过 http://127.0.0.1:端口 打开的演示页面。
+                    </p>
+                )}
+                {asking && (
+                    <div className="gpAuth">
+                        <label htmlFor="gpPassword">临时演示授权</label>
+                        <p id="gpHelp">
+                            仅输入终端提供的 operator 测试授权，签发后 60
+                            秒内有效。切勿输入真实密码或 GitHub 令牌。
+                        </p>
+                        <div className="gpActions">
+                            <input
+                                id="gpPassword"
+                                ref={password}
+                                type="password"
+                                autoComplete="off"
+                                autoFocus
+                                aria-describedby="gpHelp"
+                                onKeyDown={(e) => {
+                                    if (
+                                        e.key === "Enter" &&
+                                        !e.nativeEvent.isComposing
+                                    )
+                                        void load();
+                                    if (e.key === "Escape") setAsking(false);
+                                }}
+                            />
+                            <button onClick={() => void load()}>
+                                确认刷新
+                            </button>
+                            <button onClick={() => setAsking(false)}>
+                                取消
+                            </button>
+                        </div>
+                    </div>
+                )}
+                {busy && <p aria-live="polite">读取中…</p>}
                 {error && (
                     <p role="alert">
-                        无法导入。请检查 JSON 格式、仓库、数量、编号和时间。
+                        {error}
                         {view && "仍显示上次有效结果。"}
                     </p>
                 )}
@@ -204,6 +320,11 @@ export function ProgressView({
                         <div className="gpMeta" aria-live="polite">
                             <div>
                                 <b>{view.repository}</b>
+                                <span className="gpSource">
+                                    {local
+                                        ? "来源：本机缓存"
+                                        : "来源：本地文件"}
+                                </span>
                                 <strong className={stale ? "gpOld" : "gpNew"}>
                                     {view.status === "unknown"
                                         ? "状态未知"
