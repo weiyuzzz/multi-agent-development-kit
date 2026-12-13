@@ -280,3 +280,30 @@
 .gpDiff summary {
     padding-inline: 4px;
 }
+
+.gpPair {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--soft);
+    padding: 14px 16px;
+}
+.gpPair p {
+    margin: 4px 0 0;
+    font-size: 13px;
+}
+.gpPair b {
+    letter-spacing: 2px;
+    color: var(--ink);
+    font-size: 16px;
+}
+.gpPair .gpActions {
+    flex-shrink: 0;
+}
+@media (max-width: 680px) {
+    .gpPair {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}

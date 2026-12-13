@@ -57,3 +57,17 @@ MADK-28-R5 · feature/28-progress-diff · 基线 7fcfaa0c173cfd4660cf88fcbc5f894
 在 web 目录运行 npm test -- progressDiff.spec.ts。可设置 DIFF_CAPTURE=1 更新合成数据截图：[桌面](diff-1440.png)、[手机](diff-390.png)、[窄屏](diff-320.png)。手机为视口模拟。将 DIFF_FIRST 与 DIFF_SECOND 设为依次采集的公开 JSON 路径可核对实际变化，两份文件在导入时均须未满五分钟。
 
 2026-12-13 UTC 使用 #81 独立匿名采集。07:11:39 为 17 Issue、3 PR，07:13:47 为 17 Issue、5 PR。Windows Chromium 导入原始文件显示新增 2，其余三类为 0，与按编号和字段独立核算一致。另将两份公开列表依次重放到临时 #81 缓存（重放时重新计时），使用基线 #89 真实回环服务和内存传递的合成 operator，构建页面连续刷新得到新增 2，再次读取相同版本提示未重复比较。自动化失败恢复使用同源响应替身。
+
+## 终端配对与连续手动刷新
+
+MADK-28-R6 · Windows · feature/28-paired-refresh · 85d0fce9c910e059353d09d5925b5dfbce9ec162 · Refs #28
+
+构建 web 后，在仓库根目录私人终端运行 python -m madk_core.web_read_api --cache-dir "独立缓存目录" --browser-session --web-dist web/dist。打开打印的 127.0.0.1 根地址，进入「GitHub 进度」。终端输入 pair，页面点击「申请配对」，60 秒内在终端输入 confirm，再输入本人页面所示八位核对码。确认后点击「配对刷新」，可在确认后 60 秒内重复点击。服务器判定有效期，页面不会轮询或续期，下一次请求才知道撤销或到期。
+
+句柄只在本页内存使用。退出配对或离开页面会清除并尝试注销，网络异常时终端输入 revoke。改用一次性手工方式前先退出，再点「从本机刷新」。未启用服务或拒绝时不会自动切换。只在可信本机使用，勿录制请求或共享调试信息。
+
+### Windows 验收
+
+独立 #81 公开缓存 17 Issue、0 PR。真实 CLI 与 Chromium 实测三次刷新、终端撤销、自然到期后 403 保留结果、未启用开关时拒绝。截图为[桌面](pair-1440.png)、[手机](pair-390.png)、[窄屏](pair-320.png)，手机为模拟尺寸。
+
+设置 CHROMIUM_PATH 后，先在服务终端输入 pair，再在另一私人终端运行 node tests/progress_pair/check_progress_pair.mjs 端口号，按提示确认和撤销。另一次等待确认后超过 60 秒再继续。默认服务在端口号后加 disabled。npm test -- progressPair.spec.ts 通过同源替身补测退出、离页、手工切换和文件导入。
