@@ -76,6 +76,37 @@ function parse(text: string) {
 function explain(code: string) {
     return reasons.get(code) ?? code;
 }
+function HeadCopy({ head, pr }: Pick<Row, "head" | "pr">) {
+    const [message, setMessage] = useState("");
+    const attempt = useRef(0);
+    async function copy() {
+        const current = ++attempt.current;
+        setMessage("");
+        try {
+            await navigator.clipboard.writeText(head);
+            if (current === attempt.current) setMessage("已复制完整 HEAD");
+        } catch {
+            if (current === attempt.current)
+                setMessage("未能复制，请手动选取上方完整 HEAD。");
+        }
+    }
+    return (
+        <>
+            HEAD <code>{head}</code>
+            <div className="rvHeadCopy">
+                <button
+                    type="button"
+                    aria-label={`复制 HEAD（PR #${pr}）`}
+                    onClick={copy}
+                >
+                    复制 HEAD
+                </button>
+                <span aria-live="polite" aria-atomic="true">{message}</span>
+            </div>
+        </>
+    );
+}
+
 function Entry({ row, history }: { row: Row; history: boolean }) {
     const notes = new Set(row.reasons.map(explain));
     if (row.target !== "main")
@@ -113,7 +144,8 @@ function Entry({ row, history }: { row: Row; history: boolean }) {
                           ? "非 main"
                           : "目标未知"}
                 </p>
-                <p>{changes[row.change]}</p>HEAD <code>{row.head}</code>
+                <p>{changes[row.change]}</p>
+                <HeadCopy key={row.head} head={row.head} pr={row.pr} />
             </div>
             <table aria-label={"PR " + row.pr + " 的 CI 检查"}>
                 <thead>

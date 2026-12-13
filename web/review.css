@@ -150,3 +150,20 @@
         margin-top: 2px;
     }
 }
+.rvHeadCopy {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+    color: var(--sub);
+    font-size: 13px;
+}
+.rvHeadCopy button {
+    flex: none;
+    border: 1px solid var(--line);
+    padding: 0 12px;
+    color: var(--ink);
+}
+.rv article code {
+    user-select: all;
+}

@@ -41,3 +41,16 @@ python -m madk_core.web_read_api --cache-dir $cache --review-dir $reviews --web-
 实测 #112 离线发布合成缓存，基线 #107 服务，实际终端确认。普通 confirm 被拒绝，confirm-reviews 后三次读取均与发布文件一致，revoke 后 403 保留服务来源及内容。报告满五分钟后实测 503，原文件来源和内容保留。
 
 首次匿名查询限流，未发布新版本。额度恢复后用独立目录执行 python -m madk_core.batch_review --live --output ../reports8public，于 2026-12-13 14:42:31 UTC 发布 7 条开放 PR。实际服务改用该报告目录，三次读取的完整响应、页面条数和 HEAD 均与文件一致，撤销后保留原报告。公开报告截图见 [1440](refresh-1440.png)、[390](refresh-390.png)、[320](refresh-320.png)。空报告、重复点击、拒绝跳转和来源切换通过 Playwright 同源替身补测。
+
+## 复制待审 HEAD
+
+在目标 PR 下点击「复制 HEAD」，或从 PR 链接按 Tab 后用 Enter 或空格。
+按钮只将该行报告中已校验的完整 SHA 写入剪贴板，不刷新报告，不读取配对信息。
+历史报告的 HEAD 可能已经变化，审核前请核对最新提交。
+
+若浏览器不支持剪贴板或拒绝写入，按该行提示选取完整 SHA，
+再用系统复制命令。示例使用两条合成记录，分别模拟拒绝写入和接口缺失。
+见[桌面截图](head-copy-1440.png)和[窄屏截图](head-copy-320.png)。
+
+在 web 目录运行 `npm test -- reviewHeadCopy.spec.ts`。
+浏览器测试替换剪贴板接口，核对写入值、键盘操作、失败提示、手动选取和请求数量。
