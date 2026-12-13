@@ -7,7 +7,8 @@ from contextlib import closing
 from functools import partial
 from pathlib import Path
 
-from . import APP_ID, CANONICAL, ENDPOINT, InboxError, _candidate, _collect, _page
+from . import APP_ID, CANONICAL, ENDPOINT, LEADER_ID, InboxError, _candidate, _collect, _page
+from .identity import CLOUD, SHARED, scope
 
 ACCOUNTS = {
     "JohnBrown-31243": "Mac",
@@ -89,7 +90,7 @@ def _run(path, live, collect, references):
         ]
 
 
-def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
+def inspect_team(cache_dir, *, account, issue, live=False, reader=None, worker_id=None):
     """Inspect one explicit scope. The injected reader is for offline tests."""
     status = "refreshed" if live else "offline"
     result = {
@@ -101,8 +102,11 @@ def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
         "candidates": [],
     }
     try:
-        if account not in ACCOUNTS or type(issue) is not int or issue not in ISSUES:
+        if account not in ACCOUNTS or type(issue) is not int:
             raise InboxError("invalid_scope")
+        cache_dir = scope(cache_dir, account, issue, worker_id, ISSUES)
+        if worker_id:
+            result.update(schema_version="3.0", worker_id=worker_id)
         endpoint = ENDPOINT.replace("/52/", f"/{issue}/")
         canonical = CANONICAL.replace("/52/", f"/{issue}/")
         header = re.compile(
@@ -110,6 +114,10 @@ def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
             r" · (首项执行|Reserved 预留) · [1-9][0-9]* 点"
         )
         worker = re.compile(rf"指定 {ACCOUNTS[account]} @{re.escape(account)}，Refs #{issue}。")
+        if worker_id == CLOUD:
+            worker = re.compile(
+                r"指定 云 Codex 2 @JohnBrown-31243，Refs #53。Worker ID cloud-codex-02。"
+            )
         from .reconcile import reference
 
         references = {}
@@ -124,6 +132,20 @@ def inspect_team(cache_dir, *, account, issue, live=False, reader=None):
                         and type(item.get("id")) is int
                         and isinstance(item.get("body"), str)
                     ):
+                        lines = item["body"].splitlines()
+                        if (
+                            account == SHARED
+                            and len(lines) > 1
+                            and header.fullmatch(lines[0])
+                            and isinstance(item.get("user"), dict)
+                            and item["user"].get("id") == LEADER_ID
+                            and item["user"].get("login") == "weiyuzzz"
+                            and f"@{SHARED}，Refs #{issue}。" in lines[1]
+                            and lines[1].startswith("指定 ")
+                        ):
+                            match = worker.match(lines[1])
+                            if not match or "Worker ID" in lines[1][match.end() :]:
+                                raise InboxError("identity_needs_review")
                         references[item["id"]] = reference(item["body"])
             return items, link
 

@@ -100,3 +100,53 @@
     color: var(--paper);
     text-decoration: underline;
 }
+
+.rvPair {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border-block: 1px solid var(--line);
+    margin: 16px 0;
+    padding: 14px 0;
+}
+.rvPair p {
+    margin: 4px 0 0;
+    font-size: 13px;
+}
+.rvPair b {
+    font-size: 16px;
+    color: var(--ink);
+    letter-spacing: 2px;
+}
+.rvPairActions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.rvPairActions button {
+    justify-content: center;
+}
+.rvPairActions button:first-child {
+    color: var(--green);
+    font-weight: 600;
+}
+@media (max-width: 760px) {
+    .rvPair {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .rvPairActions button {
+        flex: 1;
+    }
+}
+
+.rvMeta time {
+    display: inline-block;
+}
+@media (max-width: 520px) {
+    .rvMeta time {
+        display: block;
+        margin-top: 2px;
+    }
+}

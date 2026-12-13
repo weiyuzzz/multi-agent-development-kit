@@ -11,6 +11,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False, description="启动本机中文工作台")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--web-dist", type=Path, default=Path("web/dist"))
+    parser.add_argument("--concurrent", action="store_true", help="配合 --live，面板就绪后并行同步")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--interval", type=int, default=120)
@@ -40,10 +41,17 @@ def _run(args):
             args.web_dist,
             browser_session=args.browser_session,
             live=args.live,
+            concurrent=args.concurrent,
             cycles=args.cycles,
             interval=args.interval,
         ) as demo:
-            console(demo, args.open)
+            console(
+                demo,
+                args.open,
+                concurrent=(args.state_dir, args.cycles, args.interval)
+                if args.concurrent
+                else None,
+            )
         print("工作台已停止。")
         return 0
     except KeyboardInterrupt:

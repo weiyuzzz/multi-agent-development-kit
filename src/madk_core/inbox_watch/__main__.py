@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from madk_core.assignment_inbox import TIMESTAMP
+from madk_core.assignment_inbox.identity import CLOUD, WORKERS
 
 from . import MIN_INTERVAL, WatchError, acknowledge, watch
 from .team import ACCOUNTS, ISSUES, acknowledge_team, watch_team
@@ -21,8 +22,12 @@ def main(argv=None):
     parser.add_argument("--rounds", type=int, choices=range(1, 4))
     parser.add_argument("--interval", type=int)
     parser.add_argument("--account", choices=ACCOUNTS)
-    parser.add_argument("--issue", type=int, choices=ISSUES, action="append")
+    parser.add_argument("--issue", type=int, choices=(*ISSUES, 53), action="append")
+    parser.add_argument("--worker-id", choices=WORKERS)
     args = parser.parse_args(argv)
+    selected = args.issue if isinstance(args.issue, list) else [args.issue]
+    if args.worker_id and not args.account or 53 in selected and args.worker_id != CLOUD:
+        parser.error("请人工核实 Worker、账号及 Issue 范围")
     if (args.account is None) != (args.issue is None):
         parser.error("--account 和 --issue 必须一起指定")
     if args.ack and args.issue and len(args.issue) != 1:
@@ -43,7 +48,13 @@ def main(argv=None):
     try:
         if args.ack:
             if args.account:
-                acknowledge_team(args.cache_dir, args.account, args.issue[0], (comment_id, updated))
+                acknowledge_team(
+                    args.cache_dir,
+                    args.account,
+                    args.issue[0],
+                    (comment_id, updated),
+                    worker_id=args.worker_id,
+                )
             else:
                 acknowledge(args.cache_dir, (comment_id, updated))
             return 0
@@ -53,7 +64,9 @@ def main(argv=None):
             "interval": args.interval if args.interval is not None else MIN_INTERVAL,
         }
         if args.account:
-            return watch_team(args.cache_dir, args.account, args.issue, **options)
+            return watch_team(
+                args.cache_dir, args.account, args.issue, worker_id=args.worker_id, **options
+            )
         return watch(args.cache_dir, **options)
     except KeyboardInterrupt:
         print("检查已中断，未读提醒保留在本地。", file=sys.stderr, flush=True)
