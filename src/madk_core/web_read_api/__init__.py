@@ -1,4 +1,4 @@
-"""Explicitly started loopback HTTP adapter for two synthetic projects only."""
+"""Explicitly started loopback HTTP adapter with optional cached MADK progress."""
 
 import json
 import re
@@ -6,13 +6,16 @@ import secrets
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Lock, Thread
 
 from madk_core.web_access import Authority, Grant, ReadAPI
 
+from .progress import read_snapshot
+
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 _ROUTE = re.compile(
-    rf"/v1/projects/({_ID})/(summary|agents|workers|assignments|sessions)(?:/({_ID}))?"
+    rf"/v1/projects/({_ID})/(summary|progress|agents|workers|assignments|sessions)(?:/({_ID}))?"
 )
 _HEADERS = {"host", "authorization", "accept", "accept-encoding", "user-agent", "connection"}
 _FORBIDDEN = {"schema_version": "1.0", "error": "forbidden"}
@@ -36,13 +39,17 @@ def _snapshot():
 class Demo:
     """Trusted console controls. No HTTP endpoints for provisioning or login."""
 
-    def __init__(self, port, clock):
+    def __init__(self, port, clock, cache_dir=None):
+        self._cache_dir = cache_dir
         self.port = port
         self._lock = Lock()
         self._auth = Authority(leaders={"alpha": "alice", "beta": "bob"}, clock=clock)
         for name, project in (("alice", "alpha"), ("bob", "beta")):
             self._auth.provision(name, Grant("leader", frozenset({project})))
-        self._auth.provision("operator", Grant("admin", frozenset({"alpha", "beta"})))
+        projects = {"alpha", "beta"}
+        if cache_dir is not None:
+            projects.add("madk")
+        self._auth.provision("operator", Grant("admin", frozenset(projects)))
         self._api = ReadAPI(self._auth, _snapshot())
         self._sessions = {}
         self._closed = False
@@ -80,6 +87,12 @@ class Demo:
             session = next(
                 (s for t, s in self._sessions.values() if secrets.compare_digest(t, match[1])), None
             )
+        if request["resource"] == "progress":
+            if self._cache_dir is None or request["project_id"] != "madk" or "detail_id" in request:
+                return _FORBIDDEN
+            if self._auth.authorize(session, "madk") is None:
+                return _FORBIDDEN
+            return read_snapshot(self._cache_dir)
         return self._api.read(request, session=session)
 
 
@@ -148,10 +161,10 @@ def _utc_now():
 
 
 @contextmanager
-def serve(*, clock=_utc_now):
+def serve(*, clock=_utc_now, cache_dir: Path | None = None):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
     with _Server(("127.0.0.1", 0), _Handler) as server:
-        server.demo = Demo(server.server_port, clock)
+        server.demo = Demo(server.server_port, clock, cache_dir)
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
         try:

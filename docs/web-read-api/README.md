@@ -1,6 +1,6 @@
 # MADK-27-R2 本机只读 HTTP 演示
 
-仅供单机合成数据验证。导入模块不会监听。仅显式进入 serve() 或运行下列命令时绑定 IPv4 127.0.0.1，端口由系统临时分配。没有外部地址、固定端口、真实账号、快照文件或生产数据配置入口。不要做端口转发或公开预览。
+仅供单机合成数据验证。导入模块不会监听。仅显式进入 serve() 或运行下列命令时绑定 IPv4 127.0.0.1，端口由系统临时分配。默认关闭进度读取。没有外部地址、固定端口或真实账号配置入口。不要做端口转发或公开预览。
 
 ## 启动与关闭
 
@@ -45,3 +45,28 @@ python -m pytest -q tests/web_read_api tests/web_access tests/monitoring
 测试用真实 TCP 连接和可控服务端时钟，覆盖授权、过期、撤销、并发、解析异常、脱敏和资源释放。只允许在可信单机短时演示。进程内授权不验证操作者身份，明文回环不抵御本机窃听或恶意进程。未实现生产级负载防护、跨实例撤销或在途响应撤回。
 
 按 [独立登录提案](../web-access/ADR-001-independent-login.md)，正式接入前仍需确定身份提供方，验证私网 HTTPS、独立登录、MFA 与恢复、Cookie 和 CSRF、限速、审计、真实授权同步与撤销。网络可达性不能授予权限。本轮未接入真实身份或设备，不支持任何管理写操作。
+
+## 可选本地进度读取（R3）
+
+仅在受信本机上显式选择 [#81 工具库公开进度缓存](../public-progress/README.md) 的目录。不要指向其他数据源。示例：
+
+```sh
+python -m madk_core.web_read_api --cache-dir ../madk-progress
+```
+
+在控制台依次输入：
+
+```text
+get /v1/projects/madk/progress
+operator
+get /v1/projects/madk/progress
+revoke
+get /v1/projects/madk/progress
+quit
+```
+
+预期 403、200、403。未指定目录、项目不匹配或非 operator 均拒绝。仅此资源沿用 [snapshot v1](../../schemas/public-progress/snapshot.schema.json) 原结构，不加 monitoring 包装，不支持详情。Authority 使用原有 60 秒会话；快照年龄按 #81 读取时的 UTC 时间单独计算。缺库返回 unknown，空文件、格式错误或损坏返回 unknown/cache_error，不把未知计数当零。刷新中保留上次完整数据并标 stale/unconfirmed。超过五分钟或上次刷新失败也标旧。调用方必须检查 status、complete、stale 和 error_code，HTTP 200 不保证数据新鲜。
+
+读取使用独立 SQLite mode=ro 连接和 #81 的内部 v1 读取、响应函数，绕过会初始化空库的公开入口。此处依赖同版库格式，升级时需重验。不执行同步、修复或目录创建。仅适用 #81 创建的可信本地缓存，不能鉴别被替换的合法标题。禁止将输出或缓存作为执行权依据。
+
+离线复验使用 `python -m pytest -q tests/web_read_api/test_progress_http.py`。测试用合成数据写入临时库，通过真实回环请求核对刷新前后快照及失效边界。
