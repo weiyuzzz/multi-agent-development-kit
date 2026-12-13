@@ -126,16 +126,36 @@ visible and maps to offline regardless of age.
   Only independently supplied MADK links are displayed. Branches, workspaces,
   history, logs and credentials are omitted.
 
-Run `python -m pytest -q tests/monitoring/test_host.py` for deterministic
-cache tests. With the #52 heartbeat update checked out separately at ../host, run this from
-the monitoring root in PowerShell with dev dependencies installed.
+The Host, intake bridge and read model use the same [time policy](../../src/madk_core/heartbeat.py).
+Both Unix timestamps are normalized to UTC microseconds before comparison.
+This avoids treating a 0.1-second interval as 0.100000143 seconds at a modern
+Unix epoch. Sub-microsecond differences are outside the display precision.
+An observation before its heartbeat cannot establish liveness.
 
-~~~powershell
-$env:PYTHONPATH = (Resolve-Path ../host/src).Path
-$sample = python ../host/examples/worker-host/demo.py --heartbeat-samples
-$env:PYTHONPATH = (Resolve-Path src).Path
-$sample | python docs/monitoring/check_host_demo.py
+| Cached Host v2 sample | Query age | Worker availability | Freshness |
+| --- | --- | --- | --- |
+| online, default deadline | 10 s | online | fresh |
+| same sample | 10.000001 s | unknown | stale |
+| online, 0.1 s deadline | 0.1 s | online | fresh |
+| same sample | 0.100001 s | unknown | stale |
+| online, missing deadline | any | unknown | unknown |
+| stopped, recent valid heartbeat | 0 s | offline | fresh |
+
+The nested Host fields describe the last collection. A cached
+`execution_state=running` can coexist with current `availability=unknown`.
+A fresh poll only affects Web readers once the collector replaces their
+snapshot. Host timing never changes the separate non-Host five-minute rule.
+
+Run from the repository root with development dependencies installed.
+
+~~~sh
+python examples/worker-host/demo.py --heartbeat-samples | python docs/monitoring/check_host_demo.py
+python -m pytest -q tests/test_worker_host.py tests/monitoring tests/web_read_api tests/intake_bridge
 ~~~
 
-The checker validates each full status response at its observation instant
-and replays the cached online sample at ages 10, 11, 299 and 300 seconds.
+The checker validates the six #52 samples and cached ages 10, 11, 299
+and 300 seconds. Tests also pass the samples through authorized ReadAPI
+queries and the #56 response schema. Loopback HTTP tests supply a synthetic
+Host row to both `/v1/projects/alpha/workers` and its `agents` alias. They use
+a controlled clock, including a 2.5-second custom deadline. No live Worker,
+collector, deployment or lease update is involved.

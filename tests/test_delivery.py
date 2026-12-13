@@ -201,6 +201,54 @@ def test_fail_closed(project, case):
     assert counts(adapter) == (1, 0)
 
 
+@pytest.mark.parametrize("issue_state", ["open", "closed"])
+@pytest.mark.parametrize("merge", [{"merged_at": "2026-12-13T12:00:00Z"}, {"merged": True}])
+def test_release_after_merge(project, issue_state, merge):
+    adapter, _ = project
+    publish(project)
+    adapter.client.pr.update(state="closed", **merge)
+    adapter.client.issue["state"] = issue_state
+    assert not adapter.verify_delivery(KEY, **LEADER)["lease_released"]
+    for _ in range(2):
+        assert adapter.release_delivery(KEY, **LEADER, **STOP)["lease_released"]
+    assert adapter.verify_delivery(KEY, **LEADER)["lease_released"]
+    assert counts(adapter) == (1, 1)
+
+
+@pytest.mark.parametrize("field", ["title", "body", "head", "base", "branch", "html_url"])
+def test_merge_does_not_override_evidence_mismatch(project, field):
+    adapter, _ = project
+    publish(project)
+    pr = adapter.client.pr
+    pr.update(state="closed", merged=True)
+    if field == "head":
+        pr["head"]["sha"] = "b" * 40
+    elif field in {"branch", "base"}:
+        pr["head" if field == "branch" else "base"]["ref"] = "changed"
+    else:
+        pr[field] = "changed"
+    with pytest.raises(PolicyViolation):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 0)
+
+
+def test_closed_issue_requires_merged_pr(project):
+    adapter, _ = project
+    publish(project)
+    adapter.client.issue["state"] = "closed"
+    with pytest.raises(PolicyViolation):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 0)
+
+
+def test_cannot_publish_after_merge(project):
+    adapter, _ = project
+    adapter.client.pr.update(state="closed", merged=True)
+    with pytest.raises(PolicyViolation):
+        publish(project)
+    assert counts(adapter) == (0, 0)
+
+
 def test_authority_and_stop(project):
     adapter, report = project
     with pytest.raises(NotFoundError):
@@ -379,3 +427,31 @@ def test_unrelated_checkpoint_blocks_publication(transferred, status):
         adapter.publish_delivery(report, URL, "main", actor_credential=WORKER_B_CREDENTIAL)
     assert adapter.client.put_count == before
     assert counts(adapter) == (0, 0)
+
+
+def test_reconcile_lost_release_response(project, monkeypatch):
+    adapter, _ = project
+    publish(project)
+    client = adapter.client
+    original = client.put_contents
+
+    def lose_release(repo, path, content, **kwargs):
+        response = original(repo, path, content, **kwargs)
+        if (
+            "/partitions/" in path
+            and json.loads(content)["events"][-1]["event_type"] == "lease.released"
+        ):
+            raise GitHubApiError("release response lost")
+        return response
+
+    monkeypatch.setattr(client, "put_contents", lose_release)
+    with pytest.raises(GitHubApiError, match="release response lost"):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    writes = client.put_count
+    # Resolve an ambiguous write by reading the remote history before considering a retry.
+    reader = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    result = reader.verify_delivery(KEY, **LEADER)
+    assert result["delivery_persisted"] and result["lease_released"]
+    assert result["report"]["checkpoint_commit"] == CHECKPOINT_SHA
+    assert counts(reader) == (1, 1)
+    assert client.put_count == writes

@@ -65,7 +65,7 @@ Stop work and give the Leader the assignment ID, session ID, commit and PR link.
 
 ## Leader verification and release
 
-On the enrolled Leader device, review the report, commit and test evidence.
+Follow **verify → release → merge**. On the enrolled Leader device, review the report, commit and test evidence.
 Replace ASSIGNMENT with the actual assignment ID. The first command is read-only.
 
 ```sh
@@ -81,7 +81,12 @@ madk github release-delivery --project-repository owner/project --device leader 
 ```
 
 Repeat verify-delivery and check both delivery_persisted and lease_released
-are true. Leave the PR open for review. If a response was lost, verify first
+are true. Merge only after review and approval. If the PR was already merged,
+keep the source branch at the reviewed SHA and run the same checks above.
+A matching merged PR can verify a previously persisted delivery even if the
+merge closed the Issue. Merging alone never releases the lease.
+
+If a response was lost, verify first
 and repeat the same release only if still pending and safe. See the
 [adapter guide](GITHUB-ADAPTER.md#supervised-pr-delivery) for recovery.
 
