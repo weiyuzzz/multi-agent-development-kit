@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "error_code",
+    "candidates",
+    "account",
+    "issue"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0"
+    },
+    "status": {
+      "enum": [
+        "offline",
+        "refreshed",
+        "unknown"
+      ]
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "comment_id",
+          "updated_at",
+          "task_id",
+          "stage",
+          "change"
+        ],
+        "properties": {
+          "comment_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "task_id": {
+            "type": "string",
+            "pattern": "^MADK-(26|27|28|48|52)-R[1-9][0-9]*(-F[1-9][0-9]*)?$"
+          },
+          "stage": {
+            "enum": [
+              "candidate",
+              "reserved"
+            ]
+          },
+          "change": {
+            "enum": [
+              "new",
+              "edited",
+              "withdrawn",
+              "cached"
+            ]
+          }
+        }
+      }
+    },
+    "account": {
+      "enum": [
+        "JohnBrown-31243",
+        "zephyrlin72-source",
+        "weiyuzzz"
+      ]
+    },
+    "issue": {
+      "enum": [
+        26,
+        27,
+        28,
+        48,
+        52
+      ]
+    }
+  }
+}

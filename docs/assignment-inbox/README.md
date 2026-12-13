@@ -14,3 +14,28 @@ python -m pytest -q tests/assignment_inbox
 按评论 ID、作者与更新时间记录独立 SQLite 游标。不同版本可重新发现，同版本重复不发出。编辑移除格式后撤下缓存候选。离线显示已存候选，便于在提交后输出前中断时读取；它反映上次缓存观察，评论从分页中消失不代表授权事实。输出见 [Schema](../../schemas/assignment-inbox/result.schema.json)，不存储评论原文。
 
 Mac 匿名实读首次发现 R5 候选及 R6 预留，稳定评论 ID 分别为 7667631995 和 7667630097。第二次返回空候选列表。这些观测仅供操作者查看，执行权仍须按 MADK 协议核验。
+
+## 三账号通知（R7）
+
+`--account` 与 `--issue` 成对指定。支持 Mac `JohnBrown-31243`、
+Windows `zephyrlin72-source` 和云 Codex `weiyuzzz`，仅检查本仓库
+#26、#27、#28、#48、#52。匹配固定 Leader 的数值身份和登录名、
+未引用的派单首行以及次行指定的平台、账号及 Issue。支持 `-F1` 等返工后缀。
+
+```sh
+python -m madk_core.assignment_inbox --cache-dir ./inbox-cache --account JohnBrown-31243 --issue 52
+python -m madk_core.assignment_inbox --cache-dir ./inbox-cache --account zephyrlin72-source --issue 26 --live
+```
+
+显式范围采用 [2.0 输出](../../schemas/assignment-inbox/team-result.schema.json)。
+每个项目、账号、Issue 独立保存 SQLite 缓存。旧命令与原缓存继续使用 1.0；
+首次显式扫描会独立发现已有匹配项，无需搬迁或清除旧缓存。
+
+- `new`：首次观察到候选，或候选重新可见。
+- `edited`：候选的评论版本更新。
+- `withdrawn`：完整扫描中原候选已不匹配或不再可见，输出仅含候选标识。
+- `cached`：本地观察到的上次候选。
+
+同一版本不重复返回；超时、分页异常和限流让本次结果为 `unknown`，
+保留上次成功提交的记录。GitHub 分页没有事务快照，跨页重复会被视为扫描不稳定；
+`withdrawn` 仅描述匿名扫描结果，不能证明删除原因或执行权变化。

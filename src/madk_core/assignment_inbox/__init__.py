@@ -30,14 +30,14 @@ class InboxError(Exception):
     pass
 
 
-def _page(page, deadline):
+def _page(page, deadline, endpoint=ENDPOINT):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise InboxError("timeout")
     with closing(http.client.HTTPSConnection(HOST, timeout=min(8, remaining))) as connection:
         connection.request(
             "GET",
-            f"{ENDPOINT}?per_page={PAGE_SIZE}&page={page}",
+            f"{endpoint}?per_page={PAGE_SIZE}&page={page}",
             headers={
                 "Accept": "application/vnd.github+json",
                 "User-Agent": "madk-assignment-inbox",
@@ -71,7 +71,7 @@ def _page(page, deadline):
         return json.loads(raw), response.getheader("Link")
 
 
-def _next(link, page):
+def _next(link, page, endpoint=ENDPOINT, canonical=CANONICAL):
     relations = {}
     for part in link.split(",") if link else ():
         match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="(next|prev|first|last)"\s*', part)
@@ -83,7 +83,7 @@ def _next(link, page):
             url.scheme != "https"
             or url.netloc != HOST
             or url.fragment
-            or url.path not in (ENDPOINT, CANONICAL)
+            or url.path not in (endpoint, canonical)
             or set(params) != {"per_page", "page"}
             or params["per_page"] != [str(PAGE_SIZE)]
             or len(params["page"]) != 1
@@ -102,7 +102,7 @@ def _positive(value):
     return type(value) is int and 0 < value < 2**63
 
 
-def _comment(item):
+def _comment(item, header=HEADER, worker_pattern=WORKER):
     if not isinstance(item, dict) or not _positive(item.get("id")):
         raise InboxError("malformed_comment")
     updated, user, body = item.get("updated_at"), item.get("user"), item.get("body")
@@ -123,8 +123,8 @@ def _comment(item):
     login = user["login"] if user else ""
     digest = hashlib.sha256(json.dumps([login, body], ensure_ascii=True).encode()).hexdigest()
     lines = body.splitlines()
-    heading = HEADER.fullmatch(lines[0]) if lines else None
-    worker = len(lines) > 1 and WORKER.match(lines[1])
+    heading = header.fullmatch(lines[0]) if lines else None
+    worker = len(lines) > 1 and worker_pattern.match(lines[1])
     task, stage = None, None
     if author == LEADER_ID and login == "weiyuzzz" and heading and worker:
         task = heading[1]
@@ -132,20 +132,26 @@ def _comment(item):
     return item["id"], author, updated, digest, task, stage
 
 
-def _collect(reader):
+def _collect(
+    reader, endpoint=ENDPOINT, canonical=CANONICAL, header=HEADER, worker=WORKER, *, stable=False
+):
     deadline = time.monotonic() + 24
     seen = {}
+    prior_pages = set()
     for page in range(1, MAX_PAGES + 1):
         rows, link = reader(page, deadline)
         if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
             raise InboxError("malformed_page")
-        more = _next(link, page)
+        more = _next(link, page, endpoint, canonical)
         if (page > 1 and not rows) or (more and len(rows) != PAGE_SIZE):
             raise InboxError("incomplete_page")
         for raw in rows:
-            row = _comment(raw)
+            row = _comment(raw, header, worker)
+            if stable and row[0] in prior_pages:
+                raise InboxError("unstable_pagination")
             if seen.setdefault(row[0], row) != row:
                 raise InboxError("conflicting_page")
+        prior_pages.update(seen)
         if not more:
             if len(rows) == PAGE_SIZE:
                 raise InboxError("incomplete_page")
