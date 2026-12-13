@@ -10,6 +10,7 @@ from pathlib import Path
 from ..web_read_api import serve
 from ..web_read_api.__main__ import _handoff, _private_terminal
 from ..web_read_api.dashboard import load_build
+from .review_mode import report_dir
 
 
 class LaunchError(Exception):
@@ -58,7 +59,12 @@ def workbench(root: Path, dist: Path, *, live=False, cycles=1, interval=120, bro
                 raise LaunchError("同步未成功，未启动工作台。可去掉 --live 查看已有缓存。")
         else:
             print("离线模式，仅查看已有缓存。")
-        with serve(cache_dir=root, web_dist=dist, browser_session=browser_session) as demo:
+        with serve(
+            cache_dir=root,
+            web_dist=dist,
+            browser_session=browser_session,
+            review_dir=report_dir.get(),
+        ) as demo:
             yield demo
 
 
@@ -69,6 +75,8 @@ def console(demo, open_browser=False):
         url += "/pair"
         print(f"独立配对页 {url}")
         print("请在私人终端输入 pair，在页面申请配对，再输入 confirm 核对。")
+        if report_dir.get() is not None:
+            print("confirm 仅授权进度。改用 confirm-reviews 仅授权待审报告 API，配对页不展示报告。")
     else:
         print(
             "打开 GitHub 进度 → 从本机刷新。在私人交互终端输入 handoff，"
@@ -86,7 +94,8 @@ def console(demo, open_browser=False):
             command = input("> ")
             if command == "quit":
                 return
-            if demo.pairing and command in ("pair", "confirm"):
+            reviews = command == "confirm-reviews" and report_dir.get() is not None
+            if demo.pairing and (command in ("pair", "confirm") or reviews):
                 if not _private_terminal():
                     print("仅允许私人交互终端发起或确认配对。")
                     continue
@@ -95,8 +104,12 @@ def console(demo, open_browser=False):
                     print("旧配对已失效，请在页面申请，60 秒内输入 confirm 核对。")
                 else:
                     code = input("请输入本机配对页的八位核对码：")
-                    if demo.pairing.confirm(code):
-                        print("配对成功，可在 60 秒内重复读取本机进度。")
+                    if demo.pairing.confirm(code, reviews=reviews):
+                        print(
+                            "配对成功，仅可读取待审报告 60 秒。"
+                            if reviews
+                            else "配对成功，可在 60 秒内重复读取本机进度。"
+                        )
                     else:
                         print("配对失败，请重新输入 pair。")
                 continue
@@ -110,6 +123,8 @@ def console(demo, open_browser=False):
                 print("已撤销。")
             elif demo.pairing:
                 print("可用命令：pair、confirm、revoke、quit")
+                if report_dir.get() is not None:
+                    print("独立报告授权命令：confirm-reviews")
             else:
                 print("可用命令：handoff、revoke、quit")
         except EOFError:

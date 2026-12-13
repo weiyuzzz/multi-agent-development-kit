@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 from . import LaunchError, console, workbench
+from .review_mode import ReviewError, review_mode
 
 
 def main(argv=None):
@@ -17,7 +18,22 @@ def main(argv=None):
     parser.add_argument(
         "--browser-session", action="store_true", help="打开独立配对入口，需私人终端确认"
     )
+    parser.add_argument("--review-dir", type=Path, help="独立的只读报告目录，需启用浏览器配对")
     args = parser.parse_args(argv)
+    try:
+        with review_mode(
+            args.review_dir,
+            state=args.state_dir,
+            dist=args.web_dist,
+            browser_session=args.browser_session,
+        ):
+            return _run(args)
+    except ReviewError as exc:
+        print(exc)
+        return 1
+
+
+def _run(args):
     try:
         with workbench(
             args.state_dir,
