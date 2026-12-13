@@ -1,0 +1,30 @@
+# #52 本地派单提醒
+
+本命令复用派单收件箱 1.0 的 Mac Worker 缓存，只读取公开 Issue #52。
+在 macOS、Windows 和 Linux 上可由 Python 3.11+ 运行。
+
+```sh
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache --live --rounds 2 --interval 120
+python -m madk_core.inbox_watch --cache-dir ./inbox-cache --ack COMMENT_ID UPDATED_AT
+```
+
+第一条只读本地缓存一次。第二条显式请求匿名 GitHub 检查，一次调用最多
+三轮，轮与轮之间至少等 120 秒；未指定轮数时只查一轮。此进程在最后一轮
+结束，无后台调度。第三条使用提醒行里的评论 ID 和 UTC 更新时间在本机
+标记指定版本已读。
+
+提醒行显示评论链接，区分首项候选、预留、本轮发现与缓存。缓存属于历史
+观察，所有提醒均无执行授权含义。GitHub 限流时立即退出。普通读取错误显示
+未知并在还有预定轮次时继续。Ctrl+C 返回 130，已发现的未读版本保留在本机。
+
+在线检查与已读写入互斥，进程退出自动释放 SQLite 锁。离线读取可以查看
+上次已提交的记录。重复通知通过评论 ID 与更新时间去重，同一运行中每个
+未读版本最多显示一次，重启后未读版本会以缓存形式重现。已读只影响该
+版本，评论的更新版本仍会提示。
+
+本地 `watch-notices.sqlite3` 使用应用标识和存储版本 1，保存版本标识、
+任务编号、阶段和已读状态。检查前记录旧缓存，检查后同步新版缓存。如果在
+收件箱已写入但提醒记录尚未写入时中断，离线读取或重启会从收件箱补回。
+`watch-lock.sqlite3` 仅用于跨进程互斥。跳过的公开评论正文、账户凭据
+与 GitHub 回执不会写入提醒记录。
