@@ -1,4 +1,4 @@
-"""One terminal-approved, memory-only progress reader per loopback server."""
+"""One terminal-approved, memory-only scoped reader per loopback server."""
 
 import re
 import secrets
@@ -22,6 +22,7 @@ class Pairing:
 
     def _clear(self):
         self._auth.provision("operator", Grant("admin", frozenset({"madk"})))
+        self._reviews = False
         self._started = self._key = self._code = self._session = None
 
     def begin(self):
@@ -43,13 +44,14 @@ class Pairing:
             self._code = f"{secrets.randbelow(100_000_000):08d}"
             return {"handle": self._key, "code": self._code}
 
-    def confirm(self, code):
+    def confirm(self, code, *, reviews=False):
         with self._lock:
             if not self._pending() or not self._code:
                 return False
             if not re.fullmatch("[0-9]{8}", code) or not secrets.compare_digest(code, self._code):
                 self._clear()
                 return False
+            self._reviews = reviews
             self._session = self._auth.issue("operator", ttl=TTL)
             self._started = self._code = None
             return True
@@ -57,9 +59,9 @@ class Pairing:
     def _matches(self, key):
         return self._key and key.isascii() and secrets.compare_digest(key, self._key)
 
-    def authorized(self, key):
+    def authorized(self, key, *, reviews=False):
         with self._lock:
-            if not self._matches(key):
+            if reviews != self._reviews or not self._matches(key):
                 return False
             try:
                 return self._auth.authorize(self._session, "madk") is not None

@@ -5,6 +5,7 @@ import time
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 
+from madk_core.assignment_inbox.reconcile import decisions
 from madk_core.assignment_inbox.team import ACCOUNTS, ISSUES, inspect_team
 
 from . import COMMENT_URL, MIN_INTERVAL, WatchError, _exclusive
@@ -146,17 +147,29 @@ def _url(issue, comment_id):
     return COMMENT_URL.replace("/52#", f"/{issue}#") + str(comment_id)
 
 
-def _show(owner, issue, cached, fresh, emitted):
+def _show(owner, issue, cached, fresh, emitted, relations, failed):
     with _store(owner, issue) as db:
         pending = _unread(db, cached)
+    for task, pair in relations.items():
+        if pair and not failed:
+            old, _ = pair
+            pending.pop((*old, 0), None)
     unread = pending.keys() - emitted
     for key in sorted(unread):
         comment_id, updated, _ = key
         task, stage, change = pending[key]
         source = "本轮发现" if key in fresh else "缓存（历史观察）"
+        suffix = ""
+        pair = relations.get(task)
+        if failed or key[2] or (task in relations and not pair):
+            suffix += " · 待核对"
+        elif pair and key[:2] == pair[1]:
+            suffix += f" · 已替代预留 {pair[0][0]}"
+        elif pair:
+            suffix += " · 历史版本待核对"
         label = "预留" if stage == "reserved" else "首项候选"
         print(
-            f"{source} · {CHANGES[change]} · {label} · {task} · {_url(issue, comment_id)} · {updated}",
+            f"{source} · {CHANGES[change]} · {label}{suffix} · {task} · {_url(issue, comment_id)} · {updated}",
             flush=True,
         )
     emitted.update(unread)
@@ -207,7 +220,16 @@ def watch_team(directory, account, issues, *, live=False, rounds=1, interval=MIN
                     print(
                         f"Issue #{issue} 状态未知（{error or cached['error_code']}）。", flush=True
                     )
-                _show(owner, issue, cached, fresh, emitted[issue])
+                relations = decisions(directory, account, issue)
+                _show(
+                    owner,
+                    issue,
+                    cached,
+                    fresh,
+                    emitted[issue],
+                    relations,
+                    error or cached["error_code"],
+                )
                 if error == "rate_limited":
                     print("GitHub 限流，已停止全部团队检查。", flush=True)
                     return 1

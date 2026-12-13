@@ -41,13 +41,19 @@ def main():
     parser.add_argument("--cache-dir", type=Path, help="Existing public progress cache (read only)")
     parser.add_argument("--web-dist", type=Path, help="Trusted local web/dist build")
     parser.add_argument("--browser-session", action="store_true", help="Enable local pairing")
+    parser.add_argument("--review-dir", type=Path, help="Read-only review-watch output")
     args = parser.parse_args()
+    if args.review_dir is not None and not args.browser_session:
+        parser.error("--review-dir requires --browser-session and --cache-dir")
     if args.browser_session and args.cache_dir is None:
         parser.error("--browser-session requires --cache-dir")
     if args.web_dist is not None and args.cache_dir is None:
         parser.error("--web-dist requires --cache-dir")
     with serve(
-        cache_dir=args.cache_dir, web_dist=args.web_dist, browser_session=args.browser_session
+        cache_dir=args.cache_dir,
+        web_dist=args.web_dist,
+        browser_session=args.browser_session,
+        review_dir=args.review_dir,
     ) as demo:
         print(f"Listening on http://127.0.0.1:{demo.port}")
         print("Commands: alice | bob | operator | revoke | get /v1/projects/alpha/summary | quit")
@@ -57,6 +63,10 @@ def main():
             print(
                 f"本机配对 http://127.0.0.1:{demo.port}/pair  输入 pair 开始，confirm 确认，revoke 撤销"
             )
+        commands = {"pair", "confirm"}
+        if args.review_dir is not None:
+            commands.add("confirm-reviews")
+            print("独立待审授权：pair 后用 confirm-reviews 仅确认报告读取，confirm 仍仅限进度。")
         subject = token = None
         while True:
             try:
@@ -65,7 +75,7 @@ def main():
                 return
             if line == "quit":
                 return
-            if demo.pairing and line in ("pair", "confirm"):
+            if demo.pairing and line in commands:
                 if not _private_terminal():
                     continue
                 if line == "pair":
@@ -76,9 +86,10 @@ def main():
                         code = input("请输入本机配对页的八位核对码：")
                     except (EOFError, KeyboardInterrupt):
                         return
+                    reviews = line == "confirm-reviews"
                     print(
-                        "已确认，只读 60 秒。"
-                        if demo.pairing.confirm(code)
+                        ("已确认，仅限待审报告 60 秒。" if reviews else "已确认，只读 60 秒。")
+                        if demo.pairing.confirm(code, reviews=reviews)
                         else "配对失败，请重新发起。"
                     )
                 continue

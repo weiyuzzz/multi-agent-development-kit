@@ -9,10 +9,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from madk_core.public_progress import progress
+from madk_core.review_watch import watch
 from madk_core.web_read_api import serve
 
 
-async def check(demo, advance):
+async def check(demo, advance, publish):
     child = await asyncio.create_subprocess_exec(
         "node",
         str(Path(__file__).with_suffix(".mjs")),
@@ -36,6 +37,11 @@ async def check(demo, advance):
                     raise RuntimeError("pairing unavailable")
             elif action == "revoke":
                 demo.pairing.revoke()
+            elif action == "publish":
+                publish()
+            elif isinstance(action, dict):
+                if not demo.pairing.confirm(action["review"], reviews=True):
+                    raise RuntimeError("review confirmation failed")
             elif action == "expire":
                 advance()
             else:
@@ -59,13 +65,29 @@ async def main():
         now += timedelta(seconds=60)
 
     with TemporaryDirectory() as folder:
-        cache = Path(folder)
+        cache = Path(folder) / "cache"
+        cache.mkdir()
+        reviews = Path(folder) / "reviews"
         rows = [{"number": 1, "title": "synthetic", "updated_at": "2026-01-01T00:00:00Z"}]
-        with patch("madk_core.public_progress.fetch", return_value=(rows, [])):
+        with patch(
+            "madk_core.public_progress.fetch",
+            return_value=(rows, [dict(rows[0], number=2, head_sha="a" * 40)]),
+        ):
             progress(cache, live=True)
-        with serve(cache_dir=cache, browser_session=True, clock=lambda: now) as demo:
-            await asyncio.wait_for(check(demo, advance), timeout=60)
-    print("Chromium pairing, concurrent reads, foreign origin, revoke, expiry and logout passed")
+
+        def publish():
+            if watch(cache_dir=cache, output=reviews):
+                raise RuntimeError("review publication failed")
+
+        publish()
+        now = datetime.now(UTC)
+        with serve(
+            cache_dir=cache, browser_session=True, clock=lambda: now, review_dir=reviews
+        ) as demo:
+            await asyncio.wait_for(check(demo, advance, publish), timeout=60)
+    print(
+        "Chromium review scope, replacement, pairing, concurrent reads, foreign origin, revoke, expiry and logout passed"
+    )
 
 
 if __name__ == "__main__":
