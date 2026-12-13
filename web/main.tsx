@@ -1,3 +1,4 @@
+import { ProgressView } from "./ProgressView";
 import { SnapshotView } from "./SnapshotView";
 import { ActivityChart } from "./ActivityChart";
 import React from "react";
@@ -124,7 +125,9 @@ function avatar(i: number) {
 }
 type Change = (data: Model) => void;
 function App({ initial }: { initial: Model }) {
-    const [importing, showImport] = useState(false);
+    const [importing, showImport] = useState<"worker" | "progress" | null>(
+        null,
+    );
     const [via, route] = useState("直达 Worker"),
         [changeScope, flag] = useState(false),
         [stamp, sync] = useState(clock),
@@ -524,12 +527,20 @@ function App({ initial }: { initial: Model }) {
             ),
         });
     }
+    if (importing === "progress")
+        return (
+            <ProgressView
+                dark={dark}
+                mode={mode}
+                leave={() => showImport(null)}
+            />
+        );
     if (importing)
         return (
             <SnapshotView
                 dark={dark}
                 mode={mode}
-                leave={() => showImport(false)}
+                leave={() => showImport(null)}
             />
         );
     return (
@@ -573,11 +584,20 @@ function App({ initial }: { initial: Model }) {
                 <button
                     onClick={() => {
                         toggle(false);
-                        showImport(true);
+                        showImport("worker");
                     }}
                 >
                     <FileInput />
                     导入快照
+                </button>
+                <button
+                    onClick={() => {
+                        toggle(false);
+                        showImport("progress");
+                    }}
+                >
+                    <GitPullRequest />
+                    GitHub 进度
                 </button>
                 <footer>
                     <b>管</b>
