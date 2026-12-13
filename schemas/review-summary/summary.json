@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "repository",
+    "report_source",
+    "report_observed_at",
+    "cache_observed_at",
+    "warnings",
+    "items"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "repository": {
+      "const": "weiyuzzz/multi-agent-development-kit"
+    },
+    "report_source": {
+      "enum": [
+        "cache",
+        "live",
+        null
+      ]
+    },
+    "report_observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "cache_observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "warnings": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "report_unknown",
+          "report_stale",
+          "cache_unknown",
+          "cache_changed",
+          "older_cache",
+          "ambiguous_single",
+          "batch_limit",
+          "historical",
+          "same_time_conflict"
+        ]
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pr",
+          "report_head",
+          "cache_head",
+          "state"
+        ],
+        "properties": {
+          "pr": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "report_head": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "cache_head": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "state": {
+            "enum": [
+              "same",
+              "changed",
+              "added",
+              "not_visible",
+              "recheck"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
