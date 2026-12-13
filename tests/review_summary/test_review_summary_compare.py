@@ -1,5 +1,8 @@
 import json
+import os
 import socket
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -196,3 +199,36 @@ def test_ambiguous_single_warning_is_not_a_recheck_row(inputs, capsys):
     assert data["warnings"] == ["ambiguous_single"]
     assert "需重查 0" in err
     assert "需重查 · 单项在线报告无法证明覆盖全部开放 PR" in err
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252", "utf-16"])
+@pytest.mark.parametrize("recheck", [False, True])
+def test_review_summary_utf8_pipes(inputs, encoding, recheck):
+    report, progress = inputs
+    publish(report, {1: A, 2: A, 3: B})
+    cache(progress, {1: A, 2: B, 4: B}, age=90 if recheck else 0)
+    expected = review_summary.compare(review_dir=report, cache_dir=progress)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "madk_core.review_summary",
+            "--review-dir",
+            str(report),
+            "--cache-dir",
+            str(progress),
+        ],
+        env={**os.environ, "PYTHONIOENCODING": encoding},
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == int(recheck)
+    assert json.loads(proc.stdout.decode("utf-8")) == expected
+    lines = proc.stderr.decode("utf-8").splitlines()
+    assert lines == review_summary.summary(expected).splitlines()
+    assert lines[2] == (
+        "共 4 项，一致 0，同号 HEAD 变更 0，新增 0，不再可见 0，需重查 4"
+        if recheck
+        else "共 4 项，一致 1，同号 HEAD 变更 1，新增 1，不再可见 1，需重查 0"
+    )

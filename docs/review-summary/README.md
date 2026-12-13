@@ -12,6 +12,12 @@ python -m madk_core.review_summary --review-dir ../batch-live --cache-dir ../mad
 python -m madk_core.review_summary --review-dir ../batch-live --cache-dir ../madk-progress > summary.json
 ```
 
+命令行分别判断两个输出流。重定向到文件或管道时，标准输出的 JSON 和标准错误的中文摘要均使用 UTF-8，即使设置了 `PYTHONIOENCODING=ascii` 或 `cp1252`。连接交互终端的流沿用终端编码。下游请按 UTF-8 读取，避免由外层工具再次转码。可在 Bash 中分别保存两个流：
+
+```sh
+PYTHONIOENCODING=ascii python -m madk_core.review_summary --review-dir ../batch-live --cache-dir ../madk-progress > summary.json 2> summary.txt
+```
+
 例如「共 4 项，一致 1，同号 HEAD 变更 1，新增 1，不再可见 1，需重查 0」。每个 PR 只计一次。警告单独列出，即使需重查的行数为 0，仍可能因单项报告覆盖范围不明而返回 1。
 
 标准输出为单个 JSON 对象，符合 schemas/review-summary/summary.json。标准错误为中文摘要。若需保存，重定向标准输出到独立文件即可。输出仅含固定仓库、来源、两个观测时间、编号、完整 HEAD、分类与固定警告码。缺失或无法验证的值为 null。退出 0 表示完成比较，即使存在 HEAD 变化也可能为 0。退出 1 表示证据不足，需要重查。退出 2 表示参数错误。
