@@ -1,3 +1,4 @@
+import { ReviewView } from "./ReviewView";
 import { ProgressView } from "./ProgressView";
 import { SnapshotView } from "./SnapshotView";
 import { ActivityChart } from "./ActivityChart";
@@ -125,9 +126,9 @@ function avatar(i: number) {
 }
 type Change = (data: Model) => void;
 function App({ initial }: { initial: Model }) {
-    const [importing, showImport] = useState<"worker" | "progress" | null>(
-        null,
-    );
+    const [importing, showImport] = useState<
+        "worker" | "progress" | "review" | null
+    >(null);
     const [via, route] = useState("直达 Worker"),
         [changeScope, flag] = useState(false),
         [stamp, sync] = useState(clock),
@@ -527,6 +528,14 @@ function App({ initial }: { initial: Model }) {
             ),
         });
     }
+    if (importing === "review")
+        return (
+            <ReviewView
+                dark={dark}
+                mode={mode}
+                leave={() => showImport(null)}
+            />
+        );
     if (importing === "progress")
         return (
             <ProgressView
@@ -598,6 +607,15 @@ function App({ initial }: { initial: Model }) {
                 >
                     <GitPullRequest />
                     GitHub 进度
+                </button>
+                <button
+                    onClick={() => {
+                        toggle(false);
+                        showImport("review");
+                    }}
+                >
+                    <GitPullRequest />
+                    待审 PR
                 </button>
                 <footer>
                     <b>管</b>

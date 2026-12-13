@@ -15,6 +15,7 @@ from madk_core.web_access import Authority, Grant, ReadAPI
 from .dashboard import BROWSER_HEADERS, CSP, load_build, same_origin
 from .pairing import FILES, HEADER, PAIR_CSP, PROGRESS, Pairing
 from .progress import read_snapshot
+from .reviews import MAX_AGE, REVIEWS, read_reviews
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 _ROUTE = re.compile(
@@ -120,6 +121,9 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if hasattr(self, "review_status"):
+            self.send_header("X-MADK-Review-Status", self.review_status)
+            self.send_header("X-MADK-Review-Max-Age", str(MAX_AGE))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
@@ -171,11 +175,16 @@ class _Handler(BaseHTTPRequestHandler):
         asset = files.get(self.path)
         allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
         session = self.headers.get(HEADER)
-        if demo.pairing and self.path == PROGRESS and "Authorization" not in self.headers:
+        reviews = self.path == REVIEWS and self.server.review_dir is not None
+        if (
+            demo.pairing
+            and (self.path == PROGRESS or reviews)
+            and "Authorization" not in self.headers
+        ):
             allowed = allowed | {HEADER.lower()}
         if (
             (session is not None and self.headers.get("Sec-Fetch-Site") != "same-origin")
-            or (not route and not asset)
+            or (not route and not asset and not reviews)
             or (files and not same_origin(self.headers, demo.port))
             or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
             or self.requestline != f"GET {self.path} {self.request_version}"
@@ -185,6 +194,15 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if reviews:
+            if not session or not demo.pairing.authorized(session, reviews=True):
+                self._reply(403, _FORBIDDEN)
+                return
+            status, self.review_status, report = read_reviews(
+                self.server.review_dir, self.server.clock
+            )
+            self._reply(status, report)
             return
         if asset:
             self._send(200, *asset)
@@ -232,14 +250,19 @@ def serve(
     cache_dir: Path | None = None,
     web_dist: Path | None = None,
     browser_session=False,
+    review_dir: Path | None = None,
 ):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
     if (web_dist is not None or browser_session) and cache_dir is None:
         raise ValueError("Web mode requires a cache directory")
+    if review_dir is not None and not browser_session:
+        raise ValueError("Reviews require browser sessions")
     files = load_build(web_dist) if web_dist is not None else {}
     if browser_session:
         files.update(FILES)
     with _Server(("127.0.0.1", 0), _Handler) as server:
+        server.review_dir = review_dir
+        server.clock = clock
         server.files = files
         server.demo = Demo(server.server_port, clock, cache_dir)
         server.demo.pairing = Pairing(clock) if browser_session else None

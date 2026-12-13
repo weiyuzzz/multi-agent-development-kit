@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "repository": "weiyuzzz/multi-agent-development-kit",
+  "source": "live",
+  "observed_at": "2026-01-01T00:00:00Z",
+  "error": null,
+  "items": [
+    {
+      "pr": 123,
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "draft": true,
+      "target": "main",
+      "ci": {
+        "test (ubuntu-latest, 3.11)": "success",
+        "test (ubuntu-latest, 3.12)": "success",
+        "test (windows-latest, 3.11)": "failure",
+        "test (windows-latest, 3.12)": "pending",
+        "test (macos-latest, 3.11)": "missing",
+        "test (macos-latest, 3.12)": "unknown"
+      },
+      "green": false,
+      "reasons": [
+        "draft",
+        "ci_not_success"
+      ],
+      "change": "updated"
+    }
+  ]
+}
