@@ -9,6 +9,7 @@ from pathlib import Path
 from madk_core.assignment_inbox import TIMESTAMP
 
 from . import MIN_INTERVAL, WatchError, acknowledge, watch
+from .team import ACCOUNTS, ISSUES, acknowledge_team, watch_team
 
 
 def main(argv=None):
@@ -19,7 +20,13 @@ def main(argv=None):
     mode.add_argument("--ack", nargs=2, metavar=("COMMENT_ID", "UPDATED_AT"))
     parser.add_argument("--rounds", type=int, choices=range(1, 4))
     parser.add_argument("--interval", type=int)
+    parser.add_argument("--account", choices=ACCOUNTS)
+    parser.add_argument("--issue", type=int, choices=ISSUES, action="append")
     args = parser.parse_args(argv)
+    if (args.account is None) != (args.issue is None):
+        parser.error("--account 和 --issue 必须一起指定")
+    if args.ack and args.issue and len(args.issue) != 1:
+        parser.error("团队模式的 --ack 必须指定一个 Issue")
     if not args.live and (args.rounds is not None or args.interval is not None):
         parser.error("--rounds 和 --interval 仅用于 --live")
     if args.interval is not None and args.interval < MIN_INTERVAL:
@@ -35,14 +42,19 @@ def main(argv=None):
             parser.error("--ack 需要有效的评论 ID 和 UTC 更新时间")
     try:
         if args.ack:
-            acknowledge(args.cache_dir, (comment_id, updated))
+            if args.account:
+                acknowledge_team(args.cache_dir, args.account, args.issue[0], (comment_id, updated))
+            else:
+                acknowledge(args.cache_dir, (comment_id, updated))
             return 0
-        return watch(
-            args.cache_dir,
-            live=args.live,
-            rounds=args.rounds or 1,
-            interval=args.interval if args.interval is not None else MIN_INTERVAL,
-        )
+        options = {
+            "live": args.live,
+            "rounds": args.rounds or 1,
+            "interval": args.interval if args.interval is not None else MIN_INTERVAL,
+        }
+        if args.account:
+            return watch_team(args.cache_dir, args.account, args.issue, **options)
+        return watch(args.cache_dir, **options)
     except KeyboardInterrupt:
         print("检查已中断，未读提醒保留在本地。", file=sys.stderr, flush=True)
         return 130
