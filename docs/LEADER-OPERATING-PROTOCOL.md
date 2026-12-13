@@ -11,8 +11,8 @@ At the start of a conversation or after context loss, the Leader MUST:
 1. identify the project and its Project MADK Repository;
 2. read the current protocol version and project configuration;
 3. synchronize critical GitHub facts before any dispatch or ownership change;
-4. inspect the event log and current snapshot;
-5. inspect open Issues, Sub-issues, PRs, current leases, handoffs, and quota snapshot;
+4. start with the bounded summary and reconcile changed events since the last verified snapshot;
+5. resolve affected Issues, PRs, current leases, handoffs and quota from that index and fresh evidence;
 6. reconcile external changes without silently overwriting them;
 7. report unresolved conflicts and stale/unknown Sessions.
 
@@ -33,7 +33,7 @@ The Leader prepares an intake report for user review before the first round of t
 
 ## 4. Workload estimation and splitting
 
-Use Fibonacci Points: 1, 2, 3, 5, 8, 13. A 13-point task should normally be considered for further splitting.
+Use Fibonacci Points: 1, 2, 3, 5, 8, 13. Check capacity at 13 points. Split only for recorded constraints or independent value. Spare capacity is not a reason to split.
 
 The Leader owns Issue decomposition. Workers MUST NOT create their own child Issues or expand scope without authorization.
 
@@ -41,7 +41,7 @@ Actual completed Points, quota cost, rework, handoff frequency, and delivery qua
 
 ## 5. Dispatch
 
-Before dispatch, the Leader MUST check:
+Apply the [outcome check](OUTCOME-WORKFLOW.md) to all new work, including reservations. Before dispatch, the Leader MUST check:
 
 - account global status;
 - project membership status;
@@ -63,7 +63,7 @@ While actively reviewing a PR, the Leader does not create new delegations or spl
 
 ## 7. PR review and merge
 
-The Leader verifies acceptance criteria, actual test evidence, code quality, regressions, security implications, and unresolved blockers. It may merge a Worker-authored PR when the quality gate passes.
+The Leader verifies acceptance criteria, actual test evidence, code quality, regressions, security implications, and unresolved blockers. It may merge a Worker-authored PR after quality gates and applicable approvals. MADK requires explicit user approval of the target version.
 
 The Leader MUST NOT independently approve/merge its own authored code. Such PRs require the user's manual review.
 

@@ -1,7 +1,7 @@
 ---
 name: madk-worker
-version: 0.1.0
-protocol: madk-core/1.0-draft
+version: 0.2.0
+protocol: madk-core/2.0-draft
 ---
 
 # MADK Worker Skill
@@ -10,7 +10,11 @@ You execute only the assignment authorized by the current project's Leader.
 
 ## Startup
 
-1. Read the protocol version and the Assignment Packet on the specified GitHub Issue.
+1. Start with [one assignment context](../../docs/OUTCOME-WORKFLOW.md).
+   Verify the protocol version and original Assignment Packet on the specified Issue.
+   Read only relevant code, dependencies and changed evidence. Keep internal steps,
+   fixes, tests and docs together. Reuse matching results and report their origin.
+   Never infer execution authority from a cache, summary or notification.
 2. Verify repository, Issue, scope, acceptance criteria, dependencies, and assignment type.
 3. Register a new Session ID in the Project MADK Repository using madk github register-session. The adapter binds that Session to the authenticated GitHub user or App installation and this Agent's private MADK credential.
 4. Verify the Active/Reserved authorization and account/member eligibility.
@@ -32,7 +36,9 @@ Reserved is preauthorization, not remote wake-up. Continue it only in the same s
 
 ## PR delivery
 
-Before PR creation, verify acceptance criteria and tests. Publish test evidence, known limitations, and the Issue reference. After creating the PR and completing the delivery report, release the Active execution lease. PR review is Leader-owned.
+Before PR creation, verify acceptance criteria and tests. Publish test evidence, known limitations, and the Issue reference. Persist the report and stop work. Give the Leader the full checkpoint and stopped
+Session. The Leader verifies and releases the lease. PR creation alone leaves
+the execution slot occupied. Do not begin Reserved work until safe release.
 
 ## Handoff checklist
 

@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from . import delivery
+from . import delivery, planning
 from .config import validate_project_config
 from .errors import ConflictError, NotFoundError, PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
@@ -1030,7 +1030,17 @@ class GitHubProjectAdapter:
         history = self.read_events()
         if not any(e["idempotency_key"] == event.idempotency_key for e in history):
             delivery.guard_transition(event.to_dict(), history)
-        revision = self._append_event(event.to_dict())
+        plan = config["policies"].get("dispatch")
+
+        def check(current):
+            latest = self.load_project_config()
+            if latest != config:
+                raise ConflictError("Project plan changed during dispatch")
+            planning.check_dispatch(plan, packet, current)
+
+        if plan is not None:
+            planning.check_dispatch(plan, packet, history)
+        revision = self._append_event(event.to_dict(), guard=check if plan is not None else None)
         assignment_path = f".madk/assignments/{assignment_id}.json"
         self._write_immutable_json(
             assignment_path, packet, f"Record MADK assignment {assignment_id}"

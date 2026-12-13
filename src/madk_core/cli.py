@@ -13,8 +13,8 @@ from .doctor import add_doctor, doctor
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
-from .workspace import add_workspace_commands, run_workspace_command
 from .worker import add_worker_commands, run_worker
+from .workspace import add_workspace_commands, run_workspace_command
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -32,6 +32,7 @@ def init_project(path: Path, *, project_id: str, name: str, leader_agent_id: str
         "leader": {"agent_id": leader_agent_id, "mode": "manager_only"},
         "repositories": [{"full_name": repository, "role": "primary", "default_branch": "main"}],
         "policies": {
+            "dispatch": {"version": "1.0", "paused": True, "outcomes": {}},
             "max_active_per_worker": 1,
             "max_reserved_per_worker": 1,
             "account_usage_index": "global_registry",
@@ -67,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="madk", description="Multi-Agent Development Kit tools")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    preview = sub.add_parser("check-dispatch", help="Offline plan check, grants no execution rights")
+    for name in ("project", "packet", "events"):
+        preview.add_argument("--" + name, required=True, type=Path)
     add_doctor(sub)
     init = sub.add_parser("init", help="Create a starter .madk directory")
     init.add_argument("path", type=Path)
@@ -90,6 +94,22 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "check-dispatch":
+            from .github_adapter import _parse_jsonl, _validate_assignment_packet
+            from .planning import check_dispatch, require
+            project = load_document(args.project)
+            packet = load_document(args.packet)
+            _validate_assignment_packet(packet)
+            require(not validate_project_config(project), "invalid project")
+            require(project["project_id"] == packet["project_id"], "different project")
+            require(packet["issue_ref"].split("#")[0] in
+                    {repo["full_name"] for repo in project["repositories"]}, "foreign repository")
+            require(packet.get("created_by_leader") == project["leader"]["agent_id"]
+                    and packet.get("preferred_worker_agent_id"), "missing Leader or Worker binding")
+            events = _parse_jsonl(args.events.read_text(encoding="utf-8"))
+            result = check_dispatch(project["policies"].get("dispatch"), packet, events)
+            print(json.dumps(result))
+            return 0
         if args.command == "doctor":
             return doctor(args)
         if args.command == "init":

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .delivery import _validate as validate_report
 from .enums import (
     AccountStatus,
     AssignmentStatus,
@@ -326,10 +327,14 @@ class ProtocolEngine:
         assignment = self._get_assignment(assignment_id)
         if assignment.status is not AssignmentStatus.ACTIVE:
             raise InvalidTransition("Only an Active assignment can submit its first PR")
-        assignment.status = AssignmentStatus.IN_REVIEW
+        if actor_id != assignment.agent_id or not pr_url.strip():
+            raise PolicyViolation("Only the assigned Worker can record a PR")
+        if assignment.pr_url:
+            if assignment.pr_url == pr_url:
+                return
+            raise PolicyViolation("Resolve the pending PR before changing it")
         assignment.pr_url = pr_url
         assignment.updated_at = utc_now()
-        self._release_lease_for_assignment(assignment_id, reason="pr_created", actor_id=actor_id)
         self._event(
             EventType.ASSIGNMENT_PR_CREATED,
             project_id=assignment.project_id,
@@ -338,6 +343,38 @@ class ProtocolEngine:
             actor_id=actor_id,
             payload={"pr_url": pr_url},
         )
+
+    def confirm_delivery(
+        self, assignment_id: str, *, actor_id: str, stopped_session: str,
+        checkpoint: str, verified: dict[str, Any],
+    ) -> None:
+        """Project an authenticated release-delivery result into the reference engine.
+
+        Only a trusted adapter may supply verified. Never use a Worker declaration.
+        """
+        task = self._get_assignment(assignment_id)
+        if task.status is not AssignmentStatus.ACTIVE or not task.pr_url:
+            raise InvalidTransition("Expected a pending PR")
+        if actor_id != self.projects[task.project_id].leader_agent_id:
+            raise PolicyViolation("Only the project Leader can confirm delivery")
+        if self._get_session(task.session_id).status is SessionStatus.UNKNOWN:
+            raise PolicyViolation("Resolve Unknown before release")
+        report = verified.get("report")
+        validate_report(report, assignment_id)
+        if not (
+            verified.get("delivery_persisted") is True
+            and verified.get("lease_released") is True
+            and verified.get("pr") == report["pr_url"] == task.pr_url
+            and report["project_id"] == task.project_id
+            and report["issue_ref"] == task.issue_ref
+            and report["from_session_id"] == task.session_id == stopped_session
+            and report["checkpoint_commit"] == checkpoint
+            and (task.branch is None or task.branch == report["branch"])
+        ):
+            raise PolicyViolation("Unconfirmed delivery, stoppage or checkpoint")
+        self._release_lease_for_assignment(assignment_id, reason="pr_created", actor_id=actor_id)
+        task.status = AssignmentStatus.IN_REVIEW
+        task.updated_at = utc_now()
 
     def request_changes(self, assignment_id: str, *, actor_id: str, reason: str) -> None:
         assignment = self._get_assignment(assignment_id)
@@ -437,8 +474,8 @@ class ProtocolEngine:
         blockers: list[str] | None = None,
     ) -> HandoffReport:
         assignment = self._get_assignment(assignment_id)
-        if assignment.status is not AssignmentStatus.ACTIVE:
-            raise InvalidTransition("Only an Active assignment can be handed off")
+        if assignment.status is not AssignmentStatus.ACTIVE or assignment.pr_url:
+            raise InvalidTransition("Handoff requires active work without a pending PR")
         if not checkpoint_commit.strip() or not checkpoint_pushed:
             raise PolicyViolation("Handoff requires a pushed checkpoint Commit")
         if not completed and not remaining:

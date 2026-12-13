@@ -41,7 +41,7 @@ Before creating a PR:
 - document known limitations;
 - publish the PR with the Issue reference.
 
-After creating the PR and completing the delivery report, the Worker releases the Active execution lease. PR review is handled by the Leader.
+After PR creation the Worker persists the report and stops. The Leader verifies the exact Session and checkpoint, releases execution explicitly and handles PR review.
 
 ## 6. Handoff
 

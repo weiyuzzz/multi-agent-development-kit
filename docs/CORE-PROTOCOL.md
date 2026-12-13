@@ -1,4 +1,4 @@
-# MADK Core Protocol v1.0 Draft
+# MADK Core Protocol v2.0 Draft
 
 ## 1. Normative language
 
@@ -82,7 +82,7 @@ A handoff to a different Worker creates a new Assignment ID for the same Issue a
 A lease is acquired when an assignment becomes Active. It is released only after:
 
 - a valid pushed-code handoff; or
-- the Worker creates a PR and completes the required delivery report; or
+- the Leader verifies persisted PR delivery, confirms the exact stopped Session and checkpoint, and explicitly releases; or
 - an explicitly authorized cancellation after safe cleanup.
 
 Unknown Session state, inactivity, or a timeout MUST NOT release a lease.
@@ -118,10 +118,10 @@ If the Session has ended or is waiting for user input, user action is required t
 
 ## 6. PR lifecycle
 
-- Worker creates a PR only after required tests and delivery reporting.
-- Creating the PR moves the Assignment to `in_review` and immediately releases its execution lease.
+- Worker prepares the delivery evidence and runs required tests before creating a PR.
+- Creating a PR records its URL. The Assignment remains Active pending verified release. Only confirmed delivery and release move it to `in_review`. See [migration](OUTCOME-WORKFLOW.md#protocol-migration).
 - PR creation does not mean the Issue is complete.
-- Leader reviews the PR and may merge after quality gates pass.
+- Leader reviews the PR. Merging requires quality gates and the applicable user approvals. MADK requires approval of the exact target version.
 - If changes are requested, the work enters a separate Rework Queue.
 - Original Worker is preferred, but if it has another Active task, rework waits or is reassigned; it MUST NOT automatically preempt the current Active task.
 - A Leader-authored PR requires the user's manual review/approval.

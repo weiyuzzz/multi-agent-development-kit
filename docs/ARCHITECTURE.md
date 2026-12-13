@@ -37,7 +37,7 @@ The Global Registry is the cross-project control plane for account identity, lif
 - Each Project MADK Repository remains authoritative for its own assignments and execution leases.
 - The Global Registry aggregates one usage record for every held project lease so the Web administrator can see all current usage and coordinate suspension/removal.
 - A project Leader sees only that project's own agents, sessions, assignments, leases, and a project-scoped quota snapshot.
-- Creating a PR or completing a valid handoff releases that project's execution lease. Other projects' leases are unaffected.
+- Leader-confirmed delivery or a valid handoff releases that project's execution lease. Other projects' leases are unaffected.
 - Reserved is a project-local preauthorization and does not appear in active account usage until it starts.
 
 This preserves multi-project membership and multi-session requirements while retaining global visibility and account lifecycle control. A global suspension blocks new work everywhere and waits for every project lease to be released; it does not forcibly terminate work.

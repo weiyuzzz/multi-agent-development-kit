@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .errors import PolicyViolation
+from .planning import validate_plan
 
 REQUIRED_PROJECT_FIELDS = {"schema_version", "project_id", "name", "leader", "repositories", "policies"}
 
@@ -66,6 +68,11 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
     if not isinstance(policies, dict):
         errors.append("policies must be an object")
     else:
+        if "dispatch" in policies:
+            try:
+                validate_plan(policies["dispatch"])
+            except PolicyViolation as exc:
+                errors.append(str(exc))
         expected = {
             "max_active_per_worker": 1,
             "max_reserved_per_worker": 1,

@@ -129,14 +129,48 @@ class ProtocolEngineTests(unittest.TestCase):
         with self.assertRaises(PolicyViolation):
             self.assignment(points=4)
 
-    def test_pr_creation_releases_execution_lease_immediately(self) -> None:
+    def confirm(self, task, **overrides):
+        report = {
+            "schema_version": "1.0",
+            "assignment_id": task.assignment_id,
+            "project_id": task.project_id,
+            "issue_ref": task.issue_ref,
+            "from_session_id": task.session_id,
+            "branch": "topic",
+            "base": "main",
+            "checkpoint_commit": "a" * 40,
+            "pr_url": task.pr_url,
+            "changed_files": ["file"],
+            "completed": ["done"],
+            "tests_run": [{"command": "pytest", "result": "passed"}],
+        }
+        args = {
+            "actor_id": "leader-agent",
+            "stopped_session": task.session_id,
+            "checkpoint": "a" * 40,
+            "verified": {
+                "report": report,
+                "pr": task.pr_url,
+                "delivery_persisted": True,
+                "lease_released": True,
+            },
+        }
+        self.engine.confirm_delivery(task.assignment_id, **(args | overrides))
+
+    def test_pr_requires_verified_delivery_and_leader_stop(self) -> None:
         assignment = self.assignment()
         self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
         self.engine.create_pr(
             assignment.assignment_id,
             pr_url="https://github.com/owner/backend/pull/10",
-            actor_id="worker-a",
+            actor_id="agent-a",
         )
+        for bad in ({"actor_id": "agent-a"}, {"stopped_session": "other"},
+                    {"checkpoint": "b"*40}, {"verified": {}}):
+            with self.assertRaises(PolicyViolation):
+                self.confirm(assignment, **bad)
+        self.assertEqual(self.engine.get_leases_for_account("acct-codex-a")[0].status.value, "held")
+        self.confirm(assignment)
         self.assertEqual(self.engine.get_assignment(assignment.assignment_id).status, AssignmentStatus.IN_REVIEW)
         leases = self.engine.get_leases_for_account("acct-codex-a")
         self.assertEqual(len(leases), 1)
@@ -155,7 +189,10 @@ class ProtocolEngineTests(unittest.TestCase):
         reserved = self.assignment("owner/backend#102")
         self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-a")
         self.engine.start_assignment(active.assignment_id, actor_id="leader-a")
-        self.engine.create_pr(active.assignment_id, pr_url="https://github.com/o/r/pull/1", actor_id="worker-a")
+        self.engine.create_pr(active.assignment_id, pr_url="https://github.com/o/r/pull/1", actor_id="agent-a")
+        with self.assertRaises(PolicyViolation):
+            self.engine.start_assignment(reserved.assignment_id, actor_id="agent-a")
+        self.confirm(active)
         self.engine.start_assignment(reserved.assignment_id, actor_id="worker-a", leader_reviewing_pr=True)
         self.assertEqual(self.engine.get_assignment(reserved.assignment_id).status, AssignmentStatus.ACTIVE)
 
@@ -298,7 +335,8 @@ class ProtocolEngineTests(unittest.TestCase):
     def test_rework_does_not_preempt_original_workers_active_task(self) -> None:
         original = self.assignment()
         self.engine.start_assignment(original.assignment_id, actor_id="leader-a")
-        self.engine.create_pr(original.assignment_id, pr_url="https://github.com/o/r/pull/10", actor_id="worker-a")
+        self.engine.create_pr(original.assignment_id, pr_url="https://github.com/o/r/pull/10", actor_id="agent-a")
+        self.confirm(original)
         self.engine.request_changes(original.assignment_id, actor_id="leader-a", reason="Add missing validation")
 
         other = self.assignment("owner/backend#102")
@@ -312,7 +350,8 @@ class ProtocolEngineTests(unittest.TestCase):
     def test_assignment_cannot_complete_before_pr_merge(self) -> None:
         assignment = self.assignment()
         self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
-        self.engine.create_pr(assignment.assignment_id, pr_url="https://github.com/o/r/pull/11", actor_id="worker-a")
+        self.engine.create_pr(assignment.assignment_id, pr_url="https://github.com/o/r/pull/11", actor_id="agent-a")
+        self.confirm(assignment)
         with self.assertRaises(PolicyViolation):
             self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-a", merged=False)
         self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-a", merged=True)

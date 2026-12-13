@@ -6,9 +6,11 @@ import json
 import re
 import sqlite3
 import time
+from collections import OrderedDict
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
 HOST = "api.github.com"
@@ -30,20 +32,36 @@ class InboxError(Exception):
     pass
 
 
+# Only anonymous, public single-page responses. Retain no comments on disk.
+# Multi-page results need fresh Link headers, even when a page body is unchanged.
+_pages = OrderedDict()
+_lock = Lock()
+
+
 def _page(page, deadline, endpoint=ENDPOINT):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise InboxError("timeout")
+    key = (endpoint, PAGE_SIZE, page)
+    with _lock:
+        saved = _pages.get(key)
     with closing(http.client.HTTPSConnection(HOST, timeout=min(8, remaining))) as connection:
         connection.request(
             "GET",
             f"{endpoint}?per_page={PAGE_SIZE}&page={page}",
             headers={
+                **({"If-None-Match": saved[0]} if saved else {}),
                 "Accept": "application/vnd.github+json",
                 "User-Agent": "madk-assignment-inbox",
             },
         )
         response = connection.getresponse()
+        if response.status == 304 and saved:
+            if response.getheader("Link") or time.monotonic() >= deadline:
+                with _lock:
+                    _pages.pop(key, None)
+                raise InboxError("unstable_pagination")
+            return json.loads(saved[1]), None
         if response.status == 429 or (
             response.status == 403
             and (
@@ -68,7 +86,16 @@ def _page(page, deadline, endpoint=ENDPOINT):
                 raise InboxError("response_too_large")
         if response.length:
             raise InboxError("incomplete_page")
-        return json.loads(raw), response.getheader("Link")
+        rows, link = json.loads(raw), response.getheader("Link")
+        tag = response.getheader("ETag")
+        with _lock:
+            _pages.pop(key, None)
+            if (page == 1 and not link and isinstance(rows, list) and len(rows) < PAGE_SIZE
+                    and isinstance(tag, str) and re.fullmatch(r'(?:W/)?"[!-~]{1,128}"', tag)):
+                _pages[key] = (tag, bytes(raw))
+                if len(_pages) > 8:
+                    _pages.popitem(last=False)
+        return rows, link
 
 
 def _next(link, page, endpoint=ENDPOINT, canonical=CANONICAL):
