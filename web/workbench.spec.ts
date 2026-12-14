@@ -76,3 +76,62 @@ for (const width of [1440, 390, 320]) {
         await expect(page.getByText("申请工作台配对")).toBeVisible();
     });
 }
+test("业务仓库状态与任务关联，CI 单独刷新", async ({ page }) => {
+    const issue = {
+        number: 42,
+        title: "真实待办标题",
+        updated_at: "2026-01-01T00:00:00Z",
+    };
+    const pull = {
+        ...issue,
+        number: 43,
+        title: "<img src=x>标题",
+        head_sha: "c".repeat(40),
+        ci: "failure",
+    };
+    const business = {
+        repository: "acme/app",
+        issues: { rows: [issue], limited: false },
+        pulls: { rows: [pull], limited: true },
+    };
+    const snapshot = {
+        project_id: "project-a",
+        leader: "worker",
+        paused: false,
+        revision: "a".repeat(40),
+        checked_at: new Date().toISOString(),
+        event_count: 1,
+        business,
+        workers: [],
+        sessions: [],
+        assignments: [
+            {
+                assignment_id: "asg_1",
+                agent_id: "worker",
+                issue_ref: "acme/app#42",
+                status: "active",
+                lease_status: "unknown",
+                session_id: null,
+            },
+        ],
+    };
+    await page.route("**/pair/request", (r) =>
+        r.fulfill({ json: { handle: "a".repeat(43), code: "12345678" } }),
+    );
+    await page.route("**/v1/workbench", (r) => r.fulfill({ json: snapshot }));
+    await page.goto("/");
+    await page.getByText("申请工作台配对").click();
+    await page.getByText("读取项目").click();
+    await page.getByText("真实待办标题").click();
+    await expect(page.getByRole("alert")).toContainText("当前 Leader");
+    await page.getByRole("button", { name: /CI 失败 1/ }).click();
+    await expect(page.locator(".wb img")).toHaveCount(0);
+    await page.getByText(/#43/).click();
+    await expect(page.getByText(pull.head_sha)).toBeVisible();
+    await expect(page.getByText("1 条派单")).toBeVisible();
+    pull.ci = "success";
+    await page.getByRole("button", { name: "刷新" }).click();
+    await expect(page.getByText("CI 通过")).toBeVisible();
+    await page.getByLabel("CI 状态").selectOption("failure");
+    await expect(page.getByText("没有匹配的 PR")).toBeVisible();
+});

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MADK shared Worker Host observation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "project", "worker", "heartbeat_at", "observed_at", "stale_after_seconds", "online_status"],
+  "$defs": {"id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"}},
+  "properties": {
+    "version": {"const":1},
+    "project": {"$ref":"#/$defs/id"},
+    "worker": {"$ref":"#/$defs/id"},
+    "heartbeat_at": {"type":["number","null"],"minimum":0},
+    "observed_at": {"type":"number","minimum":0},
+    "stale_after_seconds": {"type":"number","exclusiveMinimum":0},
+    "online_status": {"enum":["online","unknown","stopped"]}
+  }
+}

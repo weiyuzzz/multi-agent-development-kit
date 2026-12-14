@@ -1,3 +1,4 @@
+import { BusinessView, validBusiness, type Business } from "./Business";
 import { ActivityChart } from "./ActivityChart";
 import { useEffect, useRef, useState } from "react";
 import { usePair } from "./ProgressPair";
@@ -8,6 +9,8 @@ type Worker = {
     membership: string;
     availability: string;
     heartbeat_at?: string | null;
+    stale_after_seconds?: number;
+    heartbeat_source?: "synced" | "local";
     freshness: string;
     quota_remaining_percent: number | "unknown";
 };
@@ -32,6 +35,10 @@ type Project = {
     checked_at: string;
     event_count: number;
     activity?: number[];
+    paused?: boolean | null;
+    leader?: string;
+    recent?: { time: string; type: string }[];
+    business?: Business | null;
     workers: Worker[];
     assignments: Task[];
     sessions: Session[];
@@ -74,6 +81,16 @@ function valid(p: Project) {
         /^[0-9a-f]{40}$/.test(p.revision) &&
         Number.isFinite(Date.parse(p.checked_at)) &&
         Number.isInteger(p.event_count) &&
+        (p.leader === undefined || typeof p.leader === "string") &&
+        (p.paused == null || typeof p.paused === "boolean") &&
+        (p.recent === undefined ||
+            (Array.isArray(p.recent) &&
+                p.recent.every(
+                    (e) =>
+                        typeof e.type === "string" &&
+                        Number.isFinite(Date.parse(e.time)),
+                ))) &&
+        (p.business == null || validBusiness(p.business)) &&
         (p.activity === undefined ||
             (Array.isArray(p.activity) &&
                 p.activity.length === 60 &&
@@ -277,7 +294,35 @@ function Records({
         [filter, select] = useState("");
     const match = (...values: string[]) =>
         values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+    const [now, tick] = useState(Date.now);
+    useEffect(() => {
+        if (!p.workers.some((w) => w.heartbeat_at)) return;
+        const timer = setInterval(() => tick(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [p.workers]);
+    const workers = p.workers.map((w) => {
+        if (!w.heartbeat_source) return w;
+        const age =
+            Math.max(now, Date.now()) - Date.parse(w.heartbeat_at ?? "");
+        if (
+            !Number.isFinite(age) ||
+            age < 0 ||
+            typeof w.stale_after_seconds !== "number" ||
+            w.stale_after_seconds <= 0
+        )
+            return { ...w, availability: "unknown", freshness: "unknown" };
+        if (age > w.stale_after_seconds * 1000)
+            return { ...w, availability: "unknown", freshness: "stale" };
+        return w;
+    });
     const tasks = p.assignments;
+    const titles = new Map(
+        p.business?.issues?.rows.map((i) => [
+            (p.business!.repository + "#" + i.number).toLowerCase(),
+            i.title,
+        ]),
+    );
+    const title = (t: Task) => titles.get(t.issue_ref.toLowerCase()) ?? "";
     const active = tasks.filter((t) => t.status === "active");
     const handoffs = tasks.filter((t) =>
         ["handed_off", "in_review"].includes(t.status),
@@ -287,6 +332,7 @@ function Records({
             (t) =>
                 (!filter || filter === t.status) &&
                 match(
+                    title(t),
                     t.issue_ref,
                     t.agent_id,
                     t.assignment_id,
@@ -298,8 +344,29 @@ function Records({
                 Number(b.status === "active") - Number(a.status === "active") ||
                 b.issue_ref.localeCompare(a.issue_ref, "en", { numeric: true }),
         );
-    const people = p.workers.filter((w) => match(w.agent_id));
+    const people = workers.filter((w) => match(w.agent_id));
     const sessions = p.sessions.filter((s) => match(s.session_id, s.agent_id));
+    if (page === 8)
+        return (
+            <BusinessView
+                business={p.business}
+                tasks={tasks.map((t) => ({ ...t, status: label(t.status) }))}
+            />
+        );
+    if (page === 5)
+        return (
+            <section>
+                <h2>最近项目事件</h2>
+                <p>最多 30 条，按事件写入顺序倒排。仅显示时间和类型。</p>
+                {!p.recent?.length && <p>暂无可显示事件</p>}
+                {p.recent?.map((e, i) => (
+                    <div className="wbLine" key={i}>
+                        <time>{new Date(e.time).toLocaleString()}</time>
+                        <code>{e.type}</code>
+                    </div>
+                ))}
+            </section>
+        );
     const counts = [
         p.workers.length,
         tasks.length,
@@ -333,6 +400,26 @@ function Records({
                             <b>{counts[i]}</b>
                         </button>
                     ))}
+                </div>
+            )}
+            {page === 0 && (
+                <div className="wbLine wbStatus">
+                    <span>Leader · {p.leader ?? "未知"}</span>
+                    <span>
+                        派单 ·{" "}
+                        {p.paused == null
+                            ? "未知"
+                            : p.paused
+                              ? "暂停"
+                              : "已开启"}
+                    </span>
+                    <button onClick={() => navigate(8)}>
+                        开放 PR {p.business?.pulls?.rows.length ?? "—"}
+                        {p.business?.pulls?.limited ? "+" : ""} · CI 失败{" "}
+                        {p.business?.pulls?.rows.filter(
+                            (r) => r.ci === "failure",
+                        ).length ?? "—"}
+                    </button>
                 </div>
             )}
             {page === 0 && p.activity && (
@@ -386,7 +473,14 @@ function Records({
                                 {list.map((t) => (
                                     <details key={t.assignment_id}>
                                         <summary>
-                                            <span>{t.issue_ref}</span>
+                                            <span>
+                                                {t.issue_ref}
+                                                {title(t) && (
+                                                    <bdi className="wbTaskTitle">
+                                                        {title(t)}
+                                                    </bdi>
+                                                )}
+                                            </span>
                                             <small>{t.agent_id}</small>
                                             <span
                                                 className={
@@ -402,6 +496,37 @@ function Records({
                                             </span>
                                         </summary>
                                         <p>派单 {t.assignment_id}</p>
+                                        {t.agent_id === p.leader &&
+                                            t.status === "active" && (
+                                                <p role="alert">
+                                                    当前 Leader
+                                                    名下仍有活跃派单，请核对角色变更。
+                                                </p>
+                                            )}
+                                        {workers
+                                            .filter(
+                                                (w) =>
+                                                    w.agent_id === t.agent_id,
+                                            )
+                                            .map((w) => (
+                                                <p key={w.agent_id}>
+                                                    成员 {label(w.membership)} ·
+                                                    Host {label(w.availability)}
+                                                </p>
+                                            ))}
+                                        {p.sessions
+                                            .filter(
+                                                (s) =>
+                                                    s.session_id ===
+                                                        t.session_id &&
+                                                    s.agent_id === t.agent_id,
+                                            )
+                                            .map((s) => (
+                                                <p key={s.session_id}>
+                                                    会话状态 {label(s.status)} ·
+                                                    心跳 {label(s.freshness)}
+                                                </p>
+                                            ))}
                                         {/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*#[1-9][0-9]*$/.test(
                                             t.issue_ref,
                                         ) && (
@@ -462,6 +587,12 @@ function Records({
                                                 </span>
                                             </summary>
                                             <p>
+                                                {w.heartbeat_source === "synced"
+                                                    ? "跨设备"
+                                                    : w.heartbeat_source ===
+                                                        "local"
+                                                      ? "本机"
+                                                      : ""}
                                                 心跳 {label(w.freshness)}{" "}
                                                 {w.heartbeat_at &&
                                                 typeof w.heartbeat_at ===
@@ -476,6 +607,17 @@ function Records({
                                                     ? "未知"
                                                     : w.quota_remaining_percent +
                                                       "%"}
+                                            </p>
+                                            <p>
+                                                登记会话{" "}
+                                                {
+                                                    p.sessions.filter(
+                                                        (s) =>
+                                                            s.agent_id ===
+                                                            w.agent_id,
+                                                    ).length
+                                                }{" "}
+                                                · 活跃派单 {held.length}
                                             </p>
                                             {held.map((t) => (
                                                 <p key={t.assignment_id}>
@@ -518,6 +660,20 @@ function Records({
                                             心跳 {label(s.freshness)} · 控制状态{" "}
                                             {label(s.control_status)}
                                         </p>
+                                        {tasks
+                                            .filter(
+                                                (t) =>
+                                                    t.session_id ===
+                                                        s.session_id &&
+                                                    t.agent_id === s.agent_id,
+                                            )
+                                            .map((t) => (
+                                                <p key={t.assignment_id}>
+                                                    {t.issue_ref} ·{" "}
+                                                    {t.assignment_id} · 租约{" "}
+                                                    {label(t.lease_status)}
+                                                </p>
+                                            ))}
                                     </details>
                                 ))}
                             </section>

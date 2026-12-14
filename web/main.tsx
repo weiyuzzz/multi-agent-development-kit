@@ -33,10 +33,10 @@ const pages = [
     "智能体与设备",
     "任务看板",
     "Codex 会话",
-    "实时日志",
-    "账号与额度",
+    "项目事件",
+    "成员额度",
     "交接中心",
-    "合并与测试",
+    "Issue 与 PR",
     "人工审批",
     "系统设置",
 ];
@@ -137,7 +137,7 @@ function App() {
                     MADK
                 </div>
                 {pages.map((name, i) => {
-                    if (![0, 1, 2, 3, 4, 6, 7].includes(i)) return null;
+                    if (![0, 1, 2, 3, 4, 5, 6, 7, 8].includes(i)) return null;
                     const Icon = icons[i];
                     return (
                         <div key={i}>

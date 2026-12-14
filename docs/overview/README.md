@@ -8,7 +8,7 @@
 
 ```sh
 (cd web && npm ci && npm run build)
-python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository weiyuzzz/madk-cloud-leader --open
+python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository weiyuzzz/madk-cloud-leader --business-repository weiyuzzz/multi-agent-development-kit --open
 ```
 
 1. 核对私人终端中显示的项目仓库，输入 `pair`。
@@ -25,3 +25,23 @@ python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repositor
 - 响应包含 project_id、revision、as_of、checked_at、event_count、workers、assignments、sessions。as_of 表示项目数据生成时间，checked_at 表示最近一次 GitHub 核对时间。如事件时间齐全，activity 提供截至最近核对时刻的 60 个 UTC 分钟计数，含当前未结束的一分钟。浏览器不接收事件正文。断网时显示历史提示，授权失效时清空。
 - 如有本机 Worker Host，可追加 `--host-state-dir /path/to/host`，指向含 worker-host.sqlite3 的独立可信目录。每次读取按项目和成员重新采样，只读打开，未观测到的状态保持未知。页面展示采样时的状态，刷新间隔可能大于心跳期限。Host 在线不能证明任务运行或租约释放。
 - 不提供派单、合并、额度修改等写入操作。不得将私有页面、截图、配对信息或真实快照提交到仓库。
+
+## 业务仓库与项目事件
+
+`--business-repository` 是启动者授权查询的单个业务仓库，必须与该项目配置中登记的全名一致。省略时只读项目仓库。令牌还需要读取业务仓库的 Issues、Pull requests、Checks 和 Commit statuses。请仅在私人终端确认上述仓库的查看权限。每次重新核对项目时同时刷新业务数据，即使管理仓库的提交没有变化。
+
+「Issue 与 PR」按更新时间展示最近 100 条开放记录中的 Issue（过滤 PR）和最多 10 个开放 PR。CI 使用该 PR 的 HEAD 聚合 Checks 和提交状态。未能取得完整证据时显示未知。未出现在清单中的 Issue 可能较旧或已关闭，不能据此解除任务。任务按完整仓库名与 Issue 编号匹配，注册会话仅在派单明确绑定后才显示关联。项目事件只提供最近 30 条中可识别的类型与时间，不提供正文。
+
+## 跨设备心跳
+
+可选功能。需要已有的受信任私有同步目录。不要使用 Git 仓库、公开目录或 web/dist。只有受信任的设备可写入这个目录。报告没有数字签名，不能作为身份验证、派单或释放租约的依据。同步传输和目录权限由部署者管理。每个项目与 Worker 只运行一个发布进程。
+
+在 Worker 上使用实际项目 ID、Agent ID 和包含 worker-host.sqlite3 的本机目录运行以下命令。去掉 `--watch` 可只发布一次。
+
+```sh
+python -m madk_core.overview.heartbeat --project multi-agent-development-kit --agent mac --host-state-dir /path/to/host --heartbeat-dir /path/to/private-sync --watch
+```
+
+发布器每 3 秒原子替换对应的[心跳报告](../../schemas/monitoring/heartbeat-report.schema.json)，不修改数据库，不生成新的 Host 心跳。报告只包含版本、项目、Worker、观测与心跳时间、过期阈值和在线状态。
+
+在工作台启动命令追加 `--heartbeat-dir /path/to/private-sync`，填入本机对应的同步路径。工作台只读注册表中的成员，优先本机观测。未来时间、跨项目、过期或无效记录不会计为在线。同步报告最长有效期 300 秒，实际采用更短的 Host 阈值。页面按秒检查过期，获取新观测仍按 30 秒的工作台周期。若同步慢于 Host 阈值，页面会出现未知状态。

@@ -107,6 +107,8 @@ def console(demo, open_browser=False, *, concurrent=None):
     print(f"本机工作台 {url}", flush=True)
     if getattr(demo, "project_source", None):
         print("只读项目", demo.project_source.repository)
+        if demo.project_source.business_repository:
+            print("业务仓库", demo.project_source.business_repository)
         print("输入 pair 后在工作台申请配对，再输入 confirm-workbench 并核对八位码。")
     elif demo.pairing:
         url += "/pair"

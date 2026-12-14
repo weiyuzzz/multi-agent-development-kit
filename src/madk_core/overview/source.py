@@ -6,11 +6,22 @@ from time import monotonic
 
 from ..monitoring.host import host_fields
 from ..worker_host.store import HostControl, StateStore
+from .business import business_status
 from .github import SnapshotClient, github_snapshot
 
 
 class ProjectSource:
-    def __init__(self, repository, token, host_state_dir=None):
+    def __init__(
+        self,
+        repository,
+        token,
+        host_state_dir=None,
+        *,
+        business_repository=None,
+        heartbeat_dir=None,
+    ):
+        self.heartbeat_dir = heartbeat_dir
+        self.business_repository = business_repository
         self.host_state_dir = host_state_dir
         self.repository = repository
         self.client = SnapshotClient(token)
@@ -25,6 +36,10 @@ class ProjectSource:
                 self.failed = True
                 try:
                     data = github_snapshot(self.client, self.repository, self.previous)
+                    # Business HEAD and checks change independently of the project commit.
+                    self.business = business_status(
+                        self.client, self.business_repository, data.get("repositories", [])
+                    )
                     self.previous = data
                     self.checked_at = datetime.now(UTC)
                     self.failed = False
@@ -33,13 +48,19 @@ class ProjectSource:
             if self.failed:
                 raise RuntimeError("Project unavailable")
             result = dict(self.previous, checked_at=self.checked_at.isoformat())
+            result.pop("repositories", None)
+            result["business"] = self.business
             counts = result.pop("activity")
             if counts is not None:
                 end = int(self.checked_at.timestamp() // 60)
                 result["activity"] = [counts.get(i, 0) for i in range(end - 59, end + 1)]
-            if self.host_state_dir is None:
-                return result
-            return with_local_hosts(result, self.host_state_dir)
+            if self.host_state_dir is not None:
+                result = with_local_hosts(result, self.host_state_dir)
+            if self.heartbeat_dir is not None:
+                from .heartbeat import with_reports
+
+                result = with_reports(result, self.heartbeat_dir)
+            return result
 
 
 def with_local_hosts(snapshot, directory):
@@ -51,6 +72,11 @@ def with_local_hosts(snapshot, directory):
         if status["heartbeat_at"] is not None:
             fields = host_fields(dict(row, host=status), datetime.now(UTC))
             # Never return Host task identities, paths or receipts.
-            row = dict(row, **{k: fields[k] for k in ("availability", "heartbeat_at", "freshness")})
+            row = dict(
+                row,
+                heartbeat_source="local",
+                stale_after_seconds=fields["host"]["stale_after_seconds"],
+                **{k: fields[k] for k in ("availability", "heartbeat_at", "freshness")},
+            )
         workers.append(row)
     return dict(snapshot, workers=workers)

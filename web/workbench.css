@@ -87,3 +87,18 @@
     display: inline-block;
     margin-bottom: 14px;
 }
+.wbStatus {
+    flex-wrap: wrap;
+    color: var(--sub);
+    gap: 10px;
+    font-size: 13px;
+}
+.wbTaskTitle {
+    display: block;
+    font-size: 13px;
+    color: var(--sub);
+    margin-top: 4px;
+}
+.wb summary > span:first-child {
+    min-width: 0;
+}

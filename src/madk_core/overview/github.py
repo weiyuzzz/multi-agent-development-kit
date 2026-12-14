@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from ..enums import EventType
 from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet
 from ..github_client import GitHubClient
 from ..web_access import Authority, Grant, ReadAPI
@@ -200,6 +201,20 @@ def github_snapshot(client, repository, previous=None):
     session = authority.issue("export", ttl=timedelta(minutes=1))
     try:
         data = project_data(ReadAPI(authority, snapshot), session, [project])[project]
-        return dict(data, revision=revision, event_count=len(events), activity=_activity(events))
+        dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
+        return dict(
+            data,
+            revision=revision,
+            event_count=len(events),
+            activity=_activity(events),
+            repositories=[r["full_name"] for r in config["repositories"]],
+            paused=dispatch if type(dispatch) is bool else None,
+            leader=config["leader"]["agent_id"],
+            recent=[
+                {"type": e["event_type"], "time": datetime.fromisoformat(e["recorded_at"]).isoformat()}
+                for e in reversed(events[-30:])
+                if e.get("recorded_at") and e["event_type"] in EventType._value2member_map_
+            ],
+        )
     finally:
         authority.logout(session)
