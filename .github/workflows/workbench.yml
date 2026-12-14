@@ -1,0 +1,41 @@
+name: React workbench
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Verify production excludes demo fixtures
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync, readdirSync} from "node:fs";
+          const files = readdirSync("dist/assets").filter(file => file.endsWith(".js"));
+          if (!files.length || files.some(file =>
+            /重构订单结算流程|星云商城|模拟停止回执/.test(readFileSync("dist/assets/" + file, "utf8"))
+          )) throw new Error("Invalid production bundle");
+          JS
+      - run: npx playwright install --with-deps chromium
+      - name: Run Chromium tests
+        run: |
+          export CHROMIUM_PATH="$(node -p 'require("@playwright/test").chromium.executablePath()')"
+          test -x "$CHROMIUM_PATH"
+          npm test -- --workers=2
