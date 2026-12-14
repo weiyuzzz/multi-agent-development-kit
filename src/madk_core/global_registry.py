@@ -220,6 +220,10 @@ def main(argv=None):
     record.add_argument("--remaining", required=True, type=float, help="Percent remaining (0–100)")
     record.add_argument("--reset-at", required=True, help="Next reset with UTC offset")
     record.add_argument("--observed-at", help="Reading time with UTC offset (default: now)")
+    export = commands.add_parser(
+        "export-quota", help="Sync quota summaries into a .madk/quota directory"
+    )
+    export.add_argument("directory", type=Path, help="Target .madk/quota directory")
     args = parser.parse_args(argv)
     registry = GlobalRegistry(args.root)
     try:
@@ -238,6 +242,14 @@ def main(argv=None):
                     observed_at=args.observed_at,
                 )
             }
+        elif args.action == "export-quota":
+            from .quota_sync import build_quota_summaries, write_quota_summaries
+
+            summaries = build_quota_summaries(
+                registry.read("quota").values(), registry.read("account")
+            )
+            written, unchanged = write_quota_summaries(args.directory, summaries)
+            result = {"written": written, "unchanged": unchanged}
         elif args.action == "list":
             result = list(registry.read(args.kind).values())
         else:

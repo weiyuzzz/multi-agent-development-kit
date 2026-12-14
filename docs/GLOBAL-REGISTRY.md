@@ -98,3 +98,19 @@ times at the same observation time conflict.
 Only the local registry stores this manual entry. The command never scrapes a
 provider, synchronizes files or changes account state. Use the same private
 directory for [Leader hints](LEADER-STATUS.md#manual-quota-hints).
+
+## Sync quota summaries to the management repository
+
+Export one read-only summary per account into a checkout of the management
+repository, then commit `.madk/quota/` through the normal review flow:
+
+```sh
+python -m madk_core.global_registry "$root" export-quota path/to/project/.madk/quota
+```
+
+Each `quota/<account_id>.json` follows
+[quota-summary.schema.json](../schemas/quota-summary.schema.json). Export
+refuses to overwrite a summary with a newer observation, identical content is
+a no-op, and same-time disagreement is recorded as `conflict`. Summaries carry
+no source free text or Session IDs. This is a manual sync step; nothing is
+pushed automatically.
