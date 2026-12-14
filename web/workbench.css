@@ -281,3 +281,46 @@
         gap: 2px;
     }
 }
+
+.wbTurn {
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+}
+.wbTurn .wbLine {
+    margin: 6px 0;
+}
+.wbTurn h4 {
+    margin: 0;
+}
+.wbTurn p {
+    font-size: 13px;
+}
+.wbTurn .wbReceipt {
+    margin: 14px 0;
+    padding: 12px;
+}
+.wbTurn form {
+    margin-top: 18px;
+}
+.wbTurn input {
+    width: 100%;
+    margin: 6px 0;
+}
+.wbTurn form button:not(:disabled) {
+    color: var(--paper);
+    background: var(--ink);
+}
+.wbTurn form button:hover:not(:disabled) {
+    background: var(--sub);
+}
+.wbTurn small {
+    margin: 0;
+}
+@media (max-width: 600px) {
+    .wbTurn :is(button, input) {
+        min-height: 44px;
+    }
+    .wbTurn .wbLine {
+        flex-wrap: wrap;
+    }
+}

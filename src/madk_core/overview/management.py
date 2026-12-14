@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from threading import Lock
 from time import monotonic
 
+from ..codex_session.control import ACTIONS
 from ..github_adapter import GitHubProjectAdapter
 from ..global_registry import GlobalRegistry
 from ..leader_status import _attach_quota
@@ -67,13 +68,14 @@ def _dispatch(client, adapter, revision, paused, request_id, allowed):
 
 
 class Management:
-    def __init__(self, client, repository, credential, audit_path, registry=None):
+    def __init__(self, client, repository, credential, audit_path, registry=None, *, control=None):
         _require(credential)
         self.client = client
         self.repository = repository
         self.credential = credential
         self.audit_path = audit_path
         self.registry = registry
+        self.control = control
         self.lock = Lock()
         self.pending = None
         self.receipt = None
@@ -108,6 +110,8 @@ class Management:
         with self.lock:
             self._expire()
             result["management"] = {"quota": bool(self.registry), "receipt": self.receipt}
+            if self.control:
+                result["management"]["control"] = self.control.view(result)
 
     def _expire(self):
         if self.pending and _expired(*self.pending):
@@ -143,7 +147,7 @@ class Management:
                     return None
             except (TypeError, ValueError, OverflowError):
                 return None
-        else:
+        elif action not in ACTIONS or not self.control:
             return None
         with self.lock:
             self._expire()
@@ -151,6 +155,10 @@ class Management:
                 return None
             if not authorized():
                 return None
+            if action in ACTIONS:
+                if not self.control.accepts(snapshot, body):
+                    return None
+                body = dict(body, **self.control.describe())
             request_id = secrets.token_hex(8)
             request = dict(
                 body,
@@ -164,6 +172,8 @@ class Management:
 
     def _audit(self, request, state, evidence=None):
         entry = dict(request, state=state, at=datetime.now(UTC).isoformat(), evidence=evidence)
+        entry.pop("message", None)
+        entry.pop("ticket", None)
         if self.audit_path.is_symlink():
             raise ValueError
         with self.audit_path.open("a", encoding="utf-8") as log:
@@ -191,6 +201,11 @@ class Management:
             try:
                 self._audit(request, "confirmed")
                 adapter = self._verify(snapshot)
+                if request["action"] in ACTIONS:
+                    status, evidence = self.control.execute(request, lambda: not _expired(*pending))
+                    self._audit(request, status, evidence)
+                    self.receipt = dict(self.receipt, status=status, evidence=evidence)
+                    return True
                 if request["action"] == "quota":
                     agents = adapter.load_agents_registry()["agents"]
                     agent = next(
@@ -224,6 +239,12 @@ class Management:
                     )
                 self._audit(request, "verified", evidence)
             except Exception:  # noqa: BLE001 - ambiguous network outcomes must never retry
+                if request["action"] in ACTIONS:
+                    self.control.uncertain = True
+                    try:
+                        self._audit(request, "unverified")
+                    except OSError:
+                        pass
                 self.receipt = dict(self.receipt, status="unverified")
                 return False
             self.receipt = dict(self.receipt, status="verified", evidence=evidence)

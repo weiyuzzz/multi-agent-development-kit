@@ -262,16 +262,15 @@ export function ProjectPanel({
                     session={pair.key}
                     refresh={source.refresh}
                     disabled={busy || !!error}
-                />
-            )}
-            {data && (
-                <Records
-                    key={JSON.stringify([data.project_id, page])}
-                    stale={!!error}
-                    project={data}
-                    page={page}
-                    navigate={navigate}
-                />
+                >
+                    <Records
+                        key={JSON.stringify([data.project_id, page])}
+                        stale={!!error}
+                        project={data}
+                        page={page}
+                        navigate={navigate}
+                    />
+                </Controls>
             )}
         </div>
     );
@@ -724,6 +723,12 @@ function Records({
                         {page === 4 && (
                             <section>
                                 <h2>会话记录 · {sessions.length}</h2>
+                                {p.management?.control === null && (
+                                    <p>
+                                        本机控制未就绪。请核对绑定、派单和 Codex
+                                        运行状态。
+                                    </p>
+                                )}
                                 {!sessions.length && <p>暂无匹配会话</p>}
                                 {sessions.map((s) => (
                                     <RecordRow
@@ -738,7 +743,23 @@ function Records({
                                         }
                                     >
                                         <summary>
-                                            <span>{s.session_id}</span>
+                                            <span>
+                                                {s.session_id}
+                                                {p.management?.control
+                                                    ?.session ===
+                                                    s.session_id &&
+                                                    p.management.control
+                                                        .agent ===
+                                                        s.agent_id && (
+                                                        <bdi className="wbTaskTitle">
+                                                            本机控制 ·{" "}
+                                                            {p.management
+                                                                .control.paused
+                                                                ? "已中断"
+                                                                : "运行中"}
+                                                        </bdi>
+                                                    )}
+                                            </span>
                                             <small>{s.agent_id}</small>
                                             <span className="tag">
                                                 {label(s.status)}

@@ -15,6 +15,11 @@ def main(argv=None):
     parser.add_argument("--heartbeat-dir", type=Path, help="可信的跨设备心跳同步目录")
     parser.add_argument("--host-state-dir", type=Path, help="可选本机 Worker Host 只读目录")
     parser.add_argument("--manage", action="store_true", help="启用须终端逐笔确认的 Leader 管理请求")
+    parser.add_argument(
+        "--codex-control", nargs=7,
+        metavar=("PORT", "PROJECT", "AGENT", "ASSIGNMENT", "SESSION", "THREAD", "TURN"),
+        help="绑定一个本机已运行的 Codex 轮次（需要 --manage）",
+    )
     parser.add_argument("--global-registry", type=Path, help="已登记账号的私有全局目录（需要 --manage）")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--web-dist", type=Path, default=Path("web/dist"))
@@ -30,6 +35,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.manage and not args.project_repository:
         parser.error("--manage 需要 --project-repository")
+    if args.codex_control and not args.manage:
+        parser.error("--codex-control 需要 --manage")
     if args.global_registry and not (args.manage and args.global_registry.is_dir()):
         parser.error("--global-registry 需要 --manage 和现有私有目录")
     if args.heartbeat_dir and (not args.project_repository or not args.heartbeat_dir.is_dir()):
@@ -70,8 +77,25 @@ def _run(args):
                 credential = os.getenv("MADK_AGENT_CREDENTIAL")
                 if not credential:
                     raise LaunchError("管理模式需要本机 MADK_AGENT_CREDENTIAL。")
-                management = Management(GitHubClient(token), args.project_repository, credential,
-                                        args.state_dir / "workbench-audit.jsonl", args.global_registry)
+                control = None
+                if args.codex_control:
+                    from ..codex_session.control import TurnControl, endpoint
+                    from ..session_control import Target
+
+                    port, project, agent, assignment, session, thread, turn = args.codex_control
+                    try:
+                        channel = endpoint(port, os.getenv("MADK_CODEX_WS_TOKEN"))
+                    except ImportError as exc:
+                        raise LaunchError("请安装 madk-core[control] 可选依赖。") from exc
+                    except ValueError as exc:
+                        raise LaunchError("请检查本机端口和 MADK_CODEX_WS_TOKEN。") from exc
+                    control = TurnControl(
+                        channel, Target(project, agent, assignment, session), thread, turn
+                    )
+                management = Management(
+                    GitHubClient(token), args.project_repository, credential,
+                    args.state_dir / "workbench-audit.jsonl", args.global_registry, control=control,
+                )
             source = ProjectSource(
                 args.project_repository, token, args.host_state_dir, management=management,
                 business_repository=args.business_repository, heartbeat_dir=args.heartbeat_dir,

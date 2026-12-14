@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
+import { TurnPanel } from "./Management";
 import type { Project } from "./Workbench";
 import { issueUrl, label } from "./recordLabels";
 
@@ -136,9 +137,16 @@ export function RecordDrawer({
         if (current.kind === "task") {
             const t = p.assignments.find((t) => t.assignment_id === current.id);
             if (!t) return null;
+            const local = p.management?.control;
+            const localSession =
+                local?.assignment === t.assignment_id &&
+                local.agent === t.agent_id
+                    ? local.session
+                    : undefined;
             const session = p.sessions.find(
                 (s) =>
-                    s.session_id === t.session_id && s.agent_id === t.agent_id,
+                    s.session_id === (t.session_id ?? localSession) &&
+                    s.agent_id === t.agent_id,
             );
             const href = issueUrl(t.issue_ref);
             return (
@@ -167,9 +175,13 @@ export function RecordDrawer({
                                 当前 Leader 名下仍有活跃派单，请核对角色变更。
                             </p>
                         )}
+                    <TurnPanel
+                        assignment={t.assignment_id}
+                        agent={t.agent_id}
+                    />
                     <h4>执行成员</h4>
                     {workerLink(t.agent_id)}
-                    <h4>绑定会话</h4>
+                    <h4>{localSession ? "终端指定会话" : "绑定会话"}</h4>
                     {session ? (
                         sessionLink(session)
                     ) : (
@@ -247,14 +259,22 @@ export function RecordDrawer({
             (s) => s.session_id === current.id && s.agent_id === current.agent,
         );
         if (!session) return null;
+        const local = p.management?.control;
+        const localTask =
+            local?.session === session.session_id &&
+            local.agent === session.agent_id
+                ? local.assignment
+                : undefined;
         const tasks = p.assignments.filter(
             (t) =>
-                t.session_id === session.session_id &&
+                (t.session_id === session.session_id ||
+                    t.assignment_id === localTask) &&
                 t.agent_id === session.agent_id,
         );
         return (
             <>
                 <h3>{session.session_id}</h3>
+                {localTask && <h4>项目会话记录</h4>}
                 <Facts
                     rows={[
                         ["会话状态", label(session.status)],
@@ -264,7 +284,14 @@ export function RecordDrawer({
                 />
                 <h4>执行成员</h4>
                 {workerLink(session.agent_id)}
-                <h4>绑定派单 · {tasks.length}</h4>
+                <TurnPanel
+                    session={session.session_id}
+                    agent={session.agent_id}
+                />
+                <h4>
+                    {localTask ? "关联派单（含终端指定）" : "绑定派单"} ·{" "}
+                    {tasks.length}
+                </h4>
                 {taskLinks(tasks)}
             </>
         );

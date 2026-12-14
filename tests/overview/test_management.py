@@ -1,14 +1,18 @@
 import base64
 import json
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from jsonschema import Draft202012Validator
 
+from madk_core.codex_session.control import TurnControl, endpoint
 from madk_core.global_registry import GlobalRegistry
 from madk_core.overview import management
+from madk_core.session_control import Target
 from madk_core.web_read_api import serve
 
 REV = "a" * 40
@@ -230,3 +234,180 @@ def test_proposal_loopback_requires_workbench_and_origin(ops, monkeypatch, tmp_p
         demo.pairing.revoke()
         assert not ops.apply(lambda _: True)
         assert not ops.client.writes
+
+
+class LiveTurn:
+    def __init__(self):
+        self.turn = "turn-a"
+        self.state = "inProgress"
+        self.sent = []
+        self.lost = False
+
+    def __call__(self, method, params):
+        assert params["threadId"] == "thread-a"
+        if method == "thread/read":
+            assert params["includeTurns"]
+            return {
+                "thread": {
+                    "id": "thread-a",
+                    "status": {"type": "active" if self.state == "inProgress" else "idle"},
+                    "turns": [{"id": self.turn, "status": self.state}],
+                }
+            }
+        self.sent.append(method)
+        if self.lost:
+            raise TimeoutError
+        if method == "turn/steer":
+            assert params["expectedTurnId"] == self.turn
+            assert params["input"] == [{"type": "text", "text": "private text"}]
+            return {"turnId": self.turn}
+        if method == "turn/interrupt":
+            assert params["turnId"] == self.turn
+            self.state = "interrupted"
+            return {}
+        assert method == "turn/start" and self.state == "interrupted"
+        self.state, self.turn = "inProgress", "turn-b"
+        return {"turn": {"status": self.state, "id": self.turn}}
+
+
+@pytest.fixture
+def live(ops):
+    server = LiveTurn()
+    ops.control = TurnControl(
+        lambda: nullcontext(server), Target("p", "one", "a", "s"), "thread-a", server.turn
+    )
+    snapshot = dict(
+        SNAP,
+        assignments=[
+            {
+                "assignment_id": "a",
+                "agent_id": "one",
+                "lease_status": "unknown",
+                "status": "active",
+                "session_id": None,
+            }
+        ],
+        sessions=[{"session_id": "s", "agent_id": "one", "status": "unknown"}],
+    )
+    ops.project(snapshot, ops.authorize(snapshot))
+    assert snapshot["management"]["control"]["turn"] == server.turn
+    return server, snapshot
+
+
+def command(ops, action="turn_pause"):
+    return {
+        "action": action,
+        "revision": REV,
+        "turn": ops.control.turn,
+        "ticket": ops.control.ticket,
+    }
+
+
+def test_bound_codex_turn_round_trip(ops, live):
+    server, snap = live
+    append = dict(command(ops, "turn_append"), message="private text")
+    receipt = ops.propose(snap, append, lambda: True)
+    assert not server.sent and "private" not in str(receipt)
+    assert ops.apply(lambda request: request["message"] == "private text")
+    assert ops.receipt["status"] == "accepted"
+    assert not ops.propose(snap, append, lambda: True)
+    assert ops.propose(snap, command(ops), lambda: True)
+    assert ops.apply(lambda _: True)
+    assert ops.receipt["status"] == "interrupted"
+    assert ops.control.view(snap)["paused"]
+    assert not ops.propose(snap, command(ops), lambda: True)
+    assert ops.propose(snap, command(ops, "turn_resume"), lambda: True)
+    assert ops.apply(lambda _: True)
+    assert ops.receipt["status"] == "started" and ops.receipt["evidence"] == "turn-b"
+    assert not ops.control.view(snap)["paused"]
+    assert server.sent == ["turn/steer", "turn/interrupt", "turn/start"]
+    assert not ops.client.writes
+    audit = ops.audit_path.read_text()
+    assert "private text" not in audit and append["ticket"] not in audit
+    schema = Path(__file__).parents[2] / "schemas/monitoring/turn-audit.schema.json"
+    validator = Draft202012Validator(json.loads(schema.read_bytes()))
+    for row in audit.splitlines():
+        validator.validate(json.loads(row))
+
+
+@pytest.mark.parametrize(
+    "reason", ["revoked", "stale", "cancel", "drift", "external_pause", "lost"]
+)
+def test_fail_closed_turn(ops, live, reason):
+    server, snap = live
+    active = [True]
+    assert ops.propose(snap, command(ops), lambda: active[0])
+
+    def confirm(_):
+        if reason == "revoked":
+            active[0] = False
+        if reason == "stale":
+            ops.client.revision = NEXT
+        if reason == "drift":
+            server.turn = "turn-other"
+        if reason == "external_pause":
+            server.state = "interrupted"
+        server.lost = reason == "lost"
+        return reason != "cancel"
+
+    assert not ops.apply(confirm)
+    assert not ops.apply(lambda _: True)
+    assert server.sent == (["turn/interrupt"] if server.lost else [])
+    if server.lost:
+        assert not ops.control.view(snap)
+        assert ops.receipt["status"] == "unverified"
+        assert not ops.propose(snap, command(ops), lambda: True)
+
+
+def test_control_rejects_cross_binding_and_invalid_input(ops, live):
+    server, snap = live
+    for invalid in (
+        {"agent": "other"},
+        {"thread": "other"},
+        {"turn": "wrong"},
+        {"ticket": "other"},
+        {"action": "turn_resume"},
+        {"action": "turn_append"},
+        {"action": "turn_append", "message": " "},
+        {"action": "turn_append", "message": "x" * 501},
+        {"action": "turn_append", "message": "x\ny"},
+    ):
+        assert not ops.propose(snap, command(ops) | invalid, lambda: True)
+    for invalid in (
+        {"project_id": "wrong"},
+        {"leader": "one"},
+        {"workers": []},
+        {"sessions": []},
+        {"assignments": snap["assignments"] * 2},
+        {"assignments": [snap["assignments"][0] | {"session_id": "s"}]},
+        {"assignments": [snap["assignments"][0] | {"lease_status": "released"}]},
+    ):
+        assert not ops.control.view(snap | invalid)
+        assert not ops.propose(snap | invalid, command(ops), lambda: True)
+    assert not server.sent
+
+
+def test_authenticated_loopback_transport():
+    from threading import Thread
+
+    from websockets.sync.server import serve as ws_serve
+
+    def handler(ws):
+        assert ws.request.headers["Authorization"] == "Bearer test-token"
+        for method in ("initialize", "initialized", "thread/read"):
+            msg = json.loads(ws.recv(timeout=3))
+            assert msg["method"] == method
+            if method == "initialized":
+                continue
+            ws.send(json.dumps({"method": "notice"}))
+            ws.send(json.dumps({"id": msg["id"], "result": {"ok": True}}))
+
+    with ws_serve(handler, "127.0.0.1", 0) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with endpoint(server.socket.getsockname()[1], "test-token")() as call:
+                assert call("thread/read", {}) == {"ok": True}
+        finally:
+            server.shutdown()
+            thread.join(3)

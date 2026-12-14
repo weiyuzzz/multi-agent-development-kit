@@ -162,11 +162,18 @@ def _interact(demo, child):
 
                 def confirm(request):
                     print("目标仓库",json.dumps(demo.project_source.repository))
-                    print(json.dumps(request, sort_keys=True))
+                    details = request.copy()
+                    details.pop("ticket", None)
+                    message = details.pop("message", None)
+                    print(json.dumps(details, sort_keys=True))
+                    if message:
+                        print("追加指令", json.dumps(message, ensure_ascii=False))
+                    if request["action"] == "turn_resume":
+                        print("将在原线程开启新轮次，可能消耗额度。")
                     return input("核对操作和参数后输入完整 request_id 确认，其他输入取消：") == request["request_id"]
 
                 if demo.project_source.apply(confirm):
-                    print("写入并回读成功，请刷新工作台。")
+                    print("已收到操作回执，请刷新工作台核对结果。")
                 else:
                     print("未确认成功，请核查请求、授权、版本与实际记录。不要自动重试。")
                 continue

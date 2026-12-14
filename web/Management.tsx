@@ -1,29 +1,67 @@
-import { useEffect, useState } from "react";
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useState,
+    type ReactNode,
+} from "react";
 import type { Project } from "./Workbench";
 
 const statusText = {
     pending: "等待私人终端确认",
     cancelled: "已取消",
     expired: "请求已过期",
+    interrupted: "已核实本轮中断",
+    started: "已核实新轮次启动",
+    accepted: "Codex 已接收，尚未核实执行结果",
     verified: "写入已回读",
     unverified: "结果未核实，请先检查实际记录，勿重复提交",
 };
 type Receipt = {
     request_id: string;
-    action: "pause" | "resume" | "quota";
+    action: keyof typeof actions;
     status: keyof typeof statusText;
     evidence?: string;
 };
-export type Management = { quota: boolean; receipt: Receipt | null };
-const actions = { pause: "暂停派单", resume: "恢复派单", quota: "登记额度" };
+type BoundTurn = {
+    agent: string;
+    assignment: string;
+    session: string;
+    turn: string;
+    ticket: string;
+    paused: boolean;
+};
+export type Management = {
+    quota: boolean;
+    receipt: Receipt | null;
+    control?: BoundTurn | null;
+};
+const Proposals = createContext<{
+    control?: BoundTurn | null;
+    feedback: ReactNode;
+    blocked: boolean;
+    pending: boolean;
+    refresh: () => Promise<void>;
+    send: (body: Record<string, unknown>) => Promise<void>;
+} | null>(null);
+const actions = {
+    pause: "暂停派单",
+    resume: "恢复派单",
+    quota: "登记额度",
+    turn_pause: "暂停任务",
+    turn_resume: "继续任务",
+    turn_append: "追加指令",
+};
 
 export function Controls({
+    children,
     project: p,
     page,
     session,
     refresh,
     disabled,
 }: {
+    children: ReactNode;
     project: Project;
     page: number;
     session: () => string;
@@ -41,7 +79,7 @@ export function Controls({
     useEffect(() => {
         if (admin?.receipt?.request_id === local?.request_id) setLocal(null);
     }, [admin?.receipt?.request_id, local?.request_id]);
-    if (!admin) return null;
+    if (!admin) return children;
     const receipt =
         admin.receipt?.request_id === local?.request_id
             ? admin.receipt
@@ -72,8 +110,10 @@ export function Controls({
             const next = await res.json();
             if (key !== session()) return;
             setLocal(next);
-            setPercent("");
-            setReset("");
+            if (body.action === "quota") {
+                setPercent("");
+                setReset("");
+            }
             await refresh();
         } catch {
             setNotice("请求状态未确认，请刷新核对版本、配对与待处理请求。");
@@ -81,7 +121,7 @@ export function Controls({
             setBusy(false);
         }
     }
-    return (
+    const feedback = (
         <>
             {receipt && (
                 <section className="wbReceipt" role="status">
@@ -108,6 +148,20 @@ export function Controls({
                 </section>
             )}
             {notice && <p role="alert">{notice}</p>}
+        </>
+    );
+    return (
+        <Proposals.Provider
+            value={{
+                control: admin.control,
+                feedback,
+                blocked,
+                send,
+                refresh,
+                pending: receipt?.status === "pending",
+            }}
+        >
+            {feedback}
             {page === 1 && (
                 <section className="wbAdmin">
                     <h2>调度管理</h2>
@@ -201,6 +255,119 @@ export function Controls({
                         </form>
                     )}
                 </section>
+            )}
+            {children}
+        </Proposals.Provider>
+    );
+}
+
+export function TurnPanel({
+    assignment,
+    session,
+    agent,
+}: {
+    assignment?: string;
+    session?: string;
+    agent: string;
+}) {
+    const proposals = useContext(Proposals);
+    if (!proposals || proposals.control === undefined) return null;
+    const { control, feedback, blocked, send, refresh } = proposals;
+    if (!control)
+        return (
+            <div className="wbTurn">
+                {feedback}
+                <p>本机控制未就绪，请核对 Codex 轮次与派单。</p>
+                <button onClick={refresh}>刷新状态</button>
+            </div>
+        );
+    if (
+        control.agent !== agent ||
+        (assignment !== undefined
+            ? control.assignment !== assignment
+            : control.session !== session)
+    )
+        return null;
+    return (
+        <div className="wbTurn">
+            <div className="wbLine">
+                <h4>本机 Codex · {control.paused ? "已中断" : "运行中"}</h4>
+                <button onClick={refresh}>刷新状态</button>
+            </div>
+            <small>
+                终端绑定 ·{" "}
+                {assignment
+                    ? "会话 " + control.session
+                    : "派单 " + control.assignment}
+            </small>
+            <small>轮次 {control.turn}</small>
+            {feedback}
+            <TurnForm
+                key={control.ticket + String(proposals.pending)}
+                control={control}
+                blocked={blocked}
+                send={send}
+            />
+        </div>
+    );
+}
+
+function TurnForm({
+    control,
+    blocked,
+    send,
+}: {
+    control: BoundTurn;
+    blocked: boolean;
+    send: (body: Record<string, unknown>) => Promise<void>;
+}) {
+    const [text, setText] = useState("");
+    const binding = { turn: control.turn, ticket: control.ticket };
+    const action = control.paused ? "turn_resume" : "turn_pause";
+    return (
+        <>
+            <p>
+                {control.paused
+                    ? "继续将在原线程开启新一轮，可能消耗额度。"
+                    : "暂停会中断当前轮次，已完成的操作不会撤销。"}
+                每次申请都需在私人终端确认。
+            </p>
+            <button
+                disabled={blocked}
+                onClick={() => send({ ...binding, action })}
+            >
+                {control.paused ? "申请继续任务" : "申请暂停任务"}
+            </button>
+            {!control.paused && (
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!blocked && text.trim())
+                            void send({
+                                ...binding,
+                                action: "turn_append",
+                                message: text.trim(),
+                            });
+                    }}
+                >
+                    <label htmlFor="turn-instruction">追加指令</label>
+                    <input
+                        id="turn-instruction"
+                        type="text"
+                        maxLength={500}
+                        autoComplete="off"
+                        placeholder="请勿输入凭证或密钥"
+                        value={text}
+                        disabled={blocked}
+                        onChange={(e) => setText(e.target.value)}
+                    />
+                    <div className="wbLine">
+                        <small>{text.length} / 500</small>
+                        <button disabled={blocked || !text.trim()}>
+                            申请追加指令
+                        </button>
+                    </div>
+                </form>
             )}
         </>
     );
