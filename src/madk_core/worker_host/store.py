@@ -62,19 +62,24 @@ class HostAlreadyRunning(Exception):
 
 
 class StateStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, read_only: bool = False):
         self.root = root.resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.read_only = read_only
+        if not read_only:
+            self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "worker-host.sqlite3"
         with closing(self.connect()) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
+            if version == 0 and not read_only:
                 db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "COMMIT;")
             elif version != 1:
                 raise ValueError(f"unsupported Worker Host storage version: {version}")
 
     def connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path)
+        if self.read_only:
+            db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
+        else:
+            db = sqlite3.connect(self.path)
         db.row_factory = sqlite3.Row
         return db
 

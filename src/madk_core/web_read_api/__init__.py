@@ -215,13 +215,21 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(403 if "error" in result else 200, result)
             return
         pairing = demo.pairing
-        if not pairing or self.path not in ("/pair/request", "/pair/logout"):
+        proposal = self.path == "/v1/workbench/proposals" and getattr(demo.project_source, "management", None)
+        if not pairing or (not proposal and self.path not in ("/pair/request", "/pair/logout")):
             self._reply(405, _FORBIDDEN)
             return
         keys = [k.lower() for k in self.headers]
         logout = self.path == "/pair/logout"
         allowed = (_HEADERS - {"authorization"}) | BROWSER_HEADERS | {"content-length"}
-        if logout:
+        length = self.headers.get("Content-Length", "")
+        if proposal:
+            if (not re.fullmatch("[1-9][0-9]{0,3}", length) or int(length) > MAX_BODY
+                    or self.headers.get("Content-Type") != "application/json"):
+                self._reply(400, _FORBIDDEN)
+                return
+            allowed.add("content-type")
+        if logout or proposal:
             allowed.add(HEADER.lower())
         origin = f"http://127.0.0.1:{demo.port}"
         if (
@@ -229,13 +237,25 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.defects
             or set(keys) - allowed
             or len(keys) != len(set(keys))
-            or self.headers.get("Content-Length") != "0"
+            or (not proposal and length != "0")
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
             or self.headers.get("Origin") != origin
             or self.headers.get("Sec-Fetch-Site") != "same-origin"
             or not same_origin(self.headers, demo.port)
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if proposal:
+            key = self.headers.get(HEADER, "")
+            def authorized():
+                return pairing.authorized(key, workbench=True)
+
+            if not authorized() or demo.project_source.failed:
+                self._reply(403, _FORBIDDEN)
+                return
+            body = parse_body(self.rfile.read(int(length)))
+            result = proposal.propose(demo.project_source.previous, body, authorized)
+            self._reply(202 if result else 409, result or {"error":"rejected"})
             return
         if logout:
             result = {"ok": True} if pairing.logout(self.headers.get(HEADER, "")) else None
@@ -251,16 +271,17 @@ class _Handler(BaseHTTPRequestHandler):
         asset = files.get(self.path)
         allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
         session = self.headers.get(HEADER)
+        workbench = self.path == "/v1/workbench" and demo.project_source is not None
         reviews = self.path == REVIEWS and self.server.review_dir is not None
         if (
             demo.pairing
-            and (self.path == PROGRESS or reviews)
+            and (self.path == PROGRESS or reviews or workbench)
             and "Authorization" not in self.headers
         ):
             allowed = allowed | {HEADER.lower()}
         if (
             (session is not None and self.headers.get("Sec-Fetch-Site") != "same-origin")
-            or (not route and not asset and not reviews)
+            or (not route and not asset and not reviews and not workbench)
             or (files and not same_origin(self.headers, demo.port))
             or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
             or self.requestline != f"GET {self.path} {self.request_version}"
@@ -270,6 +291,21 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if workbench:
+            if not session or not demo.pairing.authorized(session, workbench=True):
+                self._reply(403, _FORBIDDEN)
+                return
+            try:
+                snapshot = demo.project_source()
+            except Exception:  # noqa: BLE001 - do not disclose private upstream errors
+                self._reply(503, {"error": "unavailable"})
+                return
+            # A private GitHub read can outlive the grant.
+            if not demo.pairing.authorized(session, workbench=True):
+                self._reply(403, _FORBIDDEN)
+                return
+            self._reply(200, snapshot)
             return
         if reviews:
             if not session or not demo.pairing.authorized(session, reviews=True):
@@ -328,12 +364,15 @@ def serve(
     browser_session=False,
     review_dir: Path | None = None,
     write_ops=None,
+    project_source=None,
 ):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
     if (web_dist is not None or browser_session) and cache_dir is None:
         raise ValueError("Web mode requires a cache directory")
     if review_dir is not None and not browser_session:
         raise ValueError("Reviews require browser sessions")
+    if project_source and not (web_dist and browser_session):
+        raise ValueError("Project source requires a paired workbench")
     files = load_build(web_dist) if web_dist is not None else {}
     if browser_session:
         files.update(FILES)
@@ -344,6 +383,7 @@ def serve(
         review_dir,
         browser_session,
         write_ops,
+        project_source,
     ) as demo:
         yield demo
 
@@ -358,12 +398,13 @@ def serve_status(*, authority: Authority, load_snapshot):
 
 
 @contextmanager
-def _listen(factory, files, clock, review_dir, browser_session, write_ops=None):
+def _listen(factory, files, clock, review_dir, browser_session, write_ops=None, project_source=None):
     with _Server(("127.0.0.1", 0), _Handler) as server:
         server.review_dir = review_dir
         server.clock = clock
         server.files = files
         server.demo = factory(server.server_port)
+        server.demo.project_source = project_source
         server.demo.write_ops = write_ops
         server.demo.pairing = Pairing(clock) if browser_session else None
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})

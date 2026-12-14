@@ -1,18 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createServer, type ViteDevServer } from "vite";
+import { startLoopback } from "./loopback";
 
 const sample = JSON.parse(readFileSync("samples/progress/stale.json", "utf8"));
 const endpoint = "/v1/projects/madk/progress";
-let server: ViteDevServer;
+let server: Awaited<ReturnType<typeof startLoopback>>;
 let origin: string;
 test.beforeAll(async () => {
-    server = await createServer({
-        server: { host: "127.0.0.1", port: 0, hmr: false },
-        logLevel: "error",
-    });
-    await server.listen();
-    origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+    server = await startLoopback();
+    origin = server.origin;
 });
 test.afterAll(async () => {
     await server?.close();
@@ -140,7 +136,7 @@ test("单次提交，返回取消在途刷新", async ({ page }) => {
     await expect.poll(() => count).toBe(1);
     await expect(page.locator(".gpImport")).toBeDisabled();
     await expect(page.getByText("从本机刷新", { exact: true })).toBeDisabled();
-    await page.getByText("返回模拟工作台").click();
+    await page.getByText("返回工作台").click();
     await openView(page, 1440);
     release();
     await expect(page.locator(".gpIntro")).toBeVisible();

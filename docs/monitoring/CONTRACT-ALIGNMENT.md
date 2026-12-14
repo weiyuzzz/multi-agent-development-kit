@@ -7,7 +7,7 @@ future changes update all three together.
 | --- | --- | --- | --- |
 | Offline conversion (#56) | `madk_core.monitoring.query` | Caller-supplied snapshot dict | `schemas/monitoring/response.schema.json` |
 | Loopback HTTP read API (#27) | `GET /v1/projects/{project_id}/{resource}` | Host-provided snapshot | Same monitoring response schema, no new format |
-| Dashboard snapshot (#176) | `madk_core.overview` / web_read_api dashboard | Real madk-cloud-leader state, read-only GET | Rendered from the same resource shapes |
+| Dashboard snapshot (#176) | `madk_core.overview` / web_read_api dashboard | Real madk-cloud-leader state, read-only GET | React reads a [combined projection](../overview/README.md) at `GET /v1/workbench` with a distinct terminal grant |
 
 ## Shared surface (pinned by tests)
 

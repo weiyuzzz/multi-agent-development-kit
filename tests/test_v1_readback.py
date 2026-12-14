@@ -9,7 +9,7 @@ from http.client import HTTPConnection
 import pytest
 
 from madk_core.monitoring.__main__ import NOW, SNAPSHOT
-from madk_core.overview import render
+from madk_core.overview import project_data
 from madk_core.web_access import Authority, Grant, ReadAPI
 from madk_core.web_read_api import serve_status
 
@@ -46,20 +46,20 @@ def test_leader_readback_after_change_and_revocation():
                 assert "hidden/app" not in str(document)
                 return document
 
-        for state, label in (("active", "执行中"), ("blocked", "受阻派单")):
+        for state in ("active", "blocked"):
             source["assignments"][0]["status"] = state
             summary = get("demo", "status")["data"]
             assert summary["by_status"] == {state: 1}
             assert get("demo", "assignments/attempt-1")["data"]["status"] == state
-            html = render(reader, session, ["demo"])
-            assert f"<small>{label}</small><b>1</b>" in html
-            assert "hidden/app" not in html and "other-project" not in html
+            panel = project_data(reader, session, ["demo"])
+            assert panel["demo"]["assignments"][0]["status"] == state
+            assert "hidden/app" not in str(panel) and "other-project" not in str(panel)
 
         denied = get("other-project", "status", 403)
         with pytest.raises(PermissionError):
-            render(reader, session, ["demo", "other-project"])
+            project_data(reader, session, ["demo", "other-project"])
         auth.provision("lead", None)
         assert get("demo", "status", 403) == denied
         with pytest.raises(PermissionError):
-            render(reader, session, ["demo"])
+            project_data(reader, session, ["demo"])
         assert loads == ["demo"] * 4

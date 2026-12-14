@@ -22,7 +22,7 @@ class Pairing:
 
     def _clear(self):
         self._auth.provision("operator", Grant("admin", frozenset({"madk"})))
-        self._reviews = False
+        self._reviews = self._workbench = False
         self._started = self._key = self._code = self._session = None
 
     def begin(self):
@@ -44,7 +44,7 @@ class Pairing:
             self._code = f"{secrets.randbelow(100_000_000):08d}"
             return {"handle": self._key, "code": self._code}
 
-    def confirm(self, code, *, reviews=False):
+    def confirm(self, code, *, reviews=False, workbench=False):
         with self._lock:
             if not self._pending() or not self._code:
                 return False
@@ -52,16 +52,17 @@ class Pairing:
                 self._clear()
                 return False
             self._reviews = reviews
-            self._session = self._auth.issue("operator", ttl=TTL)
+            self._workbench = workbench
+            self._session = self._auth.issue("operator", ttl=timedelta(minutes=15) if workbench else TTL)
             self._started = self._code = None
             return True
 
     def _matches(self, key):
         return self._key and key.isascii() and secrets.compare_digest(key, self._key)
 
-    def authorized(self, key, *, reviews=False):
+    def authorized(self, key, *, reviews=False, workbench=False):
         with self._lock:
-            if reviews != self._reviews or not self._matches(key):
+            if workbench != self._workbench or reviews != self._reviews or not self._matches(key):
                 return False
             try:
                 return self._auth.authorize(self._session, "madk") is not None

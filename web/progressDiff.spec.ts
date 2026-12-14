@@ -1,18 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createServer, type ViteDevServer } from "vite";
+import { startLoopback } from "./loopback";
 
 const sample = JSON.parse(readFileSync("samples/progress/stale.json", "utf8"));
 const endpoint = "/v1/projects/madk/progress";
-let server: ViteDevServer;
+let server: Awaited<ReturnType<typeof startLoopback>>;
 let origin: string;
 test.beforeAll(async () => {
-    server = await createServer({
-        server: { host: "127.0.0.1", port: 5198, hmr: false },
-        logLevel: "error",
-    });
-    await server.listen();
-    origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+    server = await startLoopback();
+    origin = server.origin;
 });
 test.afterAll(async () => {
     await server?.close();

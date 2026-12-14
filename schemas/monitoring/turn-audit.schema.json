@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal-confirmed workbench Codex turn audit entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action",
+    "state",
+    "request_id",
+    "revision",
+    "project",
+    "leader",
+    "agent",
+    "assignment",
+    "session",
+    "thread",
+    "turn",
+    "at",
+    "evidence"
+  ],
+  "properties": {
+    "action": {
+      "enum": [
+        "turn_pause",
+        "turn_resume",
+        "turn_append"
+      ]
+    },
+    "state": {
+      "enum": [
+        "confirmed",
+        "accepted",
+        "started",
+        "interrupted",
+        "unverified"
+      ]
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{16}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "leader": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assignment": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1
+    },
+    "thread": {
+      "type": "string",
+      "minLength": 1
+    },
+    "turn": {
+      "type": "string",
+      "minLength": 1
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidence": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

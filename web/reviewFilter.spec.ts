@@ -1,21 +1,17 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createServer, type ViteDevServer } from "vite";
+import { startLoopback } from "./loopback";
 
 const sample = JSON.parse(readFileSync("samples/review/example.json", "utf8"));
-let server: ViteDevServer;
+let server: Awaited<ReturnType<typeof startLoopback>>;
 test.beforeAll(async () => {
-    server = await createServer({
-        server: { host: "127.0.0.1", port: 5210, hmr: false },
-        logLevel: "error",
-    });
-    await server.listen();
+    server = await startLoopback();
 });
 test.afterAll(async () => { await server?.close(); });
 
 for (const width of [1440, 320]) {
     test("精确筛选、清除与刷新后复制 " + width, async ({ page }) => {
-        const origin = server.resolvedUrls!.local[0];
+        const origin = server.origin + "/";
         await page.setViewportSize({ width, height: 900 });
         await page.goto(origin);
         if (width === 320)

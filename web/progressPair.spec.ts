@@ -1,18 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createServer, type ViteDevServer } from "vite";
+import { startLoopback } from "./loopback";
 
 const sample = JSON.parse(readFileSync("samples/progress/stale.json", "utf8"));
 const endpoint = "/v1/projects/madk/progress";
-let server: ViteDevServer;
+let server: Awaited<ReturnType<typeof startLoopback>>;
 let origin: string;
 test.beforeAll(async () => {
-    server = await createServer({
-        server: { host: "127.0.0.1", port: 5201, hmr: false },
-        logLevel: "error",
-    });
-    await server.listen();
-    origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+    server = await startLoopback();
+    origin = server.origin;
 });
 test.afterAll(async () => {
     await server?.close();
@@ -98,7 +94,7 @@ for (const width of [1440, 390, 320]) {
         await expect(page.locator(".gpSource")).toContainText("本地文件");
         await click("申请配对");
         await expect(page.locator(".gpPair b")).toBeVisible();
-        await click("返回模拟工作台");
+        await click("返回工作台");
         await expect.poll(() => calls.at(-1)).toBe("/pair/logout");
         await openView(page, width);
         await expect(page.getByText("申请配对", { exact: true })).toBeVisible();

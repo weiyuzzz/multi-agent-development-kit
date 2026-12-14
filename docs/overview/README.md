@@ -1,101 +1,90 @@
-# 状态总览 · 本地只读快照
+# React 工作台
 
-## 从私有 GitHub 项目生成（#176）
+正式界面为 `web/` 的 React 应用。旧版 `python -m madk_core.overview` 已停止生成 HTML。请停止旧的 watch 进程，妥善处理此前导出的私有文件。新版不读取这些 HTML 文件。
 
-在已安装工具包及 YAML 支持的 Python 3.11+ 环境运行。需要目标私有项目的
-Metadata 和 Contents 读取权限。在受信任终端通过环境注入 `GITHUB_TOKEN`，
-不要在命令行粘贴值、开启 shell 跟踪或把输出写进仓库。已用 GitHub CLI 登录时
-可在下方子 shell 内运行 `export GITHUB_TOKEN="$(gh auth token)"`。
-把 `OWNER/PROJECT` 换成存放 `.madk/` 的项目管理仓库，不能填业务仓库。
+## 启动与授权
+
+安装 Python 包和 YAML 依赖后，在仓库根目录用 Node.js 22.12+ 构建。将只读私有项目仓库的访问令牌通过密钥管理器注入 `GITHUB_TOKEN`。已配置 `MADK_LEADER_PAT` 的环境优先使用该变量。浏览器不需要 GitHub 或 Agent 凭证。
 
 ```sh
-(
-  set -eu
-  umask 077
-  snapshot_dir=$(mktemp -d)
-  python -m madk_core.overview --project-repository OWNER/PROJECT > "$snapshot_dir/index.html"
-  printf '%s\n' "$snapshot_dir/index.html"
-)
+(cd web && npm ci && npm run build)
+python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository weiyuzzz/madk-cloud-leader --business-repository weiyuzzz/multi-agent-development-kit --open
 ```
 
-仅在命令成功后本地打开打印出的 HTML 文件。真实快照含私有 Issue 引用、派单、
-Agent 和关联 Session ID，按私有数据保管。不要启动下方演示服务器、上传文件或公开预览。
-浏览器不会访问 GitHub。页面没有登录、撤回、写操作或自动刷新能力。重新运行生成新快照。
+1. 核对私人终端中显示的项目仓库，输入 `pair`。
+2. 在本机工作台点击「申请工作台配对」。
+3. 在同一终端输入 `confirm-workbench`，核对并输入页面上的八位码。申请窗口为 60 秒。
+4. 点击「读取项目」。授权有效期为 15 分钟。终端输入 `revoke` 可撤销，输入 `quit` 停止服务。浏览器「断开连接」立即清空当前视图。
 
-[正式管理仓库快照核验（#216）](real-snapshot-216.md) 记录了逐项回读方法和脱敏结果。
+每台服务只允许一个配对。重新发起配对会撤销上一次授权。`confirm` 仅授权进度缓存，`confirm-reviews` 仅授权待审报告。旧的 `--live` 参数仍然用于独立的进度同步流程。未指定项目时可使用离线导入。
 
-### 读数与边界
+## 数据边界
 
-- 生成器只允许向 GitHub API 发出 GET，不跟随重定向。确认仓库私有后解析一次 HEAD。
-  项目配置、注册表、派单目录和文件、事件清单及分区均取同一提交。页面标明短 SHA、
-  查询时间和事件条数。它不查询业务 Issue、PR 或 CI。
-- 读取每份派单并比对创建事件、项目、业务库白名单、Worker、分支和点数。注册表用于
-  读取 Agent ID 和成员状态。当前 Leader 和 pending 账号不计入 Worker。页面不嵌入
-  原始注册表、账号标识、凭证摘要、派单目标或事件全文。
-- Active 表示派单记录。多条未结记录并列显示“多条待核对”，不能据此推断实际并发。
-  只使用交接或交付事件明确关联的 Session。注册不代表在线。没有心跳、额度或明确
-  释放证据就显示未知。已交接不等于已合并。交付与对应 Leader 释放事件匹配才显示
-  评审中、已释放。快照不能授权执行。
-- 本期针对手动 GitHub 适配器的事件格式。派单目录须存在、只包含派单 JSON 且少于
-  1000 个条目。访问失败、派单与历史不一致、未支持的派单状态转换等会终止生成，
-  不回退为模拟页面。核对权限及同一提交下的数据后重试。输出文件即使为空也不要发布。
+- 工作台每 30 秒请求一次同源 `GET /v1/workbench`。服务仅绑定本机回环地址。仓库由启动参数指定，浏览器无法切换数据源。
+- 服务读取私有项目的 GitHub HEAD，按完整提交 SHA 读取注册表、事件和派单，复用 monitoring v1 的字段白名单。相同版本复用已校验数据，GitHub 检查间隔至少 25 秒。首次读取及版本变化时需要逐条核对派单。
+- 响应包含 project_id、revision、as_of、checked_at、event_count、workers、assignments、sessions。as_of 表示项目数据生成时间，checked_at 表示最近一次 GitHub 核对时间。如事件时间齐全，activity 提供截至最近核对时刻的 60 个 UTC 分钟计数，含当前未结束的一分钟。浏览器不接收事件正文。断网时显示历史提示，授权失效时清空。
+- 如有本机 Worker Host，可追加 `--host-state-dir /path/to/host`，指向含 worker-host.sqlite3 的独立可信目录。每次读取按项目和成员重新采样，只读打开，未观测到的状态保持未知。页面展示采样时的状态，刷新间隔可能大于心跳期限。Host 在线不能证明任务运行或租约释放。
+- 默认只读。不得将私有页面、截图、配对信息、审计记录或真实快照提交到仓库。
 
-## 合成演示（#28）
+## 核对任务、成员与会话
 
-本地只读演示使用 monitoring v1 和现有的进程内 ReadAPI。所有示例均为合成数据。页面是独立的 HTML 快照，未挂载到 Vite 工作台。没有写接口、真实登录、GitHub 同步、自动刷新或生产部署。
+点击列表行可快速展开，点击「详情」可在右侧抽屉查看记录。也可以从「租约核查」或「Issue 与 PR」中的关联派单进入。抽屉内可以逐层返回，按 Esc 关闭后保留原列表的搜索和筛选条件。
 
-## 启动
+任务与会话必须同时匹配会话编号和成员编号。成员页列出该成员登记的会话与派单，两份列表之间不推断绑定关系。详情随工作台刷新，刷新失败时标明历史数据，记录消失时停止展示旧详情，授权失效时清空。默认仅供核对。只有明确启用下述本机 Codex 控制时，详情页才提供会话操作申请。
 
-在已激活 Python 3.11+ 虚拟环境的仓库根目录执行以下命令。生成目录仅放演示文件。
+## 可选的终端确认管理
+
+仅在私人终端启动时追加 `--manage`，并通过密钥管理器向启动器提供 `MADK_AGENT_CREDENTIAL`。服务会核对当前项目的 Leader 身份、默认分支和版本。浏览器配对后只能提交申请，不能自行批准或写入。
+
+- 「项目管理」可申请暂停或恢复新派单。批准后会直接向**项目管理仓库的 main 分支**提交 `.madk/project.json` 变更，需要对应的仓库写入权限。已有任务和租约保持原状。工作台不会合并业务 PR。
+- 同时指定 `--global-registry /path/to/private-registry` 才能在「成员额度」手工登记。请选择已启用的成员，输入 0 到 100 的整数和浏览器本地时区的未来重置时间。记录写入本机全局目录，共用该账号的成员共享读数。重置时间一到，尚未写入的申请就会失效。
+- 「租约核查」只列出需核对的记录。请根据交付、停工和释放事件判断状态，页面不会自动释放租约。
+
+一次只能等待一笔申请。提交后 120 秒内在启动器终端输入 `apply`，核对目标仓库、版本、操作及参数，确认时输入完整的 `request_id`，其他输入取消。回到工作台刷新查看回执。显示「结果未核实」时，先核查目标仓库或本机记录及状态目录下的 `workbench-audit.jsonl`，不要直接重试。
+
+## 可选的本机 Codex 轮次控制
+
+适用于一个已授权的本机 Codex App Server 正在执行的轮次。需要原客户端保持线程加载，且操作者能够核对项目、派单、会话与实际 Codex 线程的对应关系。工作台不会自动接管桌面应用里的任意对话、启动新线程、连接远程 Worker 或修改租约。
+
+1. 在仓库根目录安装 `python -m pip install -e ".[yaml,control]"`，按上文构建工作台。
+2. 使用已有的、由操作者控制的本机 App Server。测试使用 Codex CLI 0.177.4，服务监听 `ws://127.0.0.1:PORT`，开启 `--ws-auth capability-token --ws-token-file <私有绝对路径>`。只连接可信端口。通过密钥管理器向启动器注入同一令牌 `MADK_CODEX_WS_TOKEN`，不要放在命令行或仓库中。
+3. 从项目记录核对 PROJECT、AGENT、ASSIGNMENT、SESSION，从执行客户端的 `thread/start` 与 `turn/start` 响应或 `thread/read` 取得 THREAD 和当前 TURN。**对应关系由终端操作者指定**。GitHub 登记本身不能证明某个本机线程属于该派单。无法核对时不要绑定。
+4. 在原启动命令追加以下参数（大写项替换为实际值），按上文完成配对。一次只绑定一个轮次。
+
+```text
+--manage --codex-control PORT PROJECT AGENT ASSIGNMENT SESSION THREAD TURN
+```
+
+在「任务看板」或「Codex 会话」打开相应详情，核对「本机 Codex」标识和轮次。项目会话记录与本机观测分别展示。仅对已启用的非 Leader 成员、已登记会话、唯一活跃且尚未交付或释放的派单开放。服务仅接受指定轮次正在执行或由本次启动器中断后仍处于空闲的线程。轮次漂移、身份或版本不符、控制端不可用时停止操作。
+
+每次申请仍需在私人终端输入 `apply` 并核对完整请求，再输入请求编号。等待回执期间不要同时在其他客户端操作同一线程。点击「刷新状态」或等待自动刷新。
+
+| 操作 | 回执依据与限制 |
+| --- | --- |
+| 追加指令 | 最多 500 个单行可打印字符。`turn/steer` 必须返回相同轮次编号。接收不表示任务完成。 |
+| 暂停任务 | 发送 `turn/interrupt`，再读到原轮次为 `interrupted` 且线程空闲。已发生的写入不会撤销，外部进程是否停止需另行核对。 |
+| 继续任务 | 仅允许本次启动器确认中断的轮次。在同一线程用 `turn/start` 开启新轮次，提示先检查已完成操作，再回读新编号与运行状态。可能消耗额度。 |
+
+回执不确定时不会自动重试。请核对原客户端和审计记录。启动器重启会丢失继续权限，需在原客户端由用户处理。每次成功调用都会更换提交票据。工作台的[轮次审计条目](../../schemas/monitoring/turn-audit.schema.json)记录目标、请求编号、操作与回执，不记录票据、令牌或指令正文。指令会显示在确认终端，并可能保留在 Codex 自身会话中。请勿输入凭证。
+
+协议参考 [Codex App Server](https://developers.openai.com/codex/app-server)。
+
+## 业务仓库与项目事件
+
+`--business-repository` 是启动者授权查询的单个业务仓库，必须与该项目配置中登记的全名一致。省略时只读项目仓库。令牌还需要读取业务仓库的 Issues、Pull requests、Checks 和 Commit statuses。请仅在私人终端确认上述仓库的查看权限。每次重新核对项目时同时刷新业务数据，即使管理仓库的提交没有变化。
+
+「Issue 与 PR」按更新时间展示最近 100 条开放记录中的 Issue（过滤 PR）和最多 10 个开放 PR。CI 使用该 PR 的 HEAD 聚合 Checks 和提交状态。未能取得完整证据时显示未知。未出现在清单中的 Issue 可能较旧或已关闭，不能据此解除任务。任务按完整仓库名与 Issue 编号匹配，注册会话仅在派单明确绑定后才显示关联。项目事件只提供最近 30 条中可识别的类型与时间，不提供正文。
+
+## 跨设备心跳
+
+可选功能。需要已有的受信任私有同步目录。不要使用 Git 仓库、公开目录或 web/dist。只有受信任的设备可写入这个目录。报告没有数字签名，不能作为身份验证、派单或释放租约的依据。同步传输和目录权限由部署者管理。每个项目与 Worker 只运行一个发布进程。
+
+在 Worker 上使用实际项目 ID、Agent ID 和包含 worker-host.sqlite3 的本机目录运行以下命令。去掉 `--watch` 可只发布一次。
 
 ```sh
-python -m pip install -e '.[dev,yaml]'
-demo_dir=$(mktemp -d)
-python -m madk_core.overview > "$demo_dir/index.html"
-python -m madk_core.overview --leader > "$demo_dir/leader.html"
-python -m http.server 8765 --bind 127.0.0.1 --directory "$demo_dir"
+python -m madk_core.overview.heartbeat --project multi-agent-development-kit --agent mac --host-state-dir /path/to/host --heartbeat-dir /path/to/private-sync --watch
 ```
 
-打开 [管理员演示](http://127.0.0.1:8765/) 或 [项目负责人演示](http://127.0.0.1:8765/leader.html)。按 Ctrl+C 关闭。两个文件用于同一位本地测试者模拟不同授权，回环地址没有登录保护。不要转发端口或使用真实数据。允许打开本地文件的浏览器也可以直接查看 HTML。
+发布器每 3 秒原子替换对应的[心跳报告](../../schemas/monitoring/heartbeat-report.schema.json)，不修改数据库，不生成新的 Host 心跳。报告只包含版本、项目、Worker、观测与心跳时间、过期阈值和在线状态。
 
-## 复核路径
-
-1. 管理员选择 atlas。预期 6 个派单，其中执行中 2、受阻 1、预留 1，在线 Worker 4/6。受阻、待交接、未知会话或 Worker 心跳过期任一出现即显示“需关注”。这些计数可能重叠。没有记录时显示“暂无数据”。“已采集”仅表示有记录且未触发上述提醒。
-2. 选择“受阻派单”，队列只剩 demo/atlas#88。用 Tab 聚焦行，按 Enter 展开 run-2，确认心跳已过期。状态菜单可切到“已预留”。展开 codex-01 可见派单、心跳和示例额度。心跳满五分钟时在线情况按未知处理，不能据此释放租约。查询时间不代表同步时间。
-3. 切换到空项目 orbit，再回到 atlas。筛选和展开状态重置。负责人页面只含 atlas，源文件中也没有 orbit。
-4. [桌面 1360](1360.png) · [手机 390](390.png) · [窄屏 320](320.png)。截图取自 Debian Chromium 156 的模拟视口。
-
-## 授权与边界
-
-可信调用方将独立的快照、授权会话和候选项目交给 `render(api, session, projects)`。ReadAPI 在每次 GET 时校验项目权限。拒绝、冲突或计数不一致时整页生成失败。调用方应保证同一轮查询使用不可变数据。页面不会携带会话句柄。已导出的内容无法通过注销远程收回。角色开关只选择测试夹具，不能用于生产认证。
-
-页面的查询时刻固定，所有在线状态均指查询当时。没有新数据时须重新生成。未提供的额度来源、观测时间和同步时间均明确标为未知。业务 Issue 和 PR 状态以 GitHub 为准。
-
-## 测试
-
-```sh
-python -m pip install playwright
-python -m pytest -q tests/overview tests/test_overview_github.py
-python -m pytest -q -m 'not live'
-```
-
-浏览器测试需要 PATH 上的 chromium 和 Python Playwright。缺少任一时跳过该项。测试只在随机回环端口提供合成页面，检查键盘、窄屏、筛选、切换、空状态及交互期间无网络请求。其余测试覆盖角色隔离、撤销、查询中途过期、冲突拒绝和字段投影。
-
-## 实时刷新与写操作（第一期）
-
-页面侧支持定时刷新、额度暂停提示与写操作入口；写接口本身是本地回环服务，页面不内嵌凭证。
-
-```sh
-# 定时重新生成快照到文件（原子替换），页面每 30 秒自动刷新
-python -m madk_core.overview --project-repository OWNER/REPO \
-  --refresh-seconds 30 --watch 30 --output "$demo_dir/index.html"
-
-# 启用写操作入口（暂停/恢复派单、登记额度），仅允许 http 回环地址
-python -m madk_core.overview --refresh-seconds 30 \
-  --write-base-url http://127.0.0.1:8766 > "$demo_dir/index.html"
-```
-
-- `--refresh-seconds`：页面定时重载间隔，0 关闭，范围 5–3600。
-- `--watch SECONDS --output FILE`：进程定时重新生成快照并原子替换文件。
-- `--write-base-url`：本地回环写接口源站；非回环、带凭证或路径的地址会被拒绝。写操作提交前有确认框，POST JSON 到 `/pause`、`/resume`、`/quota`。
-- 剩余额度 ≤15% 时 Worker 行显示「建议暂停派单」；额度未知提示人工核实。提示仅展示，不自动暂停。
+在工作台启动命令追加 `--heartbeat-dir /path/to/private-sync`，填入本机对应的同步路径。工作台只读注册表中的成员，优先本机观测。未来时间、跨项目、过期或无效记录不会计为在线。同步报告最长有效期 300 秒，实际采用更短的 Host 阈值。页面按秒检查过期，获取新观测仍按 30 秒的工作台周期。若同步慢于 Host 阈值，页面会出现未知状态。

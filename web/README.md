@@ -1,8 +1,10 @@
-# MADK 中文监控原型（#49）
+# MADK React 工作台
 
-仅在内存中模拟，刷新浏览器重置。无认证、外部请求或真实控制。项目筛选不提供权限隔离。趋势线、时间与额度均为虚构样例。日志每五秒模拟一次心跳，暂停接收不影响任务。
+正式入口默认使用只读项目数据，支持成员、派单、会话、交接和本机 Host 观测。另有独立的离线导入、GitHub 进度与待审报告。详见[构建、启动与终端配对](../docs/overview/README.md)。
 
-## 本地运行
+## 开发演示
+
+仅开发服务器的 `/?demo=1` 使用 Demo.tsx 和 data.ts。下列演示交互和截图仅适用于这个地址。生产构建不提供演示入口，未连接时不回退到样例。
 
 在 web 目录使用 Node.js 22.12+（验证版本 24）运行：
 
@@ -11,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-打开 Vite 输出的本地地址。执行 npm run build 做类型检查和生产构建。运行 npm test 验证 Chromium 交互，默认使用 /usr/bin/chromium，可用 CHROMIUM_PATH 指定本地浏览器。CAPTURE=1 npm test 会更新截图。
+打开 Vite 输出的本地地址。执行 npm run build 做类型检查和生产构建。运行 npm test 验证 Chromium 交互，可用 CHROMIUM_PATH 指定本地浏览器。未指定时优先使用 /usr/bin/chromium，否则使用 Playwright 管理的 Chromium（首次运行前执行 `npx playwright install chromium`）。CAPTURE=1 npm test 会更新截图。
 
 [桌面](screenshots/1440.png) · [平板](screenshots/820.png) · [手机](screenshots/390.png)
 
@@ -19,7 +21,7 @@ npm run dev
 
 ## 后续接口建议（#27 / #28，路径待定）
 
-data.ts 中 Provider.load 返回初始模型。真实接入需将静态目录、测试证据与模拟时间也改为服务端数据，并用服务端命令和回执替换 main.tsx 中的本地变更。
+data.ts 中 Provider.load 返回初始模型。真实接入需将静态目录、测试证据与模拟时间也改为服务端数据，并用服务端命令和回执替换 Demo.tsx 中的本地变更。
 
 | 接口 | 需要的数据或行为 |
 | --- | --- |
@@ -34,7 +36,7 @@ data.ts 中 Provider.load 返回初始模型。真实接入需将静态目录、
 
 服务端须校验权限、幂等键和预期版本，冲突时重新读取 GitHub 事实。真实身份管理、注册、设备控制和首次接管流程留给后续集成。
 
-## 第二轮监控台
+## 第二轮监控台演示
 
 [设计规范](DESIGN.md) · [改版前](screenshots/before.png) · [前后对照](screenshots/comparison.png) · [深色总览](screenshots/dark.png) · [执行者](screenshots/workers.png) · [看板](screenshots/board.png) · [会话](screenshots/session.png) · [审批](screenshots/approval.png) · [回执](screenshots/receipt.png)
 

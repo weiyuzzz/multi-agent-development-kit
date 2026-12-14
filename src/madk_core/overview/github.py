@@ -2,13 +2,15 @@
 
 import json
 import re
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from ..enums import EventType
 from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet
 from ..github_client import GitHubClient
 from ..web_access import Authority, Grant, ReadAPI
-from . import render
+from . import project_data
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -164,7 +166,20 @@ def _project(config, registry, packets, events):
     }
 
 
-def github_page(client, repository, live=None):
+def _activity(events):
+    """Export only minute counts. Missing timestamps must not imply zero activity."""
+    counts = Counter()
+    for event in events:
+        if not event.get("recorded_at"):
+            return None
+        stamp = datetime.fromisoformat(event["recorded_at"])
+        if stamp.tzinfo is None:
+            return None
+        counts[int(stamp.timestamp() // 60)] += 1
+    return dict(counts)
+
+
+def github_snapshot(client, repository, previous=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository):
         raise ValueError("Expected owner/repository")
     adapter = GitHubProjectAdapter(client, repository)
@@ -172,6 +187,8 @@ def github_page(client, repository, live=None):
     revision = client.get_json(f"/repos/{repository}/commits/HEAD")["sha"]
     _check(re.fullmatch(r"[0-9a-f]{40}", revision))
     adapter.project_branch = revision
+    if previous and previous["revision"] == revision:
+        return previous
     config = adapter.load_project_config()
     registry = adapter.load_agents_registry()
     events = adapter.read_events()
@@ -183,13 +200,21 @@ def github_page(client, repository, live=None):
     authority.provision("export", Grant("admin", frozenset({project})))
     session = authority.issue("export", ttl=timedelta(minutes=1))
     try:
-        return render(
-            ReadAPI(authority, snapshot),
-            session,
-            [project],
+        data = project_data(ReadAPI(authority, snapshot), session, [project])[project]
+        dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
+        return dict(
+            data,
             revision=revision,
             event_count=len(events),
-            live=live,
+            activity=_activity(events),
+            repositories=[r["full_name"] for r in config["repositories"]],
+            paused=dispatch if type(dispatch) is bool else None,
+            leader=config["leader"]["agent_id"],
+            recent=[
+                {"type": e["event_type"], "time": datetime.fromisoformat(e["recorded_at"]).isoformat()}
+                for e in reversed(events[-30:])
+                if e.get("recorded_at") and e["event_type"] in EventType._value2member_map_
+            ],
         )
     finally:
         authority.logout(session)

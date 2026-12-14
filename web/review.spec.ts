@@ -66,7 +66,7 @@ for (const width of [1440, 390, 320]) {
         });
         await expect(page.locator(".rvMeta")).toContainText("总数未知");
         expect(requests).toEqual([]);
-        await page.getByText("返回模拟工作台").click();
+        await page.getByText("返回工作台").click();
         await expect(page.locator(".rv")).toHaveCount(0);
     });
 }

@@ -55,7 +55,7 @@ for (const width of [1440, 390, 320]) {
             page.getByText("这份快照中没有执行者记录。"),
         ).toBeVisible();
         expect(requests).toEqual([]);
-        await page.getByText("返回模拟工作台").click();
+        await page.getByText("返回工作台").click();
         await expect(page.locator("h1")).toHaveText("运行总览");
     });
 }
@@ -64,13 +64,11 @@ test("拒绝错误文件并保留有效结果", async ({ page }) => {
     const doc = JSON.parse(readFileSync("samples/online.json", "utf8"));
     const row = doc.data[0];
     async function send(text: string) {
-        await page
-            .locator("input[type=file]")
-            .setInputFiles({
-                name: "test.json",
-                mimeType: "application/json",
-                buffer: Buffer.from(text),
-            });
+        await page.locator("input[type=file]").setInputFiles({
+            name: "test.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(text),
+        });
         await expect(page.getByRole("alert")).toBeVisible();
     }
     await send("{");
@@ -122,13 +120,11 @@ test("历史快照保守降级并支持无 Host 的多条记录", async ({ page 
         },
     ];
     const response = { ...doc, data, as_of: "2023-11-14T22:13:30.000001Z" };
-    await page
-        .locator("input[type=file]")
-        .setInputFiles({
-            name: "multi.json",
-            mimeType: "application/json",
-            buffer: Buffer.from(JSON.stringify(response)),
-        });
+    await page.locator("input[type=file]").setInputFiles({
+        name: "multi.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(response)),
+    });
     await expect(page.locator("article strong")).toHaveText([
         "未知 · 心跳过期",
         "未知 · 心跳过期",
@@ -137,9 +133,9 @@ test("历史快照保守降级并支持无 Host 的多条记录", async ({ page 
         "已停止",
     ]);
     await expect(page.locator(".snapshot.dark")).toBeVisible();
-    await page.getByText("返回模拟工作台").click();
+    await page.getByText("返回工作台").click();
     await page.getByRole("button", { name: "切换菜单" }).click();
-    await page.getByText("导入快照").click();
+    await page.getByRole("button", { name: "导入快照", exact: true }).click();
     await expect(page.locator("article")).toHaveCount(0);
     await expect(page.getByLabel("预期项目 ID")).toHaveValue("");
 });

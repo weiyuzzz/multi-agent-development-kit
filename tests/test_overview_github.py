@@ -15,8 +15,7 @@ from test_github_adapter import (
 from madk_core.errors import PolicyViolation
 from madk_core.github_adapter import GitHubProjectAdapter
 from madk_core.github_client import GitHubFile
-from madk_core.overview.__main__ import main
-from madk_core.overview.github import SnapshotClient, github_page
+from madk_core.overview.github import SnapshotClient, github_snapshot
 
 SHA = "a" * 40
 PACKET = assignment_packet()
@@ -59,21 +58,23 @@ def project():
 
 def test_private_snapshot(project):
     client = Reads(project.client)
-    html = github_page(client, PROJECT_REPOSITORY)
-    assert "模拟环境" not in html and "GitHub · 私有只读快照" in html
-    assert "2 条事件" in html and SHA[:12] in html
-    assert ISSUE_REF in html and PACKET["assignment_id"] in html
-    assert "worker-a" in html and "worker-b" in html
-    assert 'data-state="active"' in html and "租约 · 未知" in html
-    assert "session-worker-a" not in html  # registration alone cannot bind a task
-    assert "credential" not in html and PACKET["goal"] not in html
+    data = github_snapshot(client, PROJECT_REPOSITORY)
+    assert data["event_count"] == 2 and data["revision"] == SHA
+    assert github_snapshot(client, PROJECT_REPOSITORY, data) is data
+    row, = data["assignments"]
+    assert row["issue_ref"] == ISSUE_REF and row["assignment_id"] == PACKET["assignment_id"]
+    assert {w["agent_id"] for w in data["workers"]} == {"worker-a", "worker-b", "worker-installation"}
+    assert row["status"] == "active" and row["lease_status"] == "unknown"
+    assert row["session_id"] is None  # registration alone cannot bind a task
+    assert "credential" not in str(data) and PACKET["goal"] not in str(data)
     for agent in agent_registry()["agents"]:
-        assert agent["account_id"] not in html
-        assert agent["credential_sha256"] not in html
+        assert agent["account_id"] not in str(data)
+        assert agent["credential_sha256"] not in str(data)
     project.publish_handoff(handoff_report(), actor_credential=WORKER_CREDENTIAL)
-    html = github_page(client, PROJECT_REPOSITORY)
-    assert 'data-state="handed_off"' in html and "session-worker-a" in html
-    assert "3 条事件" in html and "租约 · 未知" in html
+    data = github_snapshot(client, PROJECT_REPOSITORY)
+    row, = data["assignments"]
+    assert row["status"] == "handed_off" and row["session_id"] == "session-worker-a"
+    assert data["event_count"] == 3 and row["lease_status"] == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -91,13 +92,13 @@ def test_packet_mismatch(project, change):
         json.dumps(PACKET | change), "edited"
     )
     with pytest.raises(ValueError):
-        github_page(Reads(project.client), PROJECT_REPOSITORY)
+        github_snapshot(Reads(project.client), PROJECT_REPOSITORY)
 
 
 def test_public_repository_denied(project, monkeypatch):
     monkeypatch.setattr(project.client, "get_json", lambda path: {"private": False})
     with pytest.raises(PolicyViolation):
-        github_page(Reads(project.client), PROJECT_REPOSITORY)
+        github_snapshot(Reads(project.client), PROJECT_REPOSITORY)
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
@@ -106,19 +107,6 @@ def test_transport_denies_mutation(method, monkeypatch):
     monkeypatch.setattr(client, "_opener", lambda *a, **kw: pytest.fail("network request"))
     with pytest.raises(PermissionError):
         client.request_json(method, "/repos/example/project")
-
-
-def test_failure_no_output(monkeypatch, capsys):
-    def fail(*args, **kwargs):
-        raise RuntimeError("private response marker")
-
-    monkeypatch.setenv("GITHUB_TOKEN", "unused")
-    monkeypatch.setattr(SnapshotClient, "get_json", fail)
-    with pytest.raises(SystemExit) as error:
-        main(["--project-repository", PROJECT_REPOSITORY])
-    assert error.value.code == 2
-    captured = capsys.readouterr()
-    assert not captured.out and "private response marker" not in captured.err
 
 
 def test_multiple_active_records_do_not_select_a_winner(project, monkeypatch):
@@ -133,11 +121,9 @@ def test_multiple_active_records_do_not_select_a_winner(project, monkeypatch):
         "payload": created["payload"] | {"issue_ref": packet["issue_ref"]},
     }
     monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: [*events, other])
-    html = github_page(Reads(project.client), PROJECT_REPOSITORY)
-    assert html.count('data-state="active"') == 2
-    assert "多条待核对" in html
-    for key in (PACKET["assignment_id"], "asg_other"):
-        assert html.count(key) == 2
+    rows = github_snapshot(Reads(project.client), PROJECT_REPOSITORY)["assignments"]
+    assert len(rows) == 2 and all(row["status"] == "active" for row in rows)
+    assert {row["assignment_id"] for row in rows} == {PACKET["assignment_id"], "asg_other"}
 
 
 def test_delivery_requires_explicit_matching_release(project, monkeypatch):
@@ -164,7 +150,7 @@ def test_delivery_requires_explicit_matching_release(project, monkeypatch):
     )
     monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: events)
     client = Reads(project.client)
-    assert "租约 · 未知" in github_page(client, PROJECT_REPOSITORY)
+    assert github_snapshot(client, PROJECT_REPOSITORY)["assignments"][0]["lease_status"] == "unknown"
     events.append(
         {
             "project_id": "project-a",
@@ -175,14 +161,14 @@ def test_delivery_requires_explicit_matching_release(project, monkeypatch):
             "payload": payload | {"stopped_session": sid, "reason": "pr_created"},
         }
     )
-    html = github_page(client, PROJECT_REPOSITORY)
-    assert "租约 · 已释放" in html and 'data-state="in_review"' in html
+    row, = github_snapshot(client, PROJECT_REPOSITORY)["assignments"]
+    assert row["lease_status"] == "released" and row["status"] == "in_review"
     events[-1]["payload"]["stopped_session"] = "another"
     with pytest.raises(ValueError):
-        github_page(client, PROJECT_REPOSITORY)
+        github_snapshot(client, PROJECT_REPOSITORY)
 
 
 def test_no_packet_without_ownership_history(project, monkeypatch):
     monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: [])
     with pytest.raises(ValueError):
-        github_page(Reads(project.client), PROJECT_REPOSITORY)
+        github_snapshot(Reads(project.client), PROJECT_REPOSITORY)

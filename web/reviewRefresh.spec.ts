@@ -1,18 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createServer, type ViteDevServer } from "vite";
+import { startLoopback } from "./loopback";
 
 const sample = JSON.parse(readFileSync("samples/review/example.json", "utf8"));
 const endpoint = "/v1/projects/madk/reviews";
-let server: ViteDevServer;
+let server: Awaited<ReturnType<typeof startLoopback>>;
 let origin: string;
 test.beforeAll(async () => {
-    server = await createServer({
-        server: { host: "127.0.0.1", port: 5203, hmr: false },
-        logLevel: "error",
-    });
-    await server.listen();
-    origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+    server = await startLoopback();
+    origin = server.origin;
 });
 test.afterAll(async () => {
     await server?.close();
@@ -120,7 +116,7 @@ for (const width of [1440, 390, 320]) {
         await expect(page.locator(".rvPair")).toContainText("已退出");
         await button("申请待审配对").click();
         await expect(refresh).toBeVisible();
-        await button("返回模拟工作台").click();
+        await button("返回工作台").click();
         await expect.poll(() => logouts).toBe(2);
         expect(valid).toBe(true);
     });
