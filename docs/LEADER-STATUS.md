@@ -92,15 +92,15 @@ The last two are UTC times. At reset, record a new observation. Neither reset
 nor an improved reading clears a user pause or changes a lease. Invalid local
 records fail the query without printing their contents.
 
-## Synced quota summaries
+## Scheduling suggestions
 
-When summaries are synced into the management repository (see
-[GLOBAL-REGISTRY.md](GLOBAL-REGISTRY.md#sync-quota-summaries-to-the-management-repository)),
-point Leader status at the checked-out directory instead of a local registry:
-
-```sh
-madk github leader-status --project-repository OWNER/PROJECT --quota-snapshot path/to/project/.madk/quota
-```
-
-Expiry and conflict are re-evaluated at read time; stale summaries degrade to
-`verify` hints and never authorize dispatch or lease changes.
+With `--global-registry`, the output also carries a read-only `scheduling`
+section derived from the visible Worker rows and their quota hints:
+`available` ranks enabled, idle Workers by remaining quota; `pause` lists
+Workers at or below the 15% threshold; `verify` lists missing, expired or
+conflicting readings (never treated as capacity); `busy` and `unavailable`
+explain exclusions; `reassign` suggests a ranked replacement for a paused
+Worker's active or reserved assignment, or states `no_available_worker`.
+`truncated` warns that omitted Worker rows were not considered. Suggestions
+never authorize dispatch, pause, resume or reassignment, and never clear a
+user pause.

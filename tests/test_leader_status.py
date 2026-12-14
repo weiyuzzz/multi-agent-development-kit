@@ -259,6 +259,9 @@ def test_manual_quota_scoped_read_only(tmp_path, query, remaining, hint):
     assert quota["hint"] == hint and quota["remaining_percent"] == remaining
     assert quota["reset_at"] == "2099-01-01T00:00:00.000000Z"
     assert idle["quota"] == other["quota"] == {"state": "unknown", "hint": "verify"}
+    scheduling = result["scheduling"]
+    assert scheduling["execution_authorized"] is False and not scheduling["truncated"]
+    assert {row["worker"] for row in scheduling["verify"]} == {idle["worker"], other["worker"]}
     registry.record_quota(
         account_id="codex-worker-account",
         remaining=80,
