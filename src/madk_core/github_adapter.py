@@ -990,7 +990,7 @@ class GitHubProjectAdapter:
             raise PolicyViolation(
                 "Authenticated Assignment Packets must name preferred_worker_agent_id"
             )
-        self._registered_agent(registry, worker_id)
+        worker = self._registered_agent(registry, worker_id)
         if worker_id == leader_id and config["leader"]["mode"] == "manager_only":
             raise PolicyViolation(
                 "Leader cannot receive Worker assignments unless Leader-as-Worker mode is authorized"
@@ -1029,18 +1029,23 @@ class GitHubProjectAdapter:
             delivery.guard_transition(event.to_dict(), history)
         plan = config["policies"].get("dispatch")
 
-        def check_config():
+        def check_authority():
             if self.load_project_config() != config:
                 raise ConflictError("Project plan changed during dispatch")
+            current_actor, current_registry = self._authenticate_actor(actor_credential, actor_id)
+            current_worker = self._registered_agent(current_registry, worker_id)
+            if current_actor != actor or current_worker != worker:
+                raise ConflictError("Leader or Worker binding changed during dispatch")
 
         def check(current):
-            check_config()
+            check_authority()
             if plan is not None:
                 planning.check_dispatch(plan, packet, current)
 
         if plan is not None:
             planning.check_dispatch(plan, packet, history)
         revision = self._append_event(event.to_dict(), guard=check)
+        check_authority()
         assignment_path = f".madk/assignments/{assignment_id}.json"
         self._write_immutable_json(
             assignment_path, packet, f"Record MADK assignment {assignment_id}"
@@ -1049,7 +1054,7 @@ class GitHubProjectAdapter:
         marker = f"<!-- madk:assignment:{assignment_id} -->"
         comment_body = _render_marked_document(marker, "MADK Assignment Packet", packet)
         comment_id, created, comment_report = self._ensure_issue_comment(
-            issue_ref, marker, comment_body, before_post=check_config
+            issue_ref, marker, comment_body, before_post=check_authority
         )
         return {
             "assignment_id": assignment_id,

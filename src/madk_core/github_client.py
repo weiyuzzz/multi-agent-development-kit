@@ -12,12 +12,19 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .errors import ConflictError, MadkError, NotFoundError
 
 _DEFAULT_API_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """A credentialed request is valid only for the selected API endpoint."""
+
+    def redirect_request(self, *args):
+        return None
 
 
 class GitHubApiError(MadkError):
@@ -68,14 +75,19 @@ class GitHubClient:
         if not isinstance(token, str) or not token.strip():
             raise ValueError("A GitHub token is required")
         parsed = urlsplit(api_base_url)
-        if parsed.scheme not in {"https", "http"} or not parsed.netloc:
-            raise ValueError("api_base_url must be an absolute HTTP(S) URL")
+        if (
+            parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.query or parsed.fragment
+        ):
+            raise ValueError("Expected an HTTPS GitHub API base without credentials, query or fragment")
+        if not token.strip().isascii() or any(not 33 <= ord(c) <= 126 for c in token.strip()):
+            raise ValueError("Invalid GitHub token format")
         if timeout <= 0:
             raise ValueError("timeout must be greater than zero")
         self._token = token.strip()
         self.api_base_url = api_base_url.rstrip("/")
         self.timeout = timeout
-        self._opener = opener or urlopen
+        self._opener = opener or build_opener(NoRedirect()).open
 
     def request_json(
         self,
@@ -110,44 +122,31 @@ class GitHubClient:
                     status = response.getcode()
                 raw_body = response.read()
         except HTTPError as exc:
-            raw_body = exc.read()
-            self._raise_http_error(
-                method=method.upper(),
-                path=path,
-                status=exc.code,
-                raw_body=raw_body,
-            )
-        except URLError as exc:
+            status = exc.code
+            exc.close()
+            raw_body = b""
+        except TimeoutError:
             raise GitHubApiError(
-                f"GitHub transport failed for {method.upper()} {path}: {exc.reason}",
-                method=method.upper(),
-                path=path,
-            ) from exc
-        except TimeoutError as exc:
+                "GitHub request timed out", method=method.upper(), path=path
+            ) from None
+        except URLError:
             raise GitHubApiError(
-                f"GitHub request timed out for {method.upper()} {path}",
-                method=method.upper(),
-                path=path,
-            ) from exc
+                "GitHub transport failed", method=method.upper(), path=path
+            ) from None
 
         if status < 200 or status >= 300:
-            self._raise_http_error(
-                method=method.upper(),
-                path=path,
-                status=status,
-                raw_body=raw_body,
-            )
+            self._raise_http_error(method=method.upper(), path=path, status=status)
         if not raw_body:
             return None
         try:
             return json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError):
             raise GitHubApiError(
                 f"GitHub returned a non-JSON response for {method.upper()} {path}",
                 status_code=status,
                 method=method.upper(),
                 path=path,
-            ) from exc
+            ) from None
 
     def get_json(self, path: str, *, params: dict[str, str | int] | None = None) -> Any:
         return self.request_json("GET", path, params=params)
@@ -218,18 +217,9 @@ class GitHubClient:
         method: str,
         path: str,
         status: int,
-        raw_body: bytes,
     ) -> None:
-        detail = ""
-        try:
-            decoded = json.loads(raw_body.decode("utf-8"))
-            if isinstance(decoded, dict) and isinstance(decoded.get("message"), str):
-                detail = decoded["message"]
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            pass
-        summary = f"GitHub API returned HTTP {status} for {method} {path}"
-        if detail:
-            summary = f"{summary}: {detail}"
+        # Keep structured routing fields, never forward provider diagnostics.
+        summary = f"GitHub API returned HTTP {status} for {method}"
         if status == 404:
             raise NotFoundError(summary)
         if status in {409, 422}:

@@ -35,6 +35,8 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if not isinstance(registry, dict):
         return ["Agent Registry must be an object"]
+    if set(registry) - {"schema_version", "agents"}:
+        errors.append("Agent Registry contains unsupported fields")
     if registry.get("schema_version") != "1.0":
         errors.append("Agent Registry schema_version must be '1.0'")
     agents = registry.get("agents")
@@ -50,13 +52,13 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
             continue
         unknown = set(agent) - _ALLOWED_AGENT_FIELDS
         if unknown:
-            errors.append(f"{prefix} contains unsupported fields: {', '.join(sorted(unknown))}")
+            errors.append(f"{prefix} contains unsupported fields")
 
         agent_id = agent.get("agent_id")
         if not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
             errors.append(f"{prefix}.agent_id must be a safe non-empty identifier")
         elif agent_id in seen_ids:
-            errors.append(f"{prefix}.agent_id is duplicated: {agent_id}")
+            errors.append(f"{prefix}.agent_id is duplicated")
         else:
             seen_ids.add(agent_id)
 
@@ -86,7 +88,7 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
             )
 
         github_login = agent.get("github_login")
-        if github_login is not None and (
+        if "github_login" in agent and (
             not isinstance(github_login, str) or not github_login.strip()
         ):
             errors.append(f"{prefix}.github_login must be a non-empty string when supplied")
@@ -102,11 +104,11 @@ def validate_agents_registry(registry: dict[str, Any]) -> list[str]:
         else:
             seen_credentials.add(digest)
 
-        if agent.get("status") not in {"enabled", "disabled", "pending"}:
+        if agent.get("status") not in ("enabled", "disabled", "pending"):
             errors.append(f"{prefix}.status must be 'pending', 'enabled' or 'disabled'")
 
         display_name = agent.get("display_name")
-        if display_name is not None and (
+        if "display_name" in agent and (
             not isinstance(display_name, str) or not display_name.strip()
         ):
             errors.append(f"{prefix}.display_name must be a non-empty string when supplied")

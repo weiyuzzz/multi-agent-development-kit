@@ -329,3 +329,45 @@ def test_worker_context_includes_explicit_delivery_repository(tmp_path):
                      issue=packet["issue_ref"], assignment_id=packet["assignment_id"])
     assert result["task"]["delivery_repository"] == REPO
     assert not result["execution_authorized"]
+
+
+@pytest.mark.parametrize("agent", ["leader-a", "worker-a"])
+@pytest.mark.parametrize("phase", ["before_event", "before_packet", "before_comment"])
+def test_dispatch_rechecks_agent_eligibility(monkeypatch, agent, phase):
+    client = FakeGitHubClient()
+    install(client, project())
+    adapter = GitHubProjectAdapter(client, REPO)
+    packet = assignment_packet()
+    path = ".madk/assignments/" + packet["assignment_id"] + ".json"
+
+    def disable():
+        key = REPO, ".madk/agents.json"
+        registry = json.loads(client.files[key].content)
+        entry = next(a for a in registry["agents"] if a["agent_id"] == agent)
+        entry["status"] = "disabled"
+        client.files[key] = GitHubFile(json.dumps(registry), "changed")
+
+    append = adapter._append_event
+    save = adapter._write_immutable_json
+
+    def record(*args, **kwargs):
+        if phase == "before_event":
+            disable()
+        result = append(*args, **kwargs)
+        if phase == "before_packet":
+            disable()
+        return result
+
+    def write(destination, *args, **kwargs):
+        result = save(destination, *args, **kwargs)
+        if phase == "before_comment" and destination == path:
+            disable()
+        return result
+
+    monkeypatch.setattr(adapter, "_append_event", record)
+    monkeypatch.setattr(adapter, "_write_immutable_json", write)
+    with pytest.raises(PolicyViolation, match="disabled"):
+        adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    assert len(adapter.read_events()) == int(phase != "before_event")
+    assert ((REPO, path) in client.files) == (phase == "before_comment")
+    assert not client.comments

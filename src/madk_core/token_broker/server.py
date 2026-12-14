@@ -10,22 +10,17 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Lock
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, build_opener
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 from ..errors import NotFoundError
-from ..github_client import GitHubApiError, GitHubClient, GitHubConflictError
+from ..github_client import GitHubApiError, GitHubClient, GitHubConflictError, NoRedirect
 from . import BUSINESS, PROJECT, Denied, Installation, _id
 
 LOG = logging.getLogger(__name__)
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def _client(value):
-    opener = build_opener(ProxyHandler({}), HTTPSHandler(), _NoRedirect())
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(), NoRedirect())
     return GitHubClient(value, opener=opener.open)
 
 
