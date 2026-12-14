@@ -2,8 +2,9 @@
 
 from datetime import UTC, datetime
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 
+from ..heartbeat import unix_utc
 from ..monitoring.host import host_fields
 from ..worker_host.store import HostControl, StateStore
 from .business import business_status
@@ -83,7 +84,9 @@ def with_local_hosts(snapshot, directory):
     for row in snapshot["workers"]:
         status = HostControl(store, snapshot["project_id"], row["agent_id"]).status()
         if status["heartbeat_at"] is not None:
-            fields = host_fields(dict(row, host=status), datetime.now(UTC))
+            # HostControl samples Unix seconds. On Windows datetime.now() can
+            # truncate the same clock tick one microsecond below unix_utc().
+            fields = host_fields(dict(row, host=status), unix_utc(time()))
             # Never return Host task identities, paths or receipts.
             row = dict(
                 row,

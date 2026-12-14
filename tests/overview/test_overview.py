@@ -85,6 +85,32 @@ def test_local_host_samples_are_read_only_and_scoped(tmp_path):
         db.execute("DELETE FROM workers")
 
 
+def test_host_same_tick_rounding_preserves_freshness(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from madk_core.overview import source
+    from madk_core.worker_host import store
+
+    # A shared Windows clock tick rounds up in Unix time and down in datetime.now.
+    tick = 1_800_000_000.0000007
+    truncated = datetime.fromtimestamp(int(tick), UTC)
+    monkeypatch.setattr(source, "datetime", SimpleNamespace(now=lambda tz: truncated))
+    monkeypatch.setattr(source, "time", lambda: tick)
+    monkeypatch.setattr(store, "time", SimpleNamespace(time=lambda: tick))
+    snapshot = {"project_id": "a", "workers": [{"project_id": "a", "agent_id": "one"}]}
+    state = store.StateStore(tmp_path)
+    with state.write() as db:
+        db.execute(
+            "INSERT INTO workers(project,worker,running,heartbeat) VALUES ('a','one',1,?)",
+            (tick,),
+        )
+    row = source.with_local_hosts(snapshot, tmp_path)["workers"][0]
+    assert row["availability"] == "online"
+    assert row["freshness"] == "fresh"
+    monkeypatch.setattr(source, "time", lambda: tick - 1)
+    assert source.with_local_hosts(snapshot, tmp_path)["workers"][0]["freshness"] == "unknown"
+
+
 def test_activity_window_tracks_check_time_and_excludes_payload(monkeypatch):
     from madk_core.overview import source
     from madk_core.overview.github import _activity
