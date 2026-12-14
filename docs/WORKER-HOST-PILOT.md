@@ -1,6 +1,53 @@
 # Worker 常驻服务试点（#52）
 
-Worker Host 是通用的前台常驻 Python 进程，可由操作者留在终端或交给本地进程管理器。一个实例使用指定项目和 Worker 身份，仅观察本机 SQLite 中的模拟分配。模拟执行器每次轮询推进一个计数，并为任务创建独立目录。空闲期间只更新心跳。本试点沿用 MADK 的项目及身份边界、活跃和预留容量、Unknown 状态约定，未来的真实执行和远程交互单独评审。
+Worker Host 是通用的前台常驻 Python 进程，可由操作者留在终端或交给本地进程管理器。一个实例使用指定项目和 Worker 身份，默认观察本机 SQLite 中的模拟分配。模拟执行器每次轮询推进一个计数，并为任务创建独立目录。空闲期间只更新心跳。本试点沿用 MADK 的项目及身份边界、活跃和预留容量、Unknown 状态约定，真实执行仍需单独授权。
+
+## 轮询 GitHub 派单并在执行前停下（#190）
+
+在受信任终端使用已登记 Worker 的身份。无头环境沿用已安全注入的
+`GITHUB_TOKEN` 和 `MADK_AGENT_CREDENTIAL`，原生设备可追加 `--device WORKER_ID`。
+不要把凭证写入参数、状态目录或回执。下例在前台运行，可用 Ctrl+C 停止。
+
+~~~sh
+madk github auto-claim --project-repository OWNER/PROJECT
+madk github auto-claim --project-repository OWNER/PROJECT --dry-run --rounds 3 --interval 120
+madk github auto-claim --project-repository OWNER/PROJECT --claim --state-dir ../private-host
+~~~
+
+默认 dry-run 只读取 GitHub，不创建本机状态、不消耗 `github poll` 的提醒游标。
+默认一轮，最多 30 轮，仅空闲时等待下一轮，间隔 60 至 3600 秒，默认 120 秒。
+每轮在项目默认分支的固定提交上核对身份、当前 Leader、配置、事件、派单文件、
+开放 Issue 和唯一匹配的派单评论。要求显式有效的 dispatch 计划。
+仅考虑派给本人的新 Active 派单。发现同账号并行 Active、项目版本变动、
+证据不一致或本机认领冲突时拒绝认领，退出码 2。遇到失败先复核再重试。
+
+每轮输出一行[本地回执](auto-claim-receipt.schema.json)。有任务的回执包含派单 ID、
+Issue 和 Packet 摘要，始终保持 `executed=false`、`execution_authorized=false`。
+
+| status | 操作 |
+| --- | --- |
+| idle | 无可认领通知，预留不会自动激活 |
+| paused | 项目已暂停，停止轮询 |
+| manual_review | 有前序交接或依赖，需要人工核实，未认领 |
+| would_claim | 远端预览通过，未占用本机执行位，也未检查本机锁 |
+| awaiting_confirmation | 已写入本机认领记录，停止并等待人工确认 |
+| already_claimed | 已有相同记录，停止，核对原操作和原 Session |
+
+**确认流程**　操作者按回执中的 Issue 与派单 ID 回读 `madk github context`、
+原始 Packet、分支和最新授权，核对暂停、额度、执行位及已有 Session。
+明确批准后，才可按 [Worker 流程](WORKER-QUICKSTART.md) 另行启动。
+本命令在确认前退出，没有自动继续、注册 Session、执行业务命令、写 GitHub
+或释放租约的路径。退出码 0 或已认领都不能用于自动启动。
+
+**互斥与恢复**　所有竞争进程必须使用同一台机器和同一仓库外私有
+`--state-dir`。显式 `--claim` 与 #52 共用项目和 Worker 进程锁，检查本机暂停、
+停止和在运行的任务。在 SQLite 写事务内记录 `github_claims_v1` 的单个槽位，
+保存项目、Worker、派单 ID、Packet 摘要及事件前缀长度和摘要。提交后终端中断
+可按原参数重试。新派单替换旧记录需有交接、完成、取消或匹配交付的 Leader
+释放事件。旧记录不会因超时而失效。不同机器或状态目录之间没有分布式锁。
+本地槽位仅用于防重，项目执行租约仍由 Leader 管理。
+
+运行 `python -m pytest -q tests/test_auto_claim.py` 可离线复验竞争与恢复。
 
 ## 单任务常驻模式
 

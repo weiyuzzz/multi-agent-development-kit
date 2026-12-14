@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Worker Host local intake receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project_id", "worker", "revision", "dry_run", "status", "executed", "execution_authorized"],
+  "properties": {
+    "project_id": {"type": "string", "minLength": 1},
+    "worker": {"type": "string", "minLength": 1},
+    "revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "dry_run": {"type": "boolean"},
+    "status": {"enum": ["idle", "paused", "manual_review", "would_claim", "awaiting_confirmation", "already_claimed"]},
+    "executed": {"const": false},
+    "execution_authorized": {"const": false},
+    "human_confirmation_required": {"const": true},
+    "assignment_id": {"type": "string", "minLength": 1},
+    "issue_ref": {"type": "string", "minLength": 1},
+    "packet_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"enum": ["idle", "paused"]}}},
+      "then": {"maxProperties": 7},
+      "else": {"required": ["assignment_id", "issue_ref", "packet_sha256", "human_confirmation_required"]}
+    },
+    {
+      "if": {"properties": {"status": {"const": "would_claim"}}},
+      "then": {"properties": {"dry_run": {"const": true}}}
+    },
+    {
+      "if": {"properties": {"status": {"enum": ["awaiting_confirmation", "already_claimed"]}}},
+      "then": {"properties": {"dry_run": {"const": false}}}
+    }
+  ]
+}
