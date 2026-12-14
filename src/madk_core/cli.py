@@ -10,9 +10,11 @@ from typing import Any
 
 from .config import load_document, validate_project_config
 from .doctor import add_doctor, doctor
+from .e2e_acceptance import add_e2e_commands, run_e2e_command
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
+from .self_check import add_self_check, self_check
 from .worker import add_worker_commands, run_worker
 from .workspace import add_workspace_commands, run_workspace_command
 
@@ -72,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("project", "packet", "events"):
         preview.add_argument("--" + name, required=True, type=Path)
     add_doctor(sub)
+    add_self_check(sub)
     init = sub.add_parser("init", help="Create a starter .madk directory")
     init.add_argument("path", type=Path)
     init.add_argument("--project-id", required=True)
@@ -85,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     events = sub.add_parser("validate-events", help="Validate the basic shape of an event JSONL file")
     events.add_argument("path", type=Path)
 
+    add_e2e_commands(sub)
     add_github_subcommands(sub)
     add_workspace_commands(sub)
     add_worker_commands(sub)
@@ -112,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "doctor":
             return doctor(args)
+        if args.command == "self-check":
+            return self_check(args)
         if args.command == "init":
             init_project(
                 args.path,
@@ -153,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_workspace_command(args)
         if args.command in ("start", "handoff", "submit"):
             return run_worker(args)
+        if args.command == "e2e-drill":
+            return run_e2e_command(args)
         if args.command == "github":
             return run_github_command(args)
     except (OSError, ValueError, RuntimeError, MadkError) as exc:
