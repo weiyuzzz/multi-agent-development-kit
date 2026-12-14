@@ -119,6 +119,10 @@ class LocalSession:
     ) -> Receipt:
         if result not in ("confirmed", "failed", "rejected"):
             raise ValueError("invalid result")
+        return self.deliver_with(cmd, lambda: result, lose_receipt=lose_receipt)
+
+    def deliver_with(self, cmd: Command, apply, *, lose_receipt: bool = False) -> Receipt:
+        """Run a trusted local operation at most once. Failure leaves the fence unknown."""
         # Commit a fence before any side effect. Only this caller saw 'sent'.
         with self._operation(cmd) as (control, _):
             record = control._current(cmd)
@@ -126,6 +130,9 @@ class LocalSession:
                 return record
             unknown = control.timeout(cmd)
 
+        result = apply()
+        if result not in ("confirmed", "failed", "rejected"):
+            raise ValueError("invalid result")
         # Independent synthetic Worker evidence survives loss of the controller reply.
         with self._transaction() as (db, _, pending):
             if pending != cmd.command_id:
