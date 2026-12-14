@@ -13,7 +13,7 @@ The reference engine now holds execution until confirmed delivery. See the
 
 ## Current status
 
-**V0.1 protocol foundation complete; V0.2 GitHub Adapter MVP implemented (live disposable-repository validation pending).** The repository currently contains:
+**Feature-complete supervised system.** Protocol, GitHub Adapter, resident auto-claim, session auto-launch (human confirmation gate), delivery notification, Leader auto-review, merge confirmation gate, quota registration/sync/scheduling with local usage estimation, fault-recovery advice, Web read API with loopback write ops, and a live Dashboard are implemented and merged; a real-environment drill (auto-claim → confirm → launch → heartbeat → notify) has passed. Known limits: no automatic platform quota collection (manual registration + local estimation), execution and merge keep human confirmation gates, GitHub App installation tokens and second-product Skill evidence are V2. The repository currently contains:
 
 - the core state model and reference transition engine;
 - cross-project account usage rules and append-only ownership event model;
@@ -24,7 +24,7 @@ The reference engine now holds execution until confirmed delivery. See the
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
 - JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows/macOS with Python 3.11/3.12.
 
-The GitHub Adapter is an early manual integration layer. It is not a hosted coordinator or a GitHub App integration. The Web dashboard, GitHub App installation/OAuth flow, webhooks, Global Registry synchronization, platform-specific quota readers, and automatic session wake-up are not implemented.
+MADK is not a hosted coordinator or a GitHub App integration. GitHub App installation/OAuth flow and webhooks are not implemented; Global Registry quota summaries sync through the management repository, and session wake-up runs through the resident Worker with a human confirmation gate.
 
 ## Design principles
 

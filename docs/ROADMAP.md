@@ -1,5 +1,7 @@
 # MADK Roadmap
 
+> Status 2026-12-14: feature-complete supervised system merged (auto-claim, session launch with confirmation gate, delivery notify, auto-review, merge gate, quota sync/scheduling, fault recovery, Web/Dashboard); real-environment drill passed. Remaining: release decision; GitHub App tokens and second-product Skill evidence are V2.
+
 ## Delivery order for #19
 
 1. Prove a supervised handoff first (#34, #35). Use ordinary Git in trusted
@@ -25,7 +27,7 @@
 - Leader and Worker Skill drafts.
 - Protocol tests for multi-project usage, lease, handoff, PR, retirement, and suspension rules.
 
-## V0.2 — GitHub Adapter MVP (implemented; live acceptance pending)
+## V0.2 — GitHub Adapter MVP (implemented; live acceptance passed)
 
 - Standard-library authenticated GitHub REST client.
 - Project configuration loading from a Project MADK Repository.
