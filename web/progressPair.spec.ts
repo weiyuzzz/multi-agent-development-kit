@@ -98,7 +98,7 @@ for (const width of [1440, 390, 320]) {
         await expect(page.locator(".gpSource")).toContainText("本地文件");
         await click("申请配对");
         await expect(page.locator(".gpPair b")).toBeVisible();
-        await click("返回模拟工作台");
+        await click("返回工作台");
         await expect.poll(() => calls.at(-1)).toBe("/pair/logout");
         await openView(page, width);
         await expect(page.getByText("申请配对", { exact: true })).toBeVisible();

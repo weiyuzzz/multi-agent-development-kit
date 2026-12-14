@@ -119,22 +119,13 @@ Merge the PR only after review. Merging alone never releases the lease.
 
 ## 7. Dashboard
 
-Synthetic demo (no real data):
+Build the React workbench in web with npm ci and npm run build. From the repository root run
 
 ```sh
-python -m madk_core.overview > index.html
-python -m http.server 8765 --bind 127.0.0.1
+python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository OWNER/PROJECT --open
 ```
 
-Open <http://127.0.0.1:8765/>. For a real private project snapshot, inject
-`GITHUB_TOKEN` from your secret store (never on the command line) and run:
-
-```sh
-python -m madk_core.overview --project-repository OWNER/PROJECT > index.html
-```
-
-Real snapshots contain private Issue/assignment references: keep them local,
-never upload or share. Options and boundaries: [overview/README.md](overview/README.md).
+See [workbench pairing and permissions](overview/README.md).
 
 ## Troubleshooting
 

@@ -2,16 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from madk_core.overview import render
-from madk_core.overview.__main__ import demo
+from madk_core.overview import project_data
 from madk_core.web_access import Authority, Grant, ReadAPI
-
-
-def test_leader_has_no_other_project_in_source():
-    assert "orbit" not in demo(leader=True)
-    assert "orbit" in demo()
-    assert "心跳已过期" in demo()
-    assert "未知会话 1" in demo()
 
 
 def test_scope_revocation_and_conflict():
@@ -28,17 +20,17 @@ def test_scope_revocation_and_conflict():
     }
     data = {"projects": [{"project_id": "alpha"}, {"project_id": "beta"}], "workers": [worker]}
     api = ReadAPI(auth, data)
-    html = render(api, session, ["alpha"])
-    assert "PRIVATE_FIELD" not in html and "剩余额度 0%" in html
+    panel = project_data(api, session, ["alpha"])
+    assert "PRIVATE_FIELD" not in str(panel) and panel["alpha"]["workers"][0]["quota_remaining_percent"] == 0
     with pytest.raises(PermissionError):
-        render(api, session, ["alpha", "beta"])
+        project_data(api, session, ["alpha", "beta"])
     data["workers"].append({**worker, "membership": "disabled"})
     with pytest.raises(PermissionError):
-        render(api, session, ["alpha"])
+        project_data(api, session, ["alpha"])
     data["workers"].pop()
     auth.logout(session)
     with pytest.raises(PermissionError):
-        render(api, session, ["alpha"])
+        project_data(api, session, ["alpha"])
 
 
 def test_no_partial_snapshot_when_session_expires():
@@ -55,4 +47,61 @@ def test_no_partial_snapshot_when_session_expires():
             return result
 
     with pytest.raises(PermissionError):
-        render(ExpiringAPI(auth, {"projects": [{"project_id": "alpha"}]}), session, ["alpha"])
+        project_data(ExpiringAPI(auth, {"projects": [{"project_id": "alpha"}]}), session, ["alpha"])
+
+
+def test_local_host_samples_are_read_only_and_scoped(tmp_path):
+    import sqlite3
+    import time
+    from contextlib import closing
+
+    from madk_core.overview.source import with_local_hosts
+    from madk_core.worker_host.store import StateStore
+
+    row = {"project_id": "a", "agent_id": "one", "availability": "unknown"}
+    snapshot = {"project_id": "a", "workers": [row]}
+    with pytest.raises(sqlite3.OperationalError):
+        with_local_hosts(snapshot, tmp_path)
+    assert not list(tmp_path.iterdir())
+    store = StateStore(tmp_path)
+    with store.write() as db:
+        db.execute("INSERT INTO workers(project,worker,running,heartbeat) VALUES ('b','one',1,?)",
+                   (time.time(),))
+    assert with_local_hosts(snapshot, tmp_path) == snapshot
+    with store.write() as db:
+        db.execute("INSERT INTO workers(project,worker,running,heartbeat) VALUES ('a','one',1,?)",
+                   (time.time(),))
+    observed = with_local_hosts(snapshot, tmp_path)["workers"][0]
+    assert observed["availability"] == "online" and "host" not in observed
+    assert row["availability"] == "unknown"
+    for age in (30, -30):
+        with store.write() as db:
+            db.execute("UPDATE workers SET heartbeat=?", (time.time() - age,))
+        assert with_local_hosts(snapshot, tmp_path)["workers"][0]["availability"] == "unknown"
+    with (
+        closing(StateStore(tmp_path, read_only=True).connect()) as db,
+        pytest.raises(sqlite3.OperationalError),
+    ):
+        db.execute("DELETE FROM workers")
+
+
+def test_activity_window_tracks_check_time_and_excludes_payload(monkeypatch):
+    from madk_core.overview import source
+    from madk_core.overview.github import _activity
+
+    now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+    events = [{"recorded_at": (now - timedelta(minutes=n)).isoformat(), "payload": "private"}
+              for n in (0, 0, 59, 60)]
+    counts = _activity(events)
+    assert _activity([{}]) is None
+    assert sum(counts.values()) == 4
+    monkeypatch.setattr(source, "github_snapshot", lambda *_: {"activity": counts})
+    monkeypatch.setattr(source, "datetime", type("Clock", (), {"now": lambda tz: now}))
+    reader = source.ProjectSource("owner/project", "test")
+    data = reader()
+    assert data["activity"] == [1] + [0] * 58 + [2]
+    assert "private" not in str(data)
+    now += timedelta(minutes=1)
+    assert reader() == data
+    reader.next_check = 0
+    assert reader()["activity"] == [0] * 58 + [2, 0]

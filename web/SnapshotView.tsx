@@ -201,10 +201,14 @@ export function SnapshotView({
     return (
         <div className={"snapshot" + (dark ? " dark" : "")}>
             <nav>
-                <img src="/mark.svg" alt="MADK" width="28" />
+                <img
+                    src={new URL("./mark.svg?no-inline", import.meta.url).href}
+                    alt="MADK"
+                    width="28"
+                />
                 <button onClick={leave}>
                     <ArrowLeft />
-                    返回模拟工作台
+                    返回工作台
                 </button>
                 {mode}
             </nav>

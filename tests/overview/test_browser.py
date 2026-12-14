@@ -1,67 +1,65 @@
-import shutil
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread
+"""Loopback access boundaries for the private React workbench."""
+from contextlib import closing
+from http.client import HTTPConnection
 
-import pytest
-
-from madk_core.overview.__main__ import demo
+from madk_core.web_read_api import serve
 
 
-def test_overview_browser(tmp_path):
-    playwright = pytest.importorskip("playwright.sync_api")
-    chrome = shutil.which("chromium")
-    if not chrome:
-        pytest.skip("Optional system Chromium required")
-    data = demo().encode()
+def test_isolated_grant_and_revocation(tmp_path, monkeypatch):
+    monkeypatch.setattr("madk_core.web_read_api.load_build", lambda _: {"/": ("text/html", b"")})
+    calls = []
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path != "/":
-                self.send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(data)
+    def source():
+        calls.append(True)
+        if len(calls) == 2:
+            raise RuntimeError("private marker")
+        if len(calls) == 3:
+            demo.pairing.revoke()
+        return {"project_id": "visible"}
 
-    with HTTPServer(("127.0.0.1", 0), Handler) as server, playwright.sync_playwright() as pw:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            browser = pw.chromium.launch(executable_path=chrome)
-            page = browser.new_page()
-            page.set_default_timeout(3000)
-            errors = []
-            page.on("pageerror", lambda exc: errors.append(exc))
-            page.goto(f"http://127.0.0.1:{server.server_port}/")
-            calls = []
-            page.on("request", lambda req: calls.append(req.url))
-            for width in (1360, 390, 320):
-                page.set_viewport_size({"width": width, "height": 920})
-                page.evaluate("scrollTo(0,0)")
-                page.screenshot(path=tmp_path / f"{width}.png")
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                panel = page.locator("section:visible")
-                assert panel.locator("h1").inner_text() == "atlas 需关注"
-                panel.get_by_text("受阻派单", exact=True).click()
-                assert panel.locator(".tasks details:visible").count() == 1
-                summary = panel.locator(".tasks summary:visible")
-                summary.focus()
-                page.keyboard.press("Enter")
-                assert "run-2" in panel.locator(".tasks .extra:visible").inner_text()
-                panel.get_by_label("派单状态").select_option("reserved")
-                assert "demo/atlas#87" in panel.locator(".tasks summary:visible").inner_text()
-                panel.locator(".workers summary").filter(has_text="codex-01").click()
-                assert "剩余额度 13%" in panel.locator(".workers .extra:visible").inner_text()
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                page.get_by_label("项目", exact=True).select_option("orbit")
-                assert panel.get_by_text("暂无 Worker").is_visible()
-                assert panel.get_by_role("status").is_visible()
-                page.get_by_label("项目", exact=True).select_option("atlas")
-                assert panel.locator(".tasks details:visible").count() == 6
-                assert not panel.locator("details[open]").count()
-            assert not calls and not errors
-            browser.close()
-        finally:
-            server.shutdown()
-            thread.join()
+    with serve(cache_dir=tmp_path, web_dist=tmp_path, browser_session=True,
+               project_source=source) as demo:
+        def read(key, expected):
+            with closing(HTTPConnection("127.0.0.1", demo.port, timeout=4)) as conn:
+                conn.request("GET", "/v1/workbench", headers={
+                    "Sec-Fetch-Site": "same-origin", "X-MADK-Session": key,
+                })
+                response = conn.getresponse()
+                assert response.status == expected
+                assert response.getheader("Cache-Control") == "no-store"
+                body = response.read()
+                assert b"private marker" not in body
+                assert (b"visible" in body) == (expected == 200)
+
+        for scope in ({}, {"reviews": True}, {"workbench": True}):
+            assert demo.pairing.begin()
+            request = demo.pairing.request()
+            assert demo.pairing.confirm(request["code"], **scope)
+            key = request["handle"]
+            if not scope.get("workbench"):
+                read(key, 403)
+        assert not calls
+        assert not demo.pairing.authorized(key)
+        assert not demo.pairing.authorized(key, reviews=True)
+        read(key, 200)
+        read(key, 503)
+        read(key, 403)
+        read(key, 403)
+        assert len(calls) == 3
+
+
+def test_workbench_grant_expires_without_extending_progress():
+    from datetime import UTC, datetime, timedelta
+
+    from madk_core.web_read_api.pairing import Pairing
+
+    now = datetime.now(UTC)
+    pairing = Pairing(lambda: now)
+    pairing.begin()
+    request = pairing.request()
+    assert pairing.confirm(request["code"], workbench=True)
+    now += timedelta(minutes=14)
+    assert pairing.authorized(request["handle"], workbench=True)
+    assert not pairing.authorized(request["handle"])
+    now += timedelta(minutes=1)
+    assert not pairing.authorized(request["handle"], workbench=True)

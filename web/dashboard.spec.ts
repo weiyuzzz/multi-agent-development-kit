@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 for (const width of [1440, 820, 390])
     test("导航和布局 " + width, async ({ page: p }) => {
         await p.setViewportSize({ width, height: width === 1440 ? 960 : 844 });
-        await p.goto("/");
+        await p.goto("/?demo=1");
         await expect(p.locator("h1")).toHaveText("运行总览", {
             timeout: 10000,
         });
@@ -36,7 +36,7 @@ for (const width of [1440, 820, 390])
         }
     });
 test("暂停回执、交接与审批", async ({ page: p }) => {
-    await p.goto("/");
+    await p.goto("/?demo=1");
     const click = (name: string) =>
         p.getByRole("button", { name, exact: true }).click();
     async function edit(name: string) {
@@ -62,7 +62,7 @@ test("暂停回执、交接与审批", async ({ page: p }) => {
     await expect(p.locator("aside b").first()).toHaveText("3");
 });
 test("项目暂停不会释放异常会话的租约", async ({ page: p }) => {
-    await p.goto("/");
+    await p.goto("/?demo=1");
     await p.getByLabel("项目范围").selectOption("2");
     await p.getByRole("button", { name: "暂停项目" }).click();
     await p.getByText("确认操作").click();
@@ -76,7 +76,7 @@ test("项目暂停不会释放异常会话的租约", async ({ page: p }) => {
     await expect(d.getByText("终止", { exact: true })).toBeDisabled();
 });
 test("直达指令只发送一次，同步单独重试", async ({ page: p }) => {
-    await p.goto("/");
+    await p.goto("/?demo=1");
     await p.locator(".row strong").first().click();
     const d = p.locator("dialog");
     const click = (name: string) =>
@@ -106,7 +106,7 @@ test("直达指令只发送一次，同步单独重试", async ({ page: p }) => 
 for (const width of [1440, 390])
     test("活动图及详情返回 " + width, async ({ page: p }) => {
         await p.setViewportSize({ width, height: 740 });
-        await p.goto("/");
+        await p.goto("/?demo=1");
         await p.getByRole("button", { name: "15 分钟" }).click();
         await expect(p.locator(".plot span")).toHaveCount(15);
         await p.getByRole("slider").press("ArrowLeft");

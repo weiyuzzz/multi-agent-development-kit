@@ -60,6 +60,7 @@ def workbench(
     interval=120,
     browser_session=False,
     concurrent=False,
+    project_source=None,
 ):
     if concurrent and not live:
         raise LaunchError("并行同步必须显式指定 --live。")
@@ -89,13 +90,14 @@ def workbench(
                 raise KeyboardInterrupt
             if result.returncode:
                 raise LaunchError("同步未成功，未启动工作台。可去掉 --live 查看已有缓存。")
-        elif not live:
+        elif not live and project_source is None:
             print("离线模式，仅查看已有缓存。")
         with serve(
             cache_dir=root,
             web_dist=dist,
             browser_session=browser_session,
             review_dir=report_dir.get(),
+            project_source=project_source,
         ) as demo:
             yield demo
 
@@ -103,7 +105,10 @@ def workbench(
 def console(demo, open_browser=False, *, concurrent=None):
     url = f"http://127.0.0.1:{demo.port}"
     print(f"本机工作台 {url}", flush=True)
-    if demo.pairing:
+    if getattr(demo, "project_source", None):
+        print("只读项目", demo.project_source.repository)
+        print("输入 pair 后在工作台申请配对，再输入 confirm-workbench 并核对八位码。")
+    elif demo.pairing:
         url += "/pair"
         print(f"独立配对页 {url}")
         print("请在私人终端输入 pair，在页面申请配对，再输入 confirm 核对。")
@@ -148,7 +153,8 @@ def _interact(demo, child):
             if command == "quit":
                 return
             reviews = command == "confirm-reviews" and report_dir.get() is not None
-            if demo.pairing and (command in ("pair", "confirm") or reviews):
+            project = command == "confirm-workbench" and getattr(demo, "project_source", None)
+            if demo.pairing and (command in ("pair", "confirm") or reviews or project):
                 if not _private_terminal():
                     print("仅允许私人交互终端发起或确认配对。")
                     continue
@@ -157,7 +163,10 @@ def _interact(demo, child):
                     print("旧配对已失效，请在页面申请，60 秒内输入 confirm 核对。")
                 else:
                     code = input("请输入本机配对页的八位核对码：")
-                    if demo.pairing.confirm(code, reviews=reviews):
+                    if project:
+                        ok = demo.pairing.confirm(code, workbench=True)
+                        print("已授权只读工作台 15 分钟。" if ok else "配对失败，请重新输入 pair。")
+                    elif demo.pairing.confirm(code, reviews=reviews):
                         print(
                             "配对成功，仅可读取待审报告 60 秒。"
                             if reviews

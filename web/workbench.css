@@ -1,0 +1,89 @@
+.wb {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+.wb section {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+    min-width: 0;
+}
+.wb h2 {
+    font-size: 16px;
+    margin: 0 0 12px;
+}
+.wb p {
+    color: var(--sub);
+    line-height: 1.65;
+}
+.wb .wbConnect {
+    background: var(--soft);
+    padding: 28px;
+}
+.wbLine,
+.wb summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+}
+.wbLine {
+    margin: 14px 0;
+}
+.wb summary {
+    cursor: pointer;
+    padding: 14px 0;
+}
+.wb summary:before {
+    content: "›";
+    color: var(--sub);
+}
+.wb details[open] summary:before {
+    transform: rotate(90deg);
+}
+.wb summary > :first-child {
+    flex: 1;
+}
+.wb details {
+    border-top: 1px solid var(--line);
+}
+.wb details p {
+    margin: 0 0 12px;
+}
+.wb summary small {
+    margin: 0;
+    max-width: 32%;
+}
+.wb [role="alert"] {
+    color: var(--amber);
+}
+.wbColumns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+    gap: 18px;
+}
+.wb .tools {
+    margin: 18px 0;
+}
+@media (max-width: 1100px) {
+    .wbColumns {
+        grid-template-columns: 1fr;
+    }
+}
+@media (max-width: 600px) {
+    .wb section {
+        padding: 12px;
+    }
+    .wb summary {
+        font-size: 13px;
+        gap: 6px;
+    }
+    .wb .tools {
+        flex-wrap: wrap;
+    }
+}
+.wb details a {
+    color: var(--accent);
+    display: inline-block;
+    margin-bottom: 14px;
+}

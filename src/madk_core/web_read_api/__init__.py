@@ -251,16 +251,17 @@ class _Handler(BaseHTTPRequestHandler):
         asset = files.get(self.path)
         allowed = _HEADERS | BROWSER_HEADERS if files else _HEADERS
         session = self.headers.get(HEADER)
+        workbench = self.path == "/v1/workbench" and demo.project_source is not None
         reviews = self.path == REVIEWS and self.server.review_dir is not None
         if (
             demo.pairing
-            and (self.path == PROGRESS or reviews)
+            and (self.path == PROGRESS or reviews or workbench)
             and "Authorization" not in self.headers
         ):
             allowed = allowed | {HEADER.lower()}
         if (
             (session is not None and self.headers.get("Sec-Fetch-Site") != "same-origin")
-            or (not route and not asset and not reviews)
+            or (not route and not asset and not reviews and not workbench)
             or (files and not same_origin(self.headers, demo.port))
             or self.request_version not in ("HTTP/1.0", "HTTP/1.1")
             or self.requestline != f"GET {self.path} {self.request_version}"
@@ -270,6 +271,21 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if workbench:
+            if not session or not demo.pairing.authorized(session, workbench=True):
+                self._reply(403, _FORBIDDEN)
+                return
+            try:
+                snapshot = demo.project_source()
+            except Exception:  # noqa: BLE001 - do not disclose private upstream errors
+                self._reply(503, {"error": "unavailable"})
+                return
+            # A private GitHub read can outlive the grant.
+            if not demo.pairing.authorized(session, workbench=True):
+                self._reply(403, _FORBIDDEN)
+                return
+            self._reply(200, snapshot)
             return
         if reviews:
             if not session or not demo.pairing.authorized(session, reviews=True):
@@ -328,12 +344,15 @@ def serve(
     browser_session=False,
     review_dir: Path | None = None,
     write_ops=None,
+    project_source=None,
 ):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
     if (web_dist is not None or browser_session) and cache_dir is None:
         raise ValueError("Web mode requires a cache directory")
     if review_dir is not None and not browser_session:
         raise ValueError("Reviews require browser sessions")
+    if project_source and not (web_dist and browser_session):
+        raise ValueError("Project source requires a paired workbench")
     files = load_build(web_dist) if web_dist is not None else {}
     if browser_session:
         files.update(FILES)
@@ -344,6 +363,7 @@ def serve(
         review_dir,
         browser_session,
         write_ops,
+        project_source,
     ) as demo:
         yield demo
 
@@ -358,12 +378,13 @@ def serve_status(*, authority: Authority, load_snapshot):
 
 
 @contextmanager
-def _listen(factory, files, clock, review_dir, browser_session, write_ops=None):
+def _listen(factory, files, clock, review_dir, browser_session, write_ops=None, project_source=None):
     with _Server(("127.0.0.1", 0), _Handler) as server:
         server.review_dir = review_dir
         server.clock = clock
         server.files = files
         server.demo = factory(server.server_port)
+        server.demo.project_source = project_source
         server.demo.write_ops = write_ops
         server.demo.pairing = Pairing(clock) if browser_session else None
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})

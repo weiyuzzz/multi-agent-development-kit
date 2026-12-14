@@ -350,7 +350,7 @@ export function ProgressView({
             <nav>
                 <button onClick={leave}>
                     <ArrowLeft />
-                    返回模拟工作台
+                    返回工作台
                 </button>
                 {mode}
             </nav>

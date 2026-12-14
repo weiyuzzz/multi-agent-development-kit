@@ -46,7 +46,7 @@ def test_guide_covers_full_flow_and_required_commands():
         assert f"madk {name}" in text, f"guide missing madk {name}"
     for name in REQUIRED_GITHUB:
         assert f"madk github {name}" in text, f"guide missing madk github {name}"
-    assert "python -m madk_core.overview" in text
+    assert "python -m madk_core.local_launcher" in text
 
 
 def test_self_check_passes_offline(capsys):

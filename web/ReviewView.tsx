@@ -436,7 +436,7 @@ export function ReviewView({
         <div className={"rv" + (dark ? " dark" : "")}>
             <div className="rvInner">
                 <nav>
-                    <button onClick={leave}>返回模拟工作台</button>
+                    <button onClick={leave}>返回工作台</button>
                     {mode}
                 </nav>
                 <div role="main">

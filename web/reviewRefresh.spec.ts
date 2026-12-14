@@ -120,7 +120,7 @@ for (const width of [1440, 390, 320]) {
         await expect(page.locator(".rvPair")).toContainText("已退出");
         await button("申请待审配对").click();
         await expect(refresh).toBeVisible();
-        await button("返回模拟工作台").click();
+        await button("返回工作台").click();
         await expect.poll(() => logouts).toBe(2);
         expect(valid).toBe(true);
     });

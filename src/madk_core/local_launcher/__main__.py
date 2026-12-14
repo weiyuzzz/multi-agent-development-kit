@@ -1,4 +1,5 @@
 import argparse
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -9,6 +10,8 @@ from .review_mode import ReviewError, review_mode
 
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False, description="启动本机中文工作台")
+    parser.add_argument("--project-repository", help="只读私有项目仓库 OWNER/REPO")
+    parser.add_argument("--host-state-dir", type=Path, help="可选本机 Worker Host 只读目录")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--web-dist", type=Path, default=Path("web/dist"))
     parser.add_argument("--concurrent", action="store_true", help="配合 --live，面板就绪后并行同步")
@@ -21,6 +24,10 @@ def main(argv=None):
     )
     parser.add_argument("--review-dir", type=Path, help="独立的只读报告目录，需启用浏览器配对")
     args = parser.parse_args(argv)
+    if args.host_state_dir and not args.project_repository:
+        parser.error("--host-state-dir 需要 --project-repository")
+    if args.project_repository:
+        args.browser_session = True
     try:
         with review_mode(
             args.review_dir,
@@ -36,10 +43,19 @@ def main(argv=None):
 
 def _run(args):
     try:
+        source = None
+        if args.project_repository:
+            from ..overview.source import ProjectSource
+
+            token = os.getenv("MADK_LEADER_PAT") or os.getenv("GITHUB_TOKEN")
+            if not token:
+                raise LaunchError("请通过环境配置 MADK_LEADER_PAT 或 GITHUB_TOKEN。")
+            source = ProjectSource(args.project_repository, token, args.host_state_dir)
         with workbench(
             args.state_dir,
             args.web_dist,
             browser_session=args.browser_session,
+            project_source=source,
             live=args.live,
             concurrent=args.concurrent,
             cycles=args.cycles,
