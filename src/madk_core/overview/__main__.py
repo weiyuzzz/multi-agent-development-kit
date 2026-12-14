@@ -3,13 +3,14 @@
 import argparse
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 
 from ..web_access import Authority, Grant, ReadAPI
 from . import render
 
 
-def demo(leader=False):
+def demo(leader=False, live=None):
     now = datetime.now(UTC).replace(microsecond=0)
     authority = Authority(leaders={"atlas": "alice"}, clock=lambda: now)
     projects = ("atlas",) if leader else ("atlas", "orbit")
@@ -65,7 +66,7 @@ def demo(leader=False):
             )
     session = authority.issue(subject, ttl=timedelta(minutes=1))
     try:
-        return render(ReadAPI(authority, snapshot), session, projects)
+        return render(ReadAPI(authority, snapshot), session, projects, live=live)
     finally:
         authority.logout(session)
 
@@ -77,19 +78,51 @@ def main(argv=None):
     mode.add_argument(
         "--project-repository", metavar="OWNER/REPO", help="Read a private Project via GITHUB_TOKEN"
     )
+    parser.add_argument("--refresh-seconds", type=int, default=0,
+                        help="Timed page reload interval (0=off, 5..3600)")
+    parser.add_argument("--write-base-url", metavar="URL",
+                        help="Loopback write API origin, enables write controls")
+    parser.add_argument("--watch", type=int, default=0, metavar="SECONDS",
+                        help="Regenerate snapshot every SECONDS (requires --output)")
+    parser.add_argument("--output", metavar="FILE", help="Write snapshot to FILE atomically")
     args = parser.parse_args(argv)
-    if args.project_repository is None:
-        html = demo(args.leader)
-    else:
+    from .live import LiveConfig
+
+    try:
+        live = LiveConfig(refresh_seconds=args.refresh_seconds,
+                          write_base_url=args.write_base_url)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.watch and not args.output:
+        parser.error("--watch requires --output")
+    def build():
+        if args.project_repository is None:
+            return demo(args.leader, live=live)
         from .github import SnapshotClient, github_page
 
+        return github_page(
+            SnapshotClient(os.environ["GITHUB_TOKEN"]), args.project_repository, live=live
+        )
+
+    def emit():
         try:
-            html = github_page(SnapshotClient(os.environ["GITHUB_TOKEN"]), args.project_repository)
+            html = build()
         except Exception:  # noqa: BLE001 - never emit API errors or private record contents
             parser.error(
                 "GitHub snapshot unavailable. Check access, project data and event history."
             )
-    sys.stdout.buffer.write(html.encode())
+        if args.output:
+            tmp = args.output + ".tmp"
+            with open(tmp, "wb") as handle:
+                handle.write(html.encode())
+            os.replace(tmp, args.output)
+        else:
+            sys.stdout.buffer.write(html.encode())
+
+    emit()
+    while args.watch:
+        time.sleep(args.watch)
+        emit()
 
 
 if __name__ == "__main__":

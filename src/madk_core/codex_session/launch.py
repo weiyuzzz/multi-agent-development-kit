@@ -17,6 +17,7 @@ from ..worker_host.store import StateStore, identity_key
 from . import session
 
 MAX_BYTES = 6000
+CONFIRM_SECONDS = 300
 
 
 def _prepare(adapter, credential, args):
@@ -71,10 +72,10 @@ def _verify_claim(store, key, packet, events):
 def _confirm(packet, worker):
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         return False
-    challenge = f"LAUNCH {packet['assignment_id']} {secrets.token_hex(4)}"
+    challenge = f"LAUNCH {packet['assignment_id']} {secrets.token_hex(16)}"
     print(
         f"Start a read-only Codex thread for {worker} on {packet['issue_ref']}? "
-        f"Packet SHA-256 {_digest(packet)}. Type {challenge}",
+        f"Packet SHA-256 {_digest(packet)}. Type {challenge} within {CONFIRM_SECONDS}s",
         file=sys.stderr,
         flush=True,
     )
@@ -123,8 +124,7 @@ def run(adapter, credential, args):
     if not 1 <= args.heartbeats <= 60:
         raise PolicyViolation("Use 1–60 heartbeat checks")
     try:
-        prepared = _prepare(adapter, credential, args)
-        key, packet, events, text = prepared
+        key, packet, events, text = _prepare(adapter, credential, args)
         receipt = {
             "assignment_id": args.assignment_id,
             "worker": key[1],
@@ -141,12 +141,21 @@ def run(adapter, credential, args):
         store = StateStore(args.state_dir)
         with store.host_lock(*key):
             _verify_claim(store, key, packet, events)
+            binding = (key, packet["assignment_id"], _digest(packet))
+            deadline = time.monotonic() + CONFIRM_SECONDS
             if not _confirm(packet, key[1]):
                 _emit(receipt, "declined")
                 return 2
-            if _prepare(adapter, credential, args) != prepared:
+            if time.monotonic() >= deadline:
+                raise PolicyViolation("Confirmation expired")
+            # Revalidate against a fresh snapshot. Unrelated appends may advance HEAD.
+            key, packet, events, text = _prepare(adapter, credential, args)
+            if (key, packet["assignment_id"], _digest(packet)) != binding:
                 raise PolicyViolation("Assignment changed during confirmation")
             _verify_claim(store, key, packet, events)
+            if time.monotonic() >= deadline:
+                raise PolicyViolation("Confirmation expired")
+            receipt["context_bytes"] = len(text.encode())
             target = Target(*key, args.assignment_id, "local-" + secrets.token_hex(12))
             receipt["local_session"] = target.session_id
             return _monitor(store, target, text, receipt, args.heartbeats)
