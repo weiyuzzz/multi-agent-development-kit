@@ -13,6 +13,7 @@ from .doctor import add_doctor, doctor
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
+from .self_check import add_self_check, self_check
 from .worker import add_worker_commands, run_worker
 from .workspace import add_workspace_commands, run_workspace_command
 
@@ -72,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("project", "packet", "events"):
         preview.add_argument("--" + name, required=True, type=Path)
     add_doctor(sub)
+    add_self_check(sub)
     init = sub.add_parser("init", help="Create a starter .madk directory")
     init.add_argument("path", type=Path)
     init.add_argument("--project-id", required=True)
@@ -112,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "doctor":
             return doctor(args)
+        if args.command == "self-check":
+            return self_check(args)
         if args.command == "init":
             init_project(
                 args.path,
