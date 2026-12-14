@@ -206,7 +206,13 @@ export function Controls({
     );
 }
 
-export function LeaseReview({ project: p }: { project: Project }) {
+export function LeaseReview({
+    project: p,
+    inspectTask,
+}: {
+    project: Project;
+    inspectTask: (id: string) => void;
+}) {
     const [query, search] = useState("");
     const pending = p.assignments.filter(
         (t) =>
@@ -273,6 +279,12 @@ export function LeaseReview({ project: p }: { project: Project }) {
                     <p>
                         会话 {t.session_id ?? "未绑定"} · 租约 {t.lease_status}
                     </p>
+                    <button
+                        className="wbInspectLease"
+                        onClick={() => inspectTask(t.assignment_id)}
+                    >
+                        查看任务详情
+                    </button>
                 </details>
             ))}
             {!rows.length && <p>没有匹配记录</p>}

@@ -40,10 +40,17 @@ export function validBusiness(b: Business) {
 }
 export function BusinessView({
     business: b,
+    inspectTask,
     tasks,
 }: {
     business?: Business | null;
-    tasks: { issue_ref: string; agent_id: string; status: string }[];
+    inspectTask: (id: string) => void;
+    tasks: {
+        assignment_id: string;
+        issue_ref: string;
+        agent_id: string;
+        status: string;
+    }[];
 }) {
     const [query, setQuery] = useState("");
     const [filter, setFilter] = useState("");
@@ -165,10 +172,20 @@ export function BusinessView({
                                         </span>
                                         <small>{related.length} 条派单</small>
                                     </summary>
-                                    {related.map((t, i) => (
-                                        <p key={i}>
-                                            {t.agent_id} · {t.status}
-                                        </p>
+                                    {related.map((t) => (
+                                        <button
+                                            key={t.assignment_id}
+                                            className="wbRelated"
+                                            onClick={() =>
+                                                inspectTask(t.assignment_id)
+                                            }
+                                        >
+                                            <span>
+                                                {t.agent_id} · {t.status}
+                                                <small>{t.assignment_id}</small>
+                                            </span>
+                                            <span>任务详情</span>
+                                        </button>
                                     ))}
                                     <a
                                         href={base + "/issues/" + r.number}

@@ -1,3 +1,5 @@
+import { label, issueUrl } from "./recordLabels";
+import { RecordDrawer, RecordRow, type RecordTarget } from "./RecordDrawer";
 import { Controls, LeaseReview, type Management } from "./Management";
 import { BusinessView, validBusiness, type Business } from "./Business";
 import { ActivityChart } from "./ActivityChart";
@@ -51,37 +53,6 @@ export type Project = {
     assignments: Task[];
     sessions: Session[];
 };
-const names: Record<string, string> = {
-    unknown: "未知",
-    waiting_input: "等待输入",
-    ended: "已结束",
-    created: "已创建",
-    completed: "已完成",
-    superseded: "已替代",
-    ready: "就绪",
-    rework_queued: "待返工",
-    retiring: "退出中",
-    removed: "已移除",
-    release_requested: "申请释放",
-    enabled: "已启用",
-    disabled: "已禁用",
-    active: "活跃",
-    reserved: "已预留",
-    blocked: "受阻",
-    in_review: "评审中",
-    handed_off: "已交接",
-    cancelled: "已取消",
-    held: "持有",
-    released: "已释放",
-    fresh: "新鲜",
-    stale: "过期",
-    online: "在线",
-    offline: "离线",
-    stopped: "已停止",
-    pause_requested: "请求暂停",
-    running: "运行中",
-};
-const label = (s: string) => (Object.hasOwn(names, s) ? names[s] : s);
 function valid(p: Project) {
     return (
         p &&
@@ -295,7 +266,8 @@ export function ProjectPanel({
             )}
             {data && (
                 <Records
-                    key={data.project_id + page}
+                    key={JSON.stringify([data.project_id, page])}
+                    stale={!!error}
                     project={data}
                     page={page}
                     navigate={navigate}
@@ -307,15 +279,18 @@ export function ProjectPanel({
 
 function Records({
     project: p,
+    stale,
     page,
     navigate,
 }: {
     project: Project;
+    stale: boolean;
     page: number;
     navigate: (n: number) => void;
 }) {
     const [query, search] = useState(""),
         [filter, select] = useState("");
+    const [target, inspect] = useState<RecordTarget | null>(null);
     const match = (...values: string[]) =>
         values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
     const [now, tick] = useState(Date.now);
@@ -387,13 +362,37 @@ function Records({
         );
     const people = workers.filter((w) => match(w.agent_id));
     const sessions = p.sessions.filter((s) => match(s.session_id, s.agent_id));
-    if (page === 9) return <LeaseReview project={p} />;
+    const drawer = target && (
+        <RecordDrawer
+            initial={target}
+            project={p}
+            workers={workers}
+            stale={stale}
+            title={title}
+            dismiss={() => inspect(null)}
+        />
+    );
+    const inspectTask = (id: string) => inspect({ kind: "task", id });
+    if (page === 9)
+        return (
+            <>
+                <LeaseReview project={p} inspectTask={inspectTask} />
+                {drawer}
+            </>
+        );
     if (page === 8)
         return (
-            <BusinessView
-                business={p.business}
-                tasks={tasks.map((t) => ({ ...t, status: label(t.status) }))}
-            />
+            <>
+                <BusinessView
+                    inspectTask={inspectTask}
+                    business={p.business}
+                    tasks={tasks.map((t) => ({
+                        ...t,
+                        status: label(t.status),
+                    }))}
+                />
+                {drawer}
+            </>
         );
     if (page === 5)
         return (
@@ -418,6 +417,7 @@ function Records({
     ];
     return (
         <>
+            {drawer}
             {page === 0 && (
                 <div className="summary">
                     {[
@@ -513,7 +513,16 @@ function Records({
                                 <h2>派单队列 · {list.length}</h2>
                                 {!list.length && <p>暂无匹配派单</p>}
                                 {list.map((t) => (
-                                    <details key={t.assignment_id}>
+                                    <RecordRow
+                                        key={t.assignment_id}
+                                        name={"任务详情 " + t.assignment_id}
+                                        open={() =>
+                                            inspect({
+                                                kind: "task",
+                                                id: t.assignment_id,
+                                            })
+                                        }
+                                    >
                                         <summary>
                                             <span>
                                                 {t.issue_ref}
@@ -569,17 +578,9 @@ function Records({
                                                     心跳 {label(s.freshness)}
                                                 </p>
                                             ))}
-                                        {/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*#[1-9][0-9]*$/.test(
-                                            t.issue_ref,
-                                        ) && (
+                                        {issueUrl(t.issue_ref) && (
                                             <a
-                                                href={
-                                                    "https://github.com/" +
-                                                    t.issue_ref.replace(
-                                                        "#",
-                                                        "/issues/",
-                                                    )
-                                                }
+                                                href={issueUrl(t.issue_ref)}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                             >
@@ -590,7 +591,7 @@ function Records({
                                             会话 {t.session_id ?? "未绑定"} ·
                                             租约 {label(t.lease_status)}
                                         </p>
-                                    </details>
+                                    </RecordRow>
                                 ))}
                             </section>
                         )}
@@ -618,7 +619,16 @@ function Records({
                                         (t) => t.agent_id === w.agent_id,
                                     );
                                     return (
-                                        <details key={w.agent_id}>
+                                        <RecordRow
+                                            key={w.agent_id}
+                                            name={"成员详情 " + w.agent_id}
+                                            open={() =>
+                                                inspect({
+                                                    kind: "worker",
+                                                    id: w.agent_id,
+                                                })
+                                            }
+                                        >
                                             <summary>
                                                 <b>{w.agent_id}</b>
                                                 <small>
@@ -693,7 +703,7 @@ function Records({
                                                     {t.assignment_id}
                                                 </p>
                                             ))}
-                                        </details>
+                                        </RecordRow>
                                     );
                                 })}
                                 {people
@@ -716,7 +726,17 @@ function Records({
                                 <h2>会话记录 · {sessions.length}</h2>
                                 {!sessions.length && <p>暂无匹配会话</p>}
                                 {sessions.map((s) => (
-                                    <details key={s.session_id}>
+                                    <RecordRow
+                                        key={s.session_id}
+                                        name={"会话详情 " + s.session_id}
+                                        open={() =>
+                                            inspect({
+                                                kind: "session",
+                                                id: s.session_id,
+                                                agent: s.agent_id,
+                                            })
+                                        }
+                                    >
                                         <summary>
                                             <span>{s.session_id}</span>
                                             <small>{s.agent_id}</small>
@@ -742,7 +762,7 @@ function Records({
                                                     {label(t.lease_status)}
                                                 </p>
                                             ))}
-                                    </details>
+                                    </RecordRow>
                                 ))}
                             </section>
                         )}
