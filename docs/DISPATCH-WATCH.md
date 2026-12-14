@@ -41,7 +41,7 @@ gh 与原生凭证存储。无桌面且已获授权的宿主可省略 --device�
 madk github context --project-repository owner/project --device worker-a --issue "owner/business#12" --assignment-id asg_example
 ~~~
 
-Leader 通知用 worker 字段标明原 Worker。两种交付事件分别提示。
+Leader 通知用 worker 字段标明原 Worker，并附有界摘要：交付事件含 checkpoint_commit 与 pr_url，交接事件含 checkpoint_commit、handoff_id 与 branch；格式不合法的字段直接丢弃，不回显原始载荷。--limit 控制每轮最多输出条数（默认 10，1–50），超出部分计入 truncated，游标仍推进到本轮末尾，重复运行零新增。
 事件可能早于报告文件或 Issue 评论到达。若缺件，保留记录并交由 Leader 核对，
 不能把事件本身当成交付完成或授权。普通 PR、自由文本评论及未写入管理仓库的
 人工派单不会触发提醒。与针对公开 Issue 的 [inbox-watch](inbox-watch/README.md)

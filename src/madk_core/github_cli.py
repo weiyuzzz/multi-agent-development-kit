@@ -23,6 +23,7 @@ def add_github_subcommands(subparsers: Any) -> None:
     poll.add_argument("--cache-dir", required=True, type=Path)
     poll.add_argument("--rounds", type=int, default=1)
     poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
+    poll.add_argument("--limit", type=int, default=10, help="Max notifications per round (1–50)")
 
     status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
     _add_connection_arguments(status)

@@ -70,11 +70,33 @@ def _notifications(events, start, identity, config):
                 and issue.split("#")[0].casefold() in allowed
             ):
                 _validate_id(event["actor_id"], "worker")
-                notices.append(dict(notice, worker=event["actor_id"]))
+                notices.append(dict(notice, worker=event["actor_id"], **_summary(kind, payload)))
     return notices if identity["is_leader"] else list(pending.values())
 
 
-def poll_once(adapter, credential, cache, emit, *, device=None):
+def _summary(kind, payload):
+    """Bounded Leader summary fields; malformed values are dropped, never echoed raw."""
+    out = {}
+    checkpoint = payload.get("checkpoint_commit")
+    if isinstance(checkpoint, str) and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", checkpoint):
+        out["checkpoint_commit"] = checkpoint
+    if kind == "assignment.delivered":
+        pr = payload.get("pr_url")
+        if isinstance(pr, str) and re.fullmatch(
+            r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+", pr
+        ):
+            out["pr_url"] = pr
+    else:
+        for field in ("handoff_id", "branch"):
+            value = payload.get(field)
+            if isinstance(value, str) and 0 < len(value) <= 200 and all(
+                ord(c) >= 32 for c in value
+            ):
+                out[field] = value
+    return out
+
+
+def poll_once(adapter, credential, cache, emit, *, device=None, limit=10):
     """Pin one remote revision. Commit the local cursor only after output succeeds."""
     repo = adapter.project_repository
     revision = adapter.client.get_json(f"/repos/{repo}/commits/HEAD")["sha"]
@@ -99,7 +121,11 @@ def poll_once(adapter, credential, cache, emit, *, device=None):
             start, digest = previous
             if not 0 <= start <= len(events) or _digest(events[:start]) != digest:
                 raise PolicyViolation("Event history changed")
+        if not 1 <= limit <= 50:
+            raise PolicyViolation("Use a limit of 1-50 notifications")
         notices = _notifications(events, start, identity, config)
+        truncated = max(0, len(notices) - limit)
+        notices = notices[:limit]
         emit(
             {
                 "project_id": identity["project_id"],
@@ -114,6 +140,7 @@ def poll_once(adapter, credential, cache, emit, *, device=None):
                 )
                 if notices
                 else None,
+                "truncated": truncated,
                 "execution_authorized": False,
             }
         )
@@ -126,6 +153,8 @@ def poll_once(adapter, credential, cache, emit, *, device=None):
 def watch(adapter, credential, args):
     if not 1 <= args.rounds <= 30 or not 60 <= args.interval <= 3600:
         raise PolicyViolation("Use 1–30 rounds and a 60–3600 second interval")
+    if not 1 <= getattr(args, "limit", 10) <= 50:
+        raise PolicyViolation("Use a limit of 1-50 notifications")
     if not credential or adapter.project_branch or adapter.agents_path or adapter.config_path:
         raise PolicyViolation("Polling requires an Agent credential and default project paths")
 
@@ -136,7 +165,8 @@ def watch(adapter, credential, args):
         if index:
             time.sleep(args.interval)
         try:
-            poll_once(adapter, credential, args.cache_dir, emit, device=args.device)
+            poll_once(adapter, credential, args.cache_dir, emit, device=args.device,
+                          limit=getattr(args, "limit", 10))
         except Exception:  # noqa: BLE001 - never print remote data, paths or credentials
             raise PolicyViolation(
                 "Poll failed. Check identity, event history and local cursor before retrying."

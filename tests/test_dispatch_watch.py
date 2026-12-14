@@ -77,6 +77,9 @@ def test_worker_leader_restart_and_handoff(adapter, tmp_path):
             "assignment_id": packet["assignment_id"],
             "issue_ref": ISSUE_REF,
             "worker": "worker-a",
+            "checkpoint_commit": handoff_report()["checkpoint_commit"],
+            "handoff_id": handoff_report()["handoff_id"],
+            "branch": handoff_report()["branch"],
         }
     ]
     assert poll(adapter, tmp_path, LEADER_CREDENTIAL)["notifications"] == []
@@ -192,6 +195,8 @@ def test_real_delivery_adapter(project, tmp_path, monkeypatch):
             "worker": "worker-a",
             "issue_ref": ISSUE_REF,
             "assignment_id": assignment_packet()["assignment_id"],
+            "checkpoint_commit": test_delivery.CHECKPOINT_SHA,
+            "pr_url": test_delivery.URL,
         }
     ]
     assert not poll(adapter, tmp_path, LEADER_CREDENTIAL)["notifications"]
@@ -205,3 +210,33 @@ def test_identity_changes_before_output(adapter, tmp_path, monkeypatch):
     with pytest.raises(PolicyViolation, match="Identity changed"):
         poll(adapter, tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+def test_limit_bounds_output_and_cursor_still_advances(adapter, tmp_path, monkeypatch):
+    adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
+    events = adapter.read_events()
+    monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda _: events)
+    for i in range(3):
+        events.append(
+            dict(
+                events[0],
+                event_id=f"evt_report_{i}",
+                event_type="assignment.handed_off",
+                actor_id="worker-a",
+                payload={
+                    "issue_ref": ISSUE_REF,
+                    "checkpoint_commit": "b" * 40,
+                    "handoff_id": f"handoff_{i}",
+                    "branch": "feat/x",
+                    "notes": "sensitive",
+                },
+            )
+        )
+    output = []
+    dispatch_watch.poll_once(adapter, LEADER_CREDENTIAL, tmp_path, output.append, limit=2)
+    assert len(output[0]["notifications"]) == 2
+    assert output[0]["truncated"] == 1
+    assert "sensitive" not in json.dumps(output)
+    assert poll(adapter, tmp_path, LEADER_CREDENTIAL)["notifications"] == []
+    with pytest.raises(PolicyViolation, match="limit"):
+        dispatch_watch.poll_once(adapter, LEADER_CREDENTIAL, tmp_path, output.append, limit=0)
