@@ -232,7 +232,31 @@ def _attach_quota(workers, agents, root):
         worker["quota"] = _quota_hint(readings.get(account), now)
 
 
-def leader_status(adapter, credential, limit=5, device=None, global_registry=None):
+def _attach_quota_snapshot(workers, agents, directory):
+    from .quota_sync import read_quota_summaries
+
+    accounts = {a["agent_id"]: a["account_id"] for a in agents}
+    summaries = read_quota_summaries(directory)
+    for worker in workers:
+        summary = summaries.get(accounts.get(worker["worker"]))
+        if summary is None:
+            worker["quota"] = {"state": "unknown", "hint": "verify"}
+        elif summary["state"] == "known":
+            worker["quota"] = {
+                "state": "known",
+                "remaining_percent": summary["remaining_percent"],
+                "observed_at": summary["observed_at"],
+                "reset_at": summary["reset_at"],
+                "confidence": summary["confidence"],
+                "hint": summary["hint"],
+            }
+        else:
+            worker["quota"] = {"state": summary["state"], "hint": "verify"}
+
+
+def leader_status(
+    adapter, credential, limit=5, device=None, global_registry=None, quota_snapshot=None
+):
     """Return one JSON line. Never include upstream exceptions, bodies or repository content."""
     if not 1 <= limit <= 10:
         raise PolicyViolation("Use --limit 1 through 10")
@@ -265,7 +289,9 @@ def leader_status(adapter, credential, limit=5, device=None, global_registry=Non
             registry,
             limit,
         )
-        if global_registry is not None:
+        if quota_snapshot is not None:
+            _attach_quota_snapshot(result["workers"]["items"], registry["agents"], quota_snapshot)
+        elif global_registry is not None:
             _attach_quota(result["workers"]["items"], registry["agents"], global_registry)
         result.update(
             project=project,

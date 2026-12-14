@@ -23,11 +23,13 @@ def add_github_subcommands(subparsers: Any) -> None:
     poll.add_argument("--cache-dir", required=True, type=Path)
     poll.add_argument("--rounds", type=int, default=1)
     poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
-    poll.add_argument("--limit", type=int, default=10, help="Max notifications per round (1–50)")
 
     status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
     _add_connection_arguments(status)
     status.add_argument("--global-registry", type=Path, help="Private .madk-global quota directory")
+    status.add_argument(
+        "--quota-snapshot", type=Path, help="Synced .madk/quota summary directory"
+    )
     status.add_argument("--limit", type=int, default=5, help="Rows per section (1–10)")
 
     summary = commands.add_parser("context", help="Bounded evidence summary, never execution authority")
@@ -225,7 +227,16 @@ def run_github_command(args: argparse.Namespace) -> int:
     if args.github_command == "leader-status":
         from .leader_status import leader_status
 
-        print(leader_status(adapter, credential, args.limit, args.device, args.global_registry))
+        print(
+            leader_status(
+                adapter,
+                credential,
+                args.limit,
+                args.device,
+                args.global_registry,
+                args.quota_snapshot,
+            )
+        )
         return 0
 
     if args.github_command == "poll":
