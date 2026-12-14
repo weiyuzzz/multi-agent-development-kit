@@ -69,3 +69,32 @@ existing data. After a crash, confirm no writer is running before removing an
 abandoned lock directory and retrying. This lock only coordinates local file writes.
 Validation scans the local records on each operation. Cross-checkout reconciliation,
 admin authorization and audit event publication remain outside this adapter.
+
+## Record remaining quota manually
+
+Use the private registry that already holds the platform account. Use its
+`account_id` from the project Agent registry, even when multiple Workers share
+a GitHub login. The project and Session identify who observed this reading.
+Use a short non-sensitive source label. No platform credential is needed.
+
+With the synthetic account above, record a historical reading in Bash.
+
+```bash
+python -m madk_core.global_registry "$root" record-quota \
+  --account-id codex-example-001 --project-id demo --session-id sample-session \
+  --remaining 12.5 --source operator-panel \
+  --observed-at 2026-01-02T08:00:00+08:00 --reset-at 2026-01-02T12:00:00+08:00
+python -m madk_core.global_registry "$root" latest codex-example-001
+```
+
+For a current reading, omit `--observed-at` and enter the actual next reset
+with a timezone. The reset must follow the observation. Remaining quota is a
+finite percentage from 0 through 100. Each command appends a reported observation
+with a new ID and prints that ID for the handoff. To replay an existing record
+idempotently, use `register quota FILE` with its original ID. Older observations
+without `reset_at` remain readable. Two latest readings with different reset
+times at the same observation time conflict.
+
+Only the local registry stores this manual entry. The command never scrapes a
+provider, synchronizes files or changes account state. Use the same private
+directory for [Leader hints](LEADER-STATUS.md#manual-quota-hints).

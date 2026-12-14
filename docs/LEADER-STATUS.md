@@ -64,3 +64,30 @@ authoritative project history before acting.
 
 Run the offline regression suite with
 `python -m pytest -q tests/test_leader_status.py tests/test_github_cli.py tests/test_delivery.py`.
+
+## Manual quota hints
+
+After [manual registration](GLOBAL-REGISTRY.md#record-remaining-quota-manually),
+an authenticated Leader can include local readings in the same bounded output.
+
+```sh
+madk github leader-status --project-repository OWNER/PROJECT --global-registry "$root"
+```
+
+Set `root` to the trusted private `.madk-global` directory on the Leader host.
+Omitting the flag keeps the GitHub-only output. Each visible Worker gets a
+`quota` object based on the latest percentage for its platform account, across
+projects. The output excludes free-form source text, other project names,
+Session IDs and the global account list.
+
+| quota.hint | Interpretation |
+| --- | --- |
+| `pause` | At or below 15% before reset. Consider pausing new work and discussing a checkpoint handoff with the operator. |
+| `none` | Above 15% before reset. This gives no authority to resume or dispatch. |
+| `verify` | Check manually. The percentage is missing, conflicting, has no reset time or has reached its reset time. |
+
+The threshold follows the [quota drill](e2e-acceptance/README.md). Current
+readings include `remaining_percent`, `confidence`, `observed_at` and `reset_at`.
+The last two are UTC times. At reset, record a new observation. Neither reset
+nor an improved reading clears a user pause or changes a lease. Invalid local
+records fail the query without printing their contents.
