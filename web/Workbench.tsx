@@ -1,3 +1,4 @@
+import { Controls, LeaseReview, type Management } from "./Management";
 import { BusinessView, validBusiness, type Business } from "./Business";
 import { ActivityChart } from "./ActivityChart";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +13,12 @@ type Worker = {
     stale_after_seconds?: number;
     heartbeat_source?: "synced" | "local";
     freshness: string;
+    quota?: {
+        state: string;
+        hint: string;
+        reset_at?: string;
+        observed_at?: string;
+    };
     quota_remaining_percent: number | "unknown";
 };
 type Task = {
@@ -29,7 +36,8 @@ type Session = {
     control_status: string;
     freshness: string;
 };
-type Project = {
+export type Project = {
+    management?: Management;
     project_id: string;
     revision: string;
     checked_at: string;
@@ -102,7 +110,9 @@ function valid(p: Project) {
                     (x) => typeof x === "string",
                 ) &&
                 (w.quota_remaining_percent === "unknown" ||
-                    Number.isInteger(w.quota_remaining_percent)),
+                    (Number.isFinite(w.quota_remaining_percent) &&
+                        w.quota_remaining_percent >= 0 &&
+                        w.quota_remaining_percent <= 100)),
         ) &&
         Array.isArray(p.assignments) &&
         p.assignments.every(
@@ -248,7 +258,7 @@ export function ProjectPanel({
                                 ，核对项目和八位码 <strong>
                                     {pair.code}
                                 </strong>{" "}
-                                后读取。授权只读，有效期 15 分钟。
+                                后读取。配对有效期 15 分钟，写入须在终端确认。
                             </p>
                             <button disabled={busy} onClick={source.refresh}>
                                 读取项目
@@ -269,6 +279,16 @@ export function ProjectPanel({
                 )}
                 {pair.code && <button onClick={source.logout}>断开连接</button>}
             </div>
+            {data && (
+                <Controls
+                    key={data.project_id}
+                    project={data}
+                    page={page}
+                    session={pair.key}
+                    refresh={source.refresh}
+                    disabled={busy || !!error}
+                />
+            )}
             {data && (
                 <Records
                     key={data.project_id + page}
@@ -296,11 +316,24 @@ function Records({
         values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
     const [now, tick] = useState(Date.now);
     useEffect(() => {
-        if (!p.workers.some((w) => w.heartbeat_at)) return;
+        if (!p.workers.some((w) => w.heartbeat_at || w.quota)) return;
         const timer = setInterval(() => tick(Date.now()), 1000);
         return () => clearInterval(timer);
     }, [p.workers]);
-    const workers = p.workers.map((w) => {
+    const workers = p.workers.map((record) => {
+        const w =
+            record.quota?.reset_at &&
+            Date.parse(record.quota.reset_at) <= Date.now()
+                ? {
+                      ...record,
+                      quota_remaining_percent: "unknown" as const,
+                      quota: {
+                          ...record.quota,
+                          state: "expired",
+                          hint: "verify",
+                      },
+                  }
+                : record;
         if (!w.heartbeat_source) return w;
         const age =
             Math.max(now, Date.now()) - Date.parse(w.heartbeat_at ?? "");
@@ -346,6 +379,7 @@ function Records({
         );
     const people = workers.filter((w) => match(w.agent_id));
     const sessions = p.sessions.filter((s) => match(s.session_id, s.agent_id));
+    if (page === 9) return <LeaseReview project={p} />;
     if (page === 8)
         return (
             <BusinessView
@@ -583,7 +617,13 @@ function Records({
                                                     {label(w.membership)}
                                                 </small>
                                                 <span className="tag">
-                                                    {label(w.availability)}
+                                                    {page === 6
+                                                        ? w.quota_remaining_percent ===
+                                                          "unknown"
+                                                            ? "额度未知"
+                                                            : w.quota_remaining_percent +
+                                                              "%"
+                                                        : label(w.availability)}
                                                 </span>
                                             </summary>
                                             <p>
@@ -619,6 +659,26 @@ function Records({
                                                 }{" "}
                                                 · 活跃派单 {held.length}
                                             </p>
+                                            {w.quota?.reset_at && (
+                                                <p>
+                                                    重置时间{" "}
+                                                    {new Date(
+                                                        w.quota.reset_at,
+                                                    ).toLocaleString()}
+                                                </p>
+                                            )}
+                                            {w.quota?.hint === "pause" && (
+                                                <p role="alert">
+                                                    剩余额度不高于
+                                                    15%，建议暂停派单
+                                                </p>
+                                            )}
+                                            {w.quota?.hint === "verify" && (
+                                                <p>
+                                                    额度需要核实 ·{" "}
+                                                    {w.quota.state}
+                                                </p>
+                                            )}
                                             {held.map((t) => (
                                                 <p key={t.assignment_id}>
                                                     {t.issue_ref} ·{" "}

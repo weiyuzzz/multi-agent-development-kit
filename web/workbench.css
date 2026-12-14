@@ -102,3 +102,22 @@
 .wb summary > span:first-child {
     min-width: 0;
 }
+.wbAdmin,
+.wbReceipt {
+    margin-bottom: 16px;
+    background: var(--soft);
+}
+.wbAdmin form {
+    display: flex;
+    gap: 12px;
+    align-items: end;
+    flex-wrap: wrap;
+}
+.wbAdmin label {
+    display: grid;
+    gap: 6px;
+    max-width: 100%;
+}
+.wbReceipt p:last-child {
+    margin-bottom: 0;
+}

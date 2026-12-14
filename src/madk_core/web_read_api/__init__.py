@@ -215,13 +215,21 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(403 if "error" in result else 200, result)
             return
         pairing = demo.pairing
-        if not pairing or self.path not in ("/pair/request", "/pair/logout"):
+        proposal = self.path == "/v1/workbench/proposals" and getattr(demo.project_source, "management", None)
+        if not pairing or (not proposal and self.path not in ("/pair/request", "/pair/logout")):
             self._reply(405, _FORBIDDEN)
             return
         keys = [k.lower() for k in self.headers]
         logout = self.path == "/pair/logout"
         allowed = (_HEADERS - {"authorization"}) | BROWSER_HEADERS | {"content-length"}
-        if logout:
+        length = self.headers.get("Content-Length", "")
+        if proposal:
+            if (not re.fullmatch("[1-9][0-9]{0,3}", length) or int(length) > MAX_BODY
+                    or self.headers.get("Content-Type") != "application/json"):
+                self._reply(400, _FORBIDDEN)
+                return
+            allowed.add("content-type")
+        if logout or proposal:
             allowed.add(HEADER.lower())
         origin = f"http://127.0.0.1:{demo.port}"
         if (
@@ -229,13 +237,25 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.defects
             or set(keys) - allowed
             or len(keys) != len(set(keys))
-            or self.headers.get("Content-Length") != "0"
+            or (not proposal and length != "0")
             or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
             or self.headers.get("Origin") != origin
             or self.headers.get("Sec-Fetch-Site") != "same-origin"
             or not same_origin(self.headers, demo.port)
         ):
             self._reply(400, _FORBIDDEN)
+            return
+        if proposal:
+            key = self.headers.get(HEADER, "")
+            def authorized():
+                return pairing.authorized(key, workbench=True)
+
+            if not authorized() or demo.project_source.failed:
+                self._reply(403, _FORBIDDEN)
+                return
+            body = parse_body(self.rfile.read(int(length)))
+            result = proposal.propose(demo.project_source.previous, body, authorized)
+            self._reply(202 if result else 409, result or {"error":"rejected"})
             return
         if logout:
             result = {"ok": True} if pairing.logout(self.headers.get(HEADER, "")) else None

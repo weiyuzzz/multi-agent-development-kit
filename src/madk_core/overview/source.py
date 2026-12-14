@@ -19,7 +19,9 @@ class ProjectSource:
         *,
         business_repository=None,
         heartbeat_dir=None,
+        management=None,
     ):
+        self.management = management
         self.heartbeat_dir = heartbeat_dir
         self.business_repository = business_repository
         self.host_state_dir = host_state_dir
@@ -36,6 +38,8 @@ class ProjectSource:
                 self.failed = True
                 try:
                     data = github_snapshot(self.client, self.repository, self.previous)
+                    if self.management:
+                        self.accounts = self.management.authorize(data)
                     # Business HEAD and checks change independently of the project commit.
                     self.business = business_status(
                         self.client, self.business_repository, data.get("repositories", [])
@@ -60,7 +64,16 @@ class ProjectSource:
                 from .heartbeat import with_reports
 
                 result = with_reports(result, self.heartbeat_dir)
+            if self.management:
+                self.management.project(result, self.accounts)
             return result
+
+    def apply(self, confirm):
+        try:
+            return self.management.apply(confirm)
+        finally:
+            with self.lock:
+                self.next_check = 0
 
 
 def with_local_hosts(snapshot, directory):

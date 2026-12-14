@@ -37,7 +37,7 @@ const pages = [
     "成员额度",
     "交接中心",
     "Issue 与 PR",
-    "人工审批",
+    "租约核查",
     "系统设置",
 ];
 const icons = [
@@ -137,7 +137,8 @@ function App() {
                     MADK
                 </div>
                 {pages.map((name, i) => {
-                    if (![0, 1, 2, 3, 4, 5, 6, 7, 8].includes(i)) return null;
+                    if (![0, 1, 2, 3, 4, 5, 6, 7, 8, 9].includes(i))
+                        return null;
                     const Icon = icons[i];
                     return (
                         <div key={i}>
@@ -188,9 +189,12 @@ function App() {
                     待审 PR
                 </button>
                 <footer>
-                    <b>读</b>
+                    <b>{project.data?.management ? "管" : "读"}</b>
                     <span>
-                        本机工作台<small>只读访问</small>
+                        本机工作台
+                        <small>
+                            {project.data?.management ? "终端确认" : "只读访问"}
+                        </small>
                     </span>
                 </footer>
             </aside>
@@ -215,7 +219,9 @@ function App() {
                             project.data
                                 ? project.error
                                     ? "历史数据"
-                                    : "GitHub · 只读"
+                                    : project.data.management
+                                      ? "Leader · 终端确认"
+                                      : "GitHub · 只读"
                                 : "未连接",
                         )}
                     </span>

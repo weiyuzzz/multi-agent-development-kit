@@ -14,6 +14,8 @@ def main(argv=None):
     parser.add_argument("--business-repository", help="授权读取项目已登记的业务仓库 Issue、PR 与 CI")
     parser.add_argument("--heartbeat-dir", type=Path, help="可信的跨设备心跳同步目录")
     parser.add_argument("--host-state-dir", type=Path, help="可选本机 Worker Host 只读目录")
+    parser.add_argument("--manage", action="store_true", help="启用须终端逐笔确认的 Leader 管理请求")
+    parser.add_argument("--global-registry", type=Path, help="已登记账号的私有全局目录（需要 --manage）")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--web-dist", type=Path, default=Path("web/dist"))
     parser.add_argument("--concurrent", action="store_true", help="配合 --live，面板就绪后并行同步")
@@ -26,6 +28,10 @@ def main(argv=None):
     )
     parser.add_argument("--review-dir", type=Path, help="独立的只读报告目录，需启用浏览器配对")
     args = parser.parse_args(argv)
+    if args.manage and not args.project_repository:
+        parser.error("--manage 需要 --project-repository")
+    if args.global_registry and not (args.manage and args.global_registry.is_dir()):
+        parser.error("--global-registry 需要 --manage 和现有私有目录")
     if args.heartbeat_dir and (not args.project_repository or not args.heartbeat_dir.is_dir()):
         parser.error("--heartbeat-dir 需要有效同步目录和 --project-repository")
     if args.business_repository and not args.project_repository:
@@ -56,8 +62,18 @@ def _run(args):
             token = os.getenv("MADK_LEADER_PAT") or os.getenv("GITHUB_TOKEN")
             if not token:
                 raise LaunchError("请通过环境配置 MADK_LEADER_PAT 或 GITHUB_TOKEN。")
+            management = None
+            if args.manage:
+                from ..github_client import GitHubClient
+                from ..overview.management import Management
+
+                credential = os.getenv("MADK_AGENT_CREDENTIAL")
+                if not credential:
+                    raise LaunchError("管理模式需要本机 MADK_AGENT_CREDENTIAL。")
+                management = Management(GitHubClient(token), args.project_repository, credential,
+                                        args.state_dir / "workbench-audit.jsonl", args.global_registry)
             source = ProjectSource(
-                args.project_repository, token, args.host_state_dir,
+                args.project_repository, token, args.host_state_dir, management=management,
                 business_repository=args.business_repository, heartbeat_dir=args.heartbeat_dir,
             )
         with workbench(
