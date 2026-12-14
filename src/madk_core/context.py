@@ -63,6 +63,28 @@ class ContextReader:
         return fresh
 
 
+def worker_task(packet):
+    """Allowlist the fields of a single verified assignment."""
+    return {
+        k: packet[k]
+        for k in (
+            "assignment_id",
+            "issue_ref",
+            "assignment_type",
+            "goal",
+            "branch",
+            "scope",
+            "out_of_scope",
+            "acceptance_criteria",
+            "dependencies",
+            "tests",
+            "delivery",
+            "reserved_continuation_authorized",
+            "points",
+        )
+    }
+
+
 def context(adapter, credential, cache, *, issue=None, assignment_id=None, budget=6000):
     """No inferred authorization, even on a cache hit or a clean review."""
     if adapter.project_branch or adapter.agents_path or adapter.config_path:
@@ -90,24 +112,7 @@ def context(adapter, credential, cache, *, issue=None, assignment_id=None, budge
             expected_worker=identity["agent_id"],
             expected_project=identity["project_id"],
         )
-        result["task"] = {
-            k: packet[k]
-            for k in (
-                "assignment_id",
-                "issue_ref",
-                "assignment_type",
-                "goal",
-                "branch",
-                "scope",
-                "out_of_scope",
-                "acceptance_criteria",
-                "dependencies",
-                "tests",
-                "delivery",
-                "reserved_continuation_authorized",
-                "points",
-            )
-        }
+        result["task"] = worker_task(packet)
         if "delivery_repository" in packet:
             result["task"]["delivery_repository"] = snapshot.delivery_repository(packet)
     else:
