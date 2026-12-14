@@ -10,6 +10,7 @@ from typing import Any
 
 from .config import load_document, validate_project_config
 from .doctor import add_doctor, doctor
+from .e2e_acceptance import add_e2e_commands, run_e2e_command
 from .errors import MadkError
 from .event_store import JsonlEventStore
 from .github_cli import add_github_subcommands, run_github_command
@@ -87,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     events = sub.add_parser("validate-events", help="Validate the basic shape of an event JSONL file")
     events.add_argument("path", type=Path)
 
+    add_e2e_commands(sub)
     add_github_subcommands(sub)
     add_workspace_commands(sub)
     add_worker_commands(sub)
@@ -157,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_workspace_command(args)
         if args.command in ("start", "handoff", "submit"):
             return run_worker(args)
+        if args.command == "e2e-drill":
+            return run_e2e_command(args)
         if args.command == "github":
             return run_github_command(args)
     except (OSError, ValueError, RuntimeError, MadkError) as exc:
