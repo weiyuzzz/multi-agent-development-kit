@@ -35,6 +35,17 @@ def add_github_subcommands(subparsers: Any) -> None:
     claim.add_argument("--rounds", type=int, default=1)
     claim.add_argument("--interval", type=int, default=120)
 
+    launch = commands.add_parser(
+        "launch-session", allow_abbrev=False, help="Preview or confirm one isolated Codex thread"
+    )
+    _add_connection_arguments(launch)
+    launch.add_argument("--assignment-id", required=True)
+    launch.add_argument("--state-dir", type=Path, help="Same private directory as auto-claim")
+    launch.add_argument("--heartbeats", type=int, default=3, help="1–60 checks, two seconds apart")
+    launch_mode = launch.add_mutually_exclusive_group()
+    launch_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+    launch_mode.add_argument("--launch", action="store_true", help="Require interactive approval")
+
     review = commands.add_parser(
         "auto-review", help="Summarize new deliveries with a merge recommendation (never merges)"
     )
@@ -222,7 +233,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
-    if args.github_command in ("poll", "auto-claim", "auto-review") and args.api_url != "https://api.github.com":
+    if args.github_command in ("poll", "auto-claim", "launch-session", "auto-review") and args.api_url != "https://api.github.com":
         raise ValueError("Polling requires github.com")
 
     if args.device:
@@ -256,6 +267,11 @@ def run_github_command(args: argparse.Namespace) -> int:
             )
         )
         return 0
+
+    if args.github_command == "launch-session":
+        from .codex_session.launch import run
+
+        return run(adapter, credential, args)
 
     if args.github_command == "auto-claim":
         from .worker_host.claim import watch

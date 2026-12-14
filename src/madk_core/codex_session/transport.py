@@ -77,7 +77,11 @@ def connect(root):
             server.send({"method": "initialized"})
             yield server
         finally:
-            process.stdin.close()
+            # A disconnected pipe must not skip the bounded wait and kill path.
+            try:
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
             try:
                 process.wait(timeout=4)
             except subprocess.TimeoutExpired:

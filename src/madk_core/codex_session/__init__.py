@@ -1,4 +1,4 @@
-"""Supervised, no-turn Codex pilot. Only synthetic notes may reach the thread."""
+"""Supervised, no-turn Codex pilot. Operator commands allow only synthetic note labels."""
 
 import json
 import sqlite3
