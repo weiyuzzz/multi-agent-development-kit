@@ -54,6 +54,9 @@ def add_github_subcommands(subparsers: Any) -> None:
     )
     status.add_argument("--limit", type=int, default=5, help="Rows per section (1–10)")
 
+    faults = commands.add_parser("fault-report", help="Bounded anomaly summary as Leader")
+    _add_connection_arguments(faults)
+
     summary = commands.add_parser("context", help="Bounded evidence summary, never execution authority")
     _add_connection_arguments(summary)
     summary.add_argument("--issue")
@@ -270,6 +273,14 @@ def run_github_command(args: argparse.Namespace) -> int:
         from .worker_host.claim import watch
 
         return watch(adapter, credential, args)
+
+    if args.github_command == "fault-report":
+        from .fault_recovery import run_fault_report
+
+        if not credential:
+            raise ValueError("Missing private Agent credential")
+        print(run_fault_report(adapter, credential))
+        return 0
 
     if args.github_command == "poll":
         from .dispatch_watch import watch
