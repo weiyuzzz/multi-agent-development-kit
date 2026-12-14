@@ -2,7 +2,7 @@
 
 Use this file adapter on a **trusted private admin checkout**. It reads and adds
 registration records under `.madk-global/`. It performs no Git operations, remote
-authentication, quota collection, project synchronization or lifecycle transitions.
+authentication, remote quota collection, project synchronization or lifecycle transitions.
 Do not put credentials, hashes, cookies or private session material in any field.
 
 ## Identity and ownership
@@ -98,6 +98,50 @@ times at the same observation time conflict.
 Only the local registry stores this manual entry. The command never scrapes a
 provider, synchronizes files or changes account state. Use the same private
 directory for [Leader hints](LEADER-STATUS.md#manual-quota-hints).
+
+## Estimate local Codex session usage
+
+Select one trusted rollout under `CODEX_HOME/sessions/YYYY/MM/DD` (default
+`~/.codex/sessions`). The caller supplies the registered Codex account, project
+and observing MADK session. Confirm the mapping yourself. A GitHub login or
+a local file does not prove which account was in use. Use a separate private
+registry for a trial. Do not publish a rollout, its path or the local thread ID.
+
+In PowerShell, set `$root` to a private registry and `$rollout` to the exact
+rollout JSONL file. Replace the example IDs. The first command is a preview.
+Only add `--record` after reviewing the estimate and account attribution.
+
+~~~powershell
+$selection = @('estimate-usage', '--rollout', $rollout,
+  '--account-id', 'codex-example-001', '--project-id', 'demo',
+  '--session-id', 'sample-session')
+python -m madk_core.global_registry $root @selection
+python -m madk_core.global_registry $root @selection --record
+python -m madk_core.global_registry $root latest codex-example-001
+~~~
+
+The estimator opens one regular, unlinked rollout read-only. The session_meta
+ID must match the filename. It reads through the initial file size and retains
+only counters, timestamps and the identity needed to deduplicate observations.
+It does not open authentication files, query a platform or estimate tokens from
+conversation text. Invalid candidate records and lines larger than 1 MiB are
+skipped and counted. Missing usable totals, decreasing counters or backwards
+timestamps stop the operation. Retry a partial read when the file is stable.
+
+The observation uses the last cumulative `total_token_usage.total_tokens`
+from a Codex `event_msg` of type `token_count`. Repeated totals retain the
+first observation time for that value. Never sum successive snapshots or add
+cached input, reasoning tokens or last-turn usage again. An identical snapshot
+preserves its first receipt; a later counter appends a new observation.
+The registry uses `unit=tokens`, `source=local-estimate` and
+`confidence=estimated`. No remaining percentage or reset is inferred.
+The latest tokens row is one session snapshot, not an account-wide sum.
+Percentage hints continue to use only percentage observations.
+
+**Uncertainty.** A rollout can cover multiple tasks. Incomplete logging,
+forked history and account switches can change attribution. This is neither
+billing evidence nor a platform quota measurement. It grants no execution
+authority. Do not assign the whole counter to the current task.
 
 ## Sync quota summaries to the management repository
 
