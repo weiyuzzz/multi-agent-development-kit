@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from html import escape
 
 from .layout import page
+from .live import assignment_actions, quota_form, quota_pause_hint
 
 LABELS = {
     "active": "执行中",
@@ -44,7 +45,7 @@ def _time(value):
     return escape(value.replace("T", " ").split(".")[0].rstrip("Z")) + " UTC"
 
 
-def _task(row, sessions, labels):
+def _task(row, sessions, labels, live=None):
     session = sessions.get(row["session_id"])
     if session and (
         session["agent_id"] != row["agent_id"] or session["assignment_id"] != row["assignment_id"]
@@ -57,26 +58,30 @@ def _task(row, sessions, labels):
     return f"""<details data-state="{escape(status)}">
     <summary><span><b>{issue}</b><small>{escape(row["assignment_id"])}</small></span>
     <span>{escape(row["agent_id"])}</span><span>{_badge(status, labels)}</span>
-    <span>租约 · {LABELS[row["lease_status"]]}</span></summary>
+    <span>租约 · {LABELS[row["lease_status"]]}{assignment_actions(row["assignment_id"], live)}</span></summary>
     <div class="extra">会话 {escape(row["session_id"] or "未知")} · {LABELS[state]}
     <br>心跳 {LABELS[freshness]} · {_time(session["heartbeat_at"] if session else None)}</div>
     </details>"""
 
 
-def _worker(row, active_ids):
+def _worker(row, active_ids, live=None):
     assignments = row["assignment_id"] or "无记录"
     if active_ids:
         assignments = ("多条待核对 · " if len(active_ids) > 1 else "") + "、".join(active_ids)
     name = escape(row["agent_id"])
     quota = row["quota_remaining_percent"]
     remaining = "未知" if quota == "unknown" else f"{quota}%"
+    threshold = live.quota_pause_threshold if live else 15
+    hint = quota_pause_hint(quota, threshold)
+    hint_html = f'<br><span class="pause-hint">{escape(hint)}</span>' if hint else ""
     return f"""<details><summary><strong>{name}</strong>{_badge(row["availability"])}
     <small>{LABELS[row["membership"]]} · 心跳{LABELS[row["freshness"]]}</small></summary>
     <div class="extra">派单 {escape(assignments)}<br>
-    最近心跳 {_time(row["heartbeat_at"])}<br>剩余额度 {remaining} · 观测来源与时间未知</div></details>"""
+    最近心跳 {_time(row["heartbeat_at"])}<br>剩余额度 {remaining} · 观测来源与时间未知{hint_html}</div>
+    {quota_form(row["agent_id"], live)}</details>"""
 
 
-def _panel(project, data, stamp, revision, event_count):
+def _panel(project, data, stamp, revision, event_count, live=None):
     labels = LABELS
     source = "同步时间未知"
     if revision:
@@ -106,8 +111,8 @@ def _panel(project, data, stamp, revision, event_count):
         if counts[k] or k in ("active", "blocked")
     )
     online_count = "未知" if revision and workers else str(online)
-    rows = "".join(_task(t, sessions, labels) for t in tasks)
-    people = "".join(_worker(w, active.get(w["agent_id"])) for w in workers) or "<p>暂无 Worker</p>"
+    rows = "".join(_task(t, sessions, labels, live) for t in tasks)
+    people = "".join(_worker(w, active.get(w["agent_id"]), live) for w in workers) or "<p>暂无 Worker</p>"
     return f"""<section hidden>
     <div class="heading"><div><h1>{escape(project)} <span class="badge">{health}</span></h1>
     <small>查询于 {_time(stamp)} · {source}</small></div>
@@ -126,7 +131,7 @@ def _panel(project, data, stamp, revision, event_count):
     </section>"""
 
 
-def render(api, session, projects, *, revision=None, event_count=0):
+def render(api, session, projects, *, revision=None, event_count=0, live=None):
     """Only pass host-selected projects. Never serialize a partial or denied response."""
     panels = {}
     for project in projects:
@@ -141,7 +146,7 @@ def render(api, session, projects, *, revision=None, event_count=0):
         summary = data.pop("summary")
         if summary != {key: len(rows) for key, rows in data.items()}:
             raise ValueError("inconsistent snapshot")
-        panels[project] = _panel(project, data, result["as_of"], revision, event_count)
+        panels[project] = _panel(project, data, result["as_of"], revision, event_count, live)
     if not panels:
         raise PermissionError("overview unavailable")
-    return page(panels, github=bool(revision))
+    return page(panels, github=bool(revision), live=live)
