@@ -23,11 +23,35 @@ def add_github_subcommands(subparsers: Any) -> None:
     poll.add_argument("--cache-dir", required=True, type=Path)
     poll.add_argument("--rounds", type=int, default=1)
     poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
-    poll.add_argument("--limit", type=int, default=10, help="Max notifications per round (1–50)")
+
+    claim = commands.add_parser(
+        "auto-claim", allow_abbrev=False, help="Preview one Worker assignment and stop before execution"
+    )
+    _add_connection_arguments(claim)
+    claim.add_argument("--state-dir", type=Path, help="Shared private Worker Host directory")
+    mode = claim.add_mutually_exclusive_group()
+    mode.add_argument("--claim", action="store_true", help="Record one local claim for human review")
+    mode.add_argument("--dry-run", action="store_true", help="Read only (default)")
+    claim.add_argument("--rounds", type=int, default=1)
+    claim.add_argument("--interval", type=int, default=120)
+
+    launch = commands.add_parser(
+        "launch-session", allow_abbrev=False, help="Preview or confirm one isolated Codex thread"
+    )
+    _add_connection_arguments(launch)
+    launch.add_argument("--assignment-id", required=True)
+    launch.add_argument("--state-dir", type=Path, help="Same private directory as auto-claim")
+    launch.add_argument("--heartbeats", type=int, default=3, help="1–60 checks, two seconds apart")
+    launch_mode = launch.add_mutually_exclusive_group()
+    launch_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+    launch_mode.add_argument("--launch", action="store_true", help="Require interactive approval")
 
     status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
     _add_connection_arguments(status)
     status.add_argument("--global-registry", type=Path, help="Private .madk-global quota directory")
+    status.add_argument(
+        "--quota-snapshot", type=Path, help="Synced .madk/quota summary directory"
+    )
     status.add_argument("--limit", type=int, default=5, help="Rows per section (1–10)")
 
     faults = commands.add_parser("fault-report", help="Bounded anomaly summary as Leader")
@@ -205,7 +229,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
-    if args.github_command == "poll" and args.api_url != "https://api.github.com":
+    if args.github_command in ("poll", "auto-claim", "launch-session") and args.api_url != "https://api.github.com":
         raise ValueError("Polling requires github.com")
 
     if args.device:
@@ -228,8 +252,27 @@ def run_github_command(args: argparse.Namespace) -> int:
     if args.github_command == "leader-status":
         from .leader_status import leader_status
 
-        print(leader_status(adapter, credential, args.limit, args.device, args.global_registry))
+        print(
+            leader_status(
+                adapter,
+                credential,
+                args.limit,
+                args.device,
+                args.global_registry,
+                args.quota_snapshot,
+            )
+        )
         return 0
+
+    if args.github_command == "launch-session":
+        from .codex_session.launch import run
+
+        return run(adapter, credential, args)
+
+    if args.github_command == "auto-claim":
+        from .worker_host.claim import watch
+
+        return watch(adapter, credential, args)
 
     if args.github_command == "fault-report":
         from .fault_recovery import run_fault_report

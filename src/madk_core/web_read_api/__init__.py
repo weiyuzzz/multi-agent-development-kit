@@ -17,12 +17,14 @@ from .pairing import FILES, HEADER, PAIR_CSP, PROGRESS, Pairing
 from .progress import read_snapshot
 from .reviews import MAX_AGE, REVIEWS, read_reviews
 from .status import read_status
+from .writes import MAX_BODY, parse_body
 
 _ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 _ROUTE = re.compile(
     rf"/v1/projects/({_ID})/(summary|progress|agents|workers|assignments|sessions)(?:/({_ID}))?"
 )
 _STATUS_ROUTE = re.compile(rf"/v1/projects/({_ID})/(status|workers|assignments)(?:/({_ID}))?")
+_WRITE_ROUTE = re.compile(rf"/v1/projects/({_ID})/(dispatch/(?:pause|resume)|quota)")
 _HEADERS = {"host", "authorization", "accept", "accept-encoding", "user-agent", "connection"}
 _FORBIDDEN = {"schema_version": "1.0", "error": "forbidden"}
 _TTL = timedelta(seconds=60)
@@ -74,6 +76,29 @@ class _Handles:
             for _, session in self._sessions.values():
                 self._auth.logout(session)
             self._sessions.clear()
+
+    def _session_subject(self, header):
+        match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", header or "")
+        if not match:
+            return None, None
+        with self._lock:
+            for subject, (token, session) in self._sessions.items():
+                if secrets.compare_digest(token, match[1]):
+                    return session, subject
+        return None, None
+
+    def _write(self, header, project_id, action, body):
+        ops = getattr(self, "write_ops", None)
+        if ops is None:
+            return _FORBIDDEN
+        session, subject = self._session_subject(header)
+        if session is None or self._auth.authorize(session, project_id) is None:
+            return _FORBIDDEN
+        if action == "quota":
+            result = ops.quota(subject, project_id, body)
+        else:
+            result = ops.dispatch_pause(subject, project_id, action.endswith("pause"))
+        return result or _FORBIDDEN
 
     def _read(self, header, request):
         match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", header)
@@ -165,6 +190,30 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         demo = self.server.demo
+        write = _WRITE_ROUTE.fullmatch(self.path)
+        if write and getattr(demo, "write_ops", None) is not None:
+            keys = [k.lower() for k in self.headers]
+            length = self.headers.get("Content-Length", "")
+            if (
+                self.requestline != f"POST {self.path} HTTP/1.1"
+                or self.headers.defects
+                or set(keys) - (_HEADERS | {"content-length", "content-type"})
+                or len(keys) != len(set(keys))
+                or self.headers.get("Host") != f"127.0.0.1:{demo.port}"
+                or not length.isdigit()
+                or int(length) > MAX_BODY
+            ):
+                self._reply(400, _FORBIDDEN)
+                return
+            body = parse_body(self.rfile.read(int(length))) if int(length) else {}
+            if body is None:
+                self._reply(400, _FORBIDDEN)
+                return
+            result = demo._write(
+                self.headers.get("Authorization", ""), write[1], write[2], body
+            )
+            self._reply(403 if "error" in result else 200, result)
+            return
         pairing = demo.pairing
         if not pairing or self.path not in ("/pair/request", "/pair/logout"):
             self._reply(405, _FORBIDDEN)
@@ -278,6 +327,7 @@ def serve(
     web_dist: Path | None = None,
     browser_session=False,
     review_dir: Path | None = None,
+    write_ops=None,
 ):
     """Bind a fresh IPv4 loopback port only inside the explicit context."""
     if (web_dist is not None or browser_session) and cache_dir is None:
@@ -288,7 +338,12 @@ def serve(
     if browser_session:
         files.update(FILES)
     with _listen(
-        lambda port: Demo(port, clock, cache_dir), files, clock, review_dir, browser_session
+        lambda port: Demo(port, clock, cache_dir),
+        files,
+        clock,
+        review_dir,
+        browser_session,
+        write_ops,
     ) as demo:
         yield demo
 
@@ -303,12 +358,13 @@ def serve_status(*, authority: Authority, load_snapshot):
 
 
 @contextmanager
-def _listen(factory, files, clock, review_dir, browser_session):
+def _listen(factory, files, clock, review_dir, browser_session, write_ops=None):
     with _Server(("127.0.0.1", 0), _Handler) as server:
         server.review_dir = review_dir
         server.clock = clock
         server.files = files
         server.demo = factory(server.server_port)
+        server.demo.write_ops = write_ops
         server.demo.pairing = Pairing(clock) if browser_session else None
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
