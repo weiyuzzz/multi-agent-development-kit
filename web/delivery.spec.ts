@@ -1,3 +1,4 @@
+import { startLoopback } from "./loopback";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
@@ -126,15 +127,9 @@ for (const width of [320, 1440]) {
 }
 
 test("配对服务不能注入交付报告", async ({ page }) => {
-    const { createServer } = await import("vite");
-    const server = await createServer({
-        server: { host: "127.0.0.1", port: 0, hmr: false },
-        logLevel: "error",
-    });
+    const server = await startLoopback();
     try {
-        await server.listen();
-        const origin = server.resolvedUrls!.local[0];
-        await page.goto(origin);
+        await page.goto(server.origin);
         await page.getByRole("button", { name: "待审 PR" }).click();
         await page
             .locator("input[type=file]")

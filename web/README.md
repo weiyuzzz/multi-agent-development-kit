@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-打开 Vite 输出的本地地址。执行 npm run build 做类型检查和生产构建。运行 npm test 验证 Chromium 交互，默认使用 /usr/bin/chromium，可用 CHROMIUM_PATH 指定本地浏览器。CAPTURE=1 npm test 会更新截图。
+打开 Vite 输出的本地地址。执行 npm run build 做类型检查和生产构建。运行 npm test 验证 Chromium 交互，可用 CHROMIUM_PATH 指定本地浏览器。未指定时优先使用 /usr/bin/chromium，否则使用 Playwright 管理的 Chromium（首次运行前执行 `npx playwright install chromium`）。CAPTURE=1 npm test 会更新截图。
 
 [桌面](screenshots/1440.png) · [平板](screenshots/820.png) · [手机](screenshots/390.png)
 

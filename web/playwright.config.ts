@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
     webServer: {
@@ -8,7 +9,11 @@ export default defineConfig({
     use: {
         baseURL: "http://localhost:5173",
         launchOptions: {
-            executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+            executablePath:
+                process.env.CHROMIUM_PATH ||
+                (existsSync("/usr/bin/chromium")
+                    ? "/usr/bin/chromium"
+                    : undefined),
         },
     },
 });
