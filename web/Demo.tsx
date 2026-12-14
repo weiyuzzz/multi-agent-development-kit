@@ -1026,7 +1026,11 @@ function App({ initial }: { initial: Model }) {
                                 </button>
                             </article>,
                         )}
-                    {notice && <div role="status">{notice}</div>}
+                    {notice && (
+                        <div className="toast" role="status">
+                            {notice}
+                        </div>
+                    )}
                 </div>
             </main>
             <dialog

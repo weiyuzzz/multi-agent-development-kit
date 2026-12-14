@@ -267,7 +267,11 @@ export function ProjectPanel({
                     )}
                 </section>
             )}
-            {pair.notice && <p role="status">{pair.notice}</p>}
+            {pair.notice && (
+                <p className="toast" role="status">
+                    {pair.notice}
+                </p>
+            )}
             {error && <p role="alert">{error}</p>}
             <div className="wbLine">
                 {data && (
@@ -356,14 +360,18 @@ function Records({
         ]),
     );
     const title = (t: Task) => titles.get(t.issue_ref.toLowerCase()) ?? "";
-    const active = tasks.filter((t) => t.status === "active");
+    const isActive = (t: Task) =>
+        t.status === "active" && t.lease_status !== "released";
+    const active = tasks.filter(isActive);
     const handoffs = tasks.filter((t) =>
         ["handed_off", "in_review"].includes(t.status),
     );
     const list = (page === 7 ? handoffs : tasks)
         .filter(
             (t) =>
-                (!filter || filter === t.status) &&
+                (filter === "active"
+                    ? isActive(t)
+                    : !filter || filter === t.status) &&
                 match(
                     title(t),
                     t.issue_ref,
@@ -374,7 +382,7 @@ function Records({
         )
         .sort(
             (a, b) =>
-                Number(b.status === "active") - Number(a.status === "active") ||
+                Number(isActive(b)) - Number(isActive(a)) ||
                 b.issue_ref.localeCompare(a.issue_ref, "en", { numeric: true }),
         );
     const people = workers.filter((w) => match(w.agent_id));
@@ -531,7 +539,7 @@ function Records({
                                         </summary>
                                         <p>派单 {t.assignment_id}</p>
                                         {t.agent_id === p.leader &&
-                                            t.status === "active" && (
+                                            isActive(t) && (
                                                 <p role="alert">
                                                     当前 Leader
                                                     名下仍有活跃派单，请核对角色变更。

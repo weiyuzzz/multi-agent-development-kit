@@ -582,14 +582,14 @@ legend {
     margin: 0 10px;
 }
 .primary,
-[role="status"] {
+.toast {
     background: var(--ink);
     color: var(--paper);
 }
 button.primary:hover:not(:disabled) {
     background: var(--sub);
 }
-[role="status"] {
+.toast {
     position: fixed;
     bottom: 18px;
     left: 50%;

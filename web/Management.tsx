@@ -34,6 +34,7 @@ export function Controls({
     const [notice, setNotice] = useState("");
     const [agent, choose] = useState("");
     const [percent, setPercent] = useState("");
+    const [invalidReset, setInvalidReset] = useState(false);
     const [reset, setReset] = useState("");
     const [local, setLocal] = useState<Receipt | null>(null);
     const admin = p.management;
@@ -46,6 +47,7 @@ export function Controls({
             ? admin.receipt
             : (local ?? admin.receipt);
     const blocked = disabled || busy || receipt?.status === "pending";
+    const members = p.workers.filter((w) => w.membership === "enabled");
     const action = p.paused ? "resume" : "pause";
     async function send(body: Record<string, unknown>) {
         if (blocked || !session()) return;
@@ -97,7 +99,9 @@ export function Controls({
                     </p>
                     {receipt.status === "pending" && (
                         <p>
-                            请在 120 秒内于启动器终端输入 <code>apply</code>
+                            请在提交后 120 秒内
+                            {receipt.action === "quota" && "且在额度重置前"}
+                            ，于启动器终端输入 <code>apply</code>
                             ，逐项核对后输入请求编号，其他输入取消。随后刷新查看结果。
                         </p>
                     )}
@@ -124,64 +128,78 @@ export function Controls({
                     <p>
                         按成员映射到本机已登记账号。同一账号的成员共享读数。重置时间采用浏览器本地时区。
                     </p>
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            const date = new Date(reset);
-                            if (
-                                !Number.isFinite(date.getTime()) ||
-                                date.getTime() <= Date.now()
-                            ) {
-                                setNotice("请选择未来的重置时间。");
-                                return;
-                            }
-                            void send({
-                                action: "quota",
-                                agent,
-                                remaining: Number(percent),
-                                reset_at: date.toISOString(),
-                            });
-                        }}
-                    >
-                        <label>
-                            成员
-                            <select
-                                required
-                                value={agent}
-                                onChange={(e) => choose(e.target.value)}
-                            >
-                                <option value="">选择成员</option>
-                                {p.workers
-                                    .filter((w) => w.membership === "enabled")
-                                    .map((w) => (
+                    {members.length === 0 ? (
+                        <p>没有已启用的成员，暂时无法登记额度。</p>
+                    ) : (
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                const date = new Date(reset);
+                                if (
+                                    !Number.isFinite(date.getTime()) ||
+                                    date.getTime() <= Date.now()
+                                ) {
+                                    setInvalidReset(true);
+                                    return;
+                                }
+                                void send({
+                                    action: "quota",
+                                    agent,
+                                    remaining: Number(percent),
+                                    reset_at: date.toISOString(),
+                                });
+                            }}
+                        >
+                            <label>
+                                成员
+                                <select
+                                    required
+                                    value={agent}
+                                    onChange={(e) => choose(e.target.value)}
+                                >
+                                    <option value="">选择成员</option>
+                                    {members.map((w) => (
                                         <option key={w.agent_id}>
                                             {w.agent_id}
                                         </option>
                                     ))}
-                            </select>
-                        </label>
-                        <label>
-                            剩余百分比
-                            <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                required
-                                value={percent}
-                                onChange={(e) => setPercent(e.target.value)}
-                            />
-                        </label>
-                        <label>
-                            重置时间
-                            <input
-                                required
-                                type="datetime-local"
-                                value={reset}
-                                onChange={(e) => setReset(e.target.value)}
-                            />
-                        </label>
-                        <button disabled={blocked}>申请登记额度</button>
-                    </form>
+                                </select>
+                            </label>
+                            <label>
+                                剩余百分比
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    required
+                                    value={percent}
+                                    onChange={(e) => setPercent(e.target.value)}
+                                />
+                            </label>
+                            <label>
+                                重置时间
+                                <input
+                                    required
+                                    type="datetime-local"
+                                    value={reset}
+                                    aria-invalid={invalidReset}
+                                    aria-describedby={
+                                        invalidReset ? "reset-error" : undefined
+                                    }
+                                    onChange={(e) => {
+                                        setInvalidReset(false);
+                                        setReset(e.target.value);
+                                    }}
+                                />
+                            </label>
+                            <button disabled={blocked}>申请登记额度</button>
+                            {invalidReset && (
+                                <p id="reset-error" role="alert">
+                                    请选择未来的重置时间。
+                                </p>
+                            )}
+                        </form>
+                    )}
                 </section>
             )}
         </>

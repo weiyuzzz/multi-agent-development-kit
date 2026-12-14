@@ -26,6 +26,17 @@ def _require(value):
         raise ValueError("Unverified management request")
 
 
+def _expired(request, authorized, deadline):
+    return (
+        not authorized()
+        or monotonic() >= deadline
+        or (
+            request["action"] == "quota"
+            and request["reset_at"] <= utc_time(datetime.now(UTC).isoformat())
+        )
+    )
+
+
 def _dispatch(client, adapter, revision, paused, request_id, allowed):
     """An atomic HEAD precondition covers both the registry and project config."""
     repo = adapter.project_repository
@@ -99,7 +110,7 @@ class Management:
             result["management"] = {"quota": bool(self.registry), "receipt": self.receipt}
 
     def _expire(self):
-        if self.pending and (self.pending[2] <= monotonic() or not self.pending[1]()):
+        if self.pending and _expired(*self.pending):
             self.pending = None
             self.receipt = dict(self.receipt, status="expired")
 
@@ -169,9 +180,12 @@ class Management:
         with self.lock:
             if pending is not self.pending:
                 return False
+            self._expire()
+            if not self.pending:
+                return False
             self.pending = None
-            self.receipt = dict(self.receipt, status="cancelled")
-            if not approved or monotonic() >= deadline or not authorized():
+            if not approved:
+                self.receipt = dict(self.receipt, status="cancelled")
                 return False
             snapshot = dict(request, project_id=request["project"])
             try:
@@ -186,7 +200,9 @@ class Management:
                     )
                     registry = GlobalRegistry(self.registry)
                     _require(registry.read("account")[agent["account_id"]]["status"] == "active")
-                    _require(authorized() and monotonic() < deadline)
+                    if _expired(*pending):
+                        self.receipt = dict(self.receipt, status="expired")
+                        return False
                     evidence = registry.record_quota(
                         account_id=agent["account_id"],
                         remaining=request["remaining"],

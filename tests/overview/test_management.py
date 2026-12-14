@@ -114,11 +114,16 @@ def test_no_write_after_change(ops, monkeypatch, reason):
         return reason != "cancel"
 
     assert not ops.apply(confirm)
+    if reason in {"expire", "revoked"}:
+        assert ops.receipt["status"] == "expired"
+    if reason == "cancel":
+        assert ops.receipt["status"] == "cancelled"
     assert not ops.client.writes
     assert not ops.apply(lambda _: True)
 
 
-def test_quota_visible_without_account_identity(ops):
+@pytest.fixture
+def registered(ops):
     registry = GlobalRegistry(ops.registry)
     registry.register(
         "account",
@@ -131,6 +136,49 @@ def test_quota_visible_without_account_identity(ops):
             "status": "active",
         },
     )
+    return registry
+
+
+@pytest.mark.parametrize("stage", ["waiting", "confirming", "verifying"])
+def test_quota_reset_invalidates_request(ops, registered, monkeypatch, stage):
+    reset = datetime.now(UTC) + timedelta(seconds=60)
+    body = {
+        "revision": REV,
+        "action": "quota",
+        "agent": "one",
+        "remaining": 0,
+        "reset_at": reset.isoformat(),
+    }
+    assert ops.propose(SNAP, body, lambda: True)
+
+    def advance():
+        monkeypatch.setattr(management, "datetime", SimpleNamespace(now=lambda tz: reset))
+
+    def confirm(_):
+        if stage == "confirming":
+            advance()
+        return True
+
+    if stage == "waiting":
+        advance()
+        ops.project(SNAP.copy(), {"one": "private-account"})
+        assert not ops.pending
+    elif stage == "verifying":
+        verify = ops._verify
+
+        def slow_verify(snapshot):
+            adapter = verify(snapshot)
+            advance()
+            return adapter
+
+        monkeypatch.setattr(ops, "_verify", slow_verify)
+    assert not ops.apply(confirm)
+    assert ops.receipt["status"] == "expired"
+    assert not registered.read("quota")
+    assert ops.propose(SNAP, PAUSE, lambda: True)
+
+
+def test_quota_visible_without_account_identity(ops, registered):
     future = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
     body = {"revision": REV, "action": "quota", "agent": "one", "remaining": 0, "reset_at": future}
     for change in (

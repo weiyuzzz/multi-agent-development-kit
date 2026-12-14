@@ -30,6 +30,9 @@
 .wbLine {
     margin: 14px 0;
 }
+.wbLine button {
+    flex-shrink: 0;
+}
 .wb summary {
     cursor: pointer;
     padding: 14px 0;
@@ -118,6 +121,32 @@
     gap: 6px;
     max-width: 100%;
 }
-.wbReceipt p:last-child {
-    margin-bottom: 0;
+.wbAdmin form [role="alert"] {
+    flex-basis: 100%;
+    grid-column: 1 / -1;
+    margin: 0;
+}
+.wbReceipt p {
+    margin: 6px 0 0;
+}
+.wbAdmin label,
+.wbAdmin select,
+.wbAdmin input {
+    min-width: 0;
+}
+@media (max-width: 600px) {
+    .wbAdmin form {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+    .wbAdmin label:last-of-type,
+    .wbAdmin form button {
+        grid-column: 1 / -1;
+    }
+    .wbAdmin form button {
+        justify-content: center;
+    }
+    .wb .tools input {
+        width: 100%;
+    }
 }

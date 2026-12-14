@@ -75,6 +75,11 @@ for (const width of [1440, 390]) {
         await click("申请工作台配对");
         await click("读取项目");
         await expect(page.locator(".wbColumns")).toBeVisible();
+        await page.getByRole("button", { name: /活跃派单.*1/ }).click();
+        await expect(
+            page.getByRole("heading", { name: "派单队列 · 1" }),
+        ).toBeVisible();
+        await expect(page.getByText("org/app#2")).toHaveCount(0);
         await open("租约核查");
         await expect(page.getByText(/已交付，待核实释放/)).toBeVisible();
         await expect(page.getByText("org/app#2")).toHaveCount(0);
@@ -97,11 +102,29 @@ for (const width of [1440, 390]) {
             page.getByRole("button", { name: "申请恢复派单" }),
         ).toBeEnabled();
         await open("成员额度");
-        await page.getByLabel("成员", { exact: true }).selectOption("worker-a");
+        await expect(page.getByText(/多条活跃派单/)).toHaveCount(0);
+        await page
+            .getByRole("combobox", { name: "成员", exact: true })
+            .selectOption("worker-a");
         await page.getByLabel("剩余百分比").fill("0");
+        await page.getByLabel("重置时间").fill("2000-01-01T12:00");
+        await click("申请登记额度");
+        await expect(page.getByRole("alert")).toHaveText(
+            "请选择未来的重置时间。",
+        );
+        expect(sent).toHaveLength(1);
         await page.getByLabel("重置时间").fill("2099-01-01T12:00");
+        await expect(page.getByText("请选择未来的重置时间。")).toHaveCount(0);
         await click("申请登记额度");
         await expect(page.getByText("pending-2")).toBeVisible();
+        const status = page
+            .getByRole("status")
+            .filter({ hasText: "pending-2" });
+        await expect(status).toHaveCSS("position", "static");
+        await expect(status).toContainText("在额度重置前");
+        await expect(
+            page.getByRole("button", { name: "申请登记额度" }),
+        ).toBeDisabled();
         expect(sent[1]).toMatchObject({
             action: "quota",
             agent: "worker-a",
@@ -113,5 +136,22 @@ for (const width of [1440, 390]) {
         expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);
+        receipt = {
+            action: "quota",
+            request_id: "pending-2",
+            status: "expired",
+        };
+        await click("刷新");
+        await expect(status).toContainText("请求已过期");
+        await expect(
+            page.getByRole("button", { name: "申请登记额度" }),
+        ).toBeEnabled();
+        worker.membership = "disabled";
+        await click("刷新");
+        await expect(page.getByText(/没有已启用的成员/)).toBeVisible();
+        await expect(page.getByRole("combobox", { name: "成员" })).toHaveCount(
+            0,
+        );
+        expect(sent).toHaveLength(2);
     });
 }
