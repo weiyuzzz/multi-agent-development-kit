@@ -1,7 +1,7 @@
 # MADK V1 发布说明草稿
 
 **未发布，暂缓放行。** 本草稿描述 2026-12-13 的[合并后基线 e7028c1](https://github.com/weiyuzzz/multi-agent-development-kit/commit/e7028c158ecac93d7a2d6f126e881e5d01564f01)。
-版本号、发布日期和最终提交待所有者确认。请先查看[合并后回读](V1-EVIDENCE-02.md)及[原始验收清单](V1-RELEASE-CHECKLIST.md)。
+版本号、发布日期和最终提交待所有者确认。请先查看[合并后回读](V1-EVIDENCE-02.md)、[原始验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
 
 ## 适用场景
 
