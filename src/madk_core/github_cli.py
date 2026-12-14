@@ -35,6 +35,13 @@ def add_github_subcommands(subparsers: Any) -> None:
     claim.add_argument("--rounds", type=int, default=1)
     claim.add_argument("--interval", type=int, default=120)
 
+    review = commands.add_parser(
+        "auto-review", help="Summarize new deliveries with a merge recommendation (never merges)"
+    )
+    _add_connection_arguments(review)
+    review.add_argument("--cache-dir", required=True, type=Path)
+    review.add_argument("--limit", type=int, default=10, help="Max notifications (1–50)")
+
     status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
     _add_connection_arguments(status)
     status.add_argument("--global-registry", type=Path, help="Private .madk-global quota directory")
@@ -215,7 +222,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
-    if args.github_command in ("poll", "auto-claim") and args.api_url != "https://api.github.com":
+    if args.github_command in ("poll", "auto-claim", "auto-review") and args.api_url != "https://api.github.com":
         raise ValueError("Polling requires github.com")
 
     if args.device:
@@ -254,6 +261,11 @@ def run_github_command(args: argparse.Namespace) -> int:
         from .worker_host.claim import watch
 
         return watch(adapter, credential, args)
+
+    if args.github_command == "auto-review":
+        from .leader_auto_review import auto_review
+
+        return auto_review(adapter, credential, args)
 
     if args.github_command == "poll":
         from .dispatch_watch import watch
