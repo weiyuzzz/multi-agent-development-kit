@@ -164,7 +164,7 @@ def _project(config, registry, packets, events):
     }
 
 
-def github_page(client, repository):
+def github_page(client, repository, live=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository):
         raise ValueError("Expected owner/repository")
     adapter = GitHubProjectAdapter(client, repository)
@@ -189,6 +189,7 @@ def github_page(client, repository):
             [project],
             revision=revision,
             event_count=len(events),
+            live=live,
         )
     finally:
         authority.logout(session)
