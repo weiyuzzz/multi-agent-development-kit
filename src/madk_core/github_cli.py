@@ -24,6 +24,17 @@ def add_github_subcommands(subparsers: Any) -> None:
     poll.add_argument("--rounds", type=int, default=1)
     poll.add_argument("--interval", type=int, default=120, help="Seconds between polls (60–3600)")
 
+    claim = commands.add_parser(
+        "auto-claim", allow_abbrev=False, help="Preview one Worker assignment and stop before execution"
+    )
+    _add_connection_arguments(claim)
+    claim.add_argument("--state-dir", type=Path, help="Shared private Worker Host directory")
+    mode = claim.add_mutually_exclusive_group()
+    mode.add_argument("--claim", action="store_true", help="Record one local claim for human review")
+    mode.add_argument("--dry-run", action="store_true", help="Read only (default)")
+    claim.add_argument("--rounds", type=int, default=1)
+    claim.add_argument("--interval", type=int, default=120)
+
     status = commands.add_parser("leader-status", help="Read bounded project status as Leader")
     _add_connection_arguments(status)
     status.add_argument("--global-registry", type=Path, help="Private .madk-global quota directory")
@@ -201,7 +212,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
-    if args.github_command == "poll" and args.api_url != "https://api.github.com":
+    if args.github_command in ("poll", "auto-claim") and args.api_url != "https://api.github.com":
         raise ValueError("Polling requires github.com")
 
     if args.device:
@@ -226,6 +237,11 @@ def run_github_command(args: argparse.Namespace) -> int:
 
         print(leader_status(adapter, credential, args.limit, args.device, args.global_registry))
         return 0
+
+    if args.github_command == "auto-claim":
+        from .worker_host.claim import watch
+
+        return watch(adapter, credential, args)
 
     if args.github_command == "poll":
         from .dispatch_watch import watch
