@@ -220,6 +220,13 @@ def main(argv=None):
     record.add_argument("--remaining", required=True, type=float, help="Percent remaining (0–100)")
     record.add_argument("--reset-at", required=True, help="Next reset with UTC offset")
     record.add_argument("--observed-at", help="Reading time with UTC offset (default: now)")
+    local = commands.add_parser(
+        "estimate-usage", help="Preview cumulative local Codex tokens for one session"
+    )
+    local.add_argument("--rollout", required=True, type=Path, help="Dated Codex rollout JSONL")
+    for name in ("account-id", "project-id", "session-id"):
+        local.add_argument("--" + name, required=True)
+    local.add_argument("--record", action="store_true", help="Append to the private registry")
     export = commands.add_parser(
         "export-quota", help="Sync quota summaries into a .madk/quota directory"
     )
@@ -230,6 +237,10 @@ def main(argv=None):
         if args.action == "register":
             record = json.loads(args.file.read_text(encoding="utf-8"))
             result = {"created": registry.register(args.kind, record)}
+        elif args.action == "estimate-usage":
+            from .local_usage import estimate
+
+            result = estimate(registry, args)
         elif args.action == "record-quota":
             result = {
                 "observation_id": registry.record_quota(
