@@ -1,7 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from time import sleep
 
 import pytest
 
@@ -15,7 +14,7 @@ def cmd(action, key=None):
     return Command(TARGET, key or action, "direct", action)
 
 
-def test_parallel_and_replay():
+def test_parallel_and_replay(progress_probes):
     other = replace(TARGET, assignment_id="other", session_id="two")
     with pilot(TARGET) as a, pilot(other) as b:
         assert a.directory != b.directory
@@ -27,14 +26,17 @@ def test_parallel_and_replay():
             results = list(pool.map(a.request, [cmd("pause")] * 8))
         assert len(set(results)) == 1
         assert results[0][0] == "paused"
-        sleep(0.15)
+        baseline = b.request(Command(other, "1", "leader", "progress"))[1]
+        for key in progress_probes():
+            if b.request(Command(other, key, "leader", "progress"))[1] > baseline:
+                break
         assert a.request(cmd("progress")) == results[0]
-        assert b.request(Command(other, "1", "leader", "progress"))[1] > 0
         with pytest.raises(ValueError):
             a.request(cmd("resume", "pause"))
         a.request(cmd("resume"))
-        sleep(0.15)
-        assert a.request(cmd("progress", "later"))[1] > results[0][1]
+        for key in progress_probes():
+            if a.request(cmd("progress", key))[1] > results[0][1]:
+                break
         assert a.request(cmd("stop")) == a.request(cmd("stop"))
         assert a.state == "exited" and a.child.returncode == 0
     for task in (a, b):

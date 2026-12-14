@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -16,7 +17,11 @@ from madk_core.web_read_api.progress import read_snapshot
 def root(tmp_path, monkeypatch):
     directory = tmp_path / "工作台 缓存"
     monkeypatch.setattr(source, "fetch", lambda: ([], []))
-    assert source.progress(directory, live=True)["complete"]
+    # A refresh must be distinguishable even on the same wall-clock tick.
+    seed_time = source._utc() - timedelta(minutes=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(source, "_utc", lambda: seed_time)
+        assert source.progress(directory, live=True)["complete"]
     return directory
 
 

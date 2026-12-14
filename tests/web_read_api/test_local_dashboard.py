@@ -90,20 +90,22 @@ def test_only_pinned_build_files(dist, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("name", ["index.html", "assets/index-X.js"])
-def test_linked_files_rejected(dist, tmp_path, name):
+@pytest.mark.parametrize("kind", ["hardlink", "symlink"])
+def test_linked_files_rejected(dist, tmp_path, name, kind):
     other = tmp_path / "outside"
     other.write_bytes((dist / name).read_bytes())
     (dist / name).unlink()
-    (dist / name).hardlink_to(other)
+    if kind == "hardlink":
+        (dist / name).hardlink_to(other)
+    else:
+        try:
+            (dist / name).symlink_to(other)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            pytest.skip("Windows symlink privilege unavailable (1314)")
     with pytest.raises(ValueError), serve(cache_dir=tmp_path, web_dist=dist):
-        pytest.fail("hardlink")
-    (dist / name).unlink()
-    try:
-        (dist / name).symlink_to(other)
-    except OSError:
-        pytest.skip("symlinks unavailable")
-    with pytest.raises(ValueError), serve(cache_dir=tmp_path, web_dist=dist):
-        pytest.fail("symlink")
+        pytest.fail(kind)
 
 
 @pytest.mark.parametrize(

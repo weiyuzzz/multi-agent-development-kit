@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
 from queue import Queue
-from time import sleep
 
 import pytest
 
@@ -47,15 +46,17 @@ def counters(monkeypatch):
         assert not Path(counter.directory).exists()
 
 
-def test_isolation(counters):
+def test_isolation(counters, progress_probes):
     def lines():
         yield "A direct pause 1"
         yield "B leader progress 1"
         a, b = counters
         before = a.count, b.count
-        sleep(0.2)
+        for key in progress_probes():
+            yield f"B direct progress {key}"
+            if b.count > before[1]:
+                break
         yield "A leader progress 2"
-        yield "B direct progress 2"
         assert a.count == before[0] and b.count > before[1]
         yield "exit"
         raise AssertionError

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
@@ -68,16 +69,26 @@ def test_preserve(paths, monkeypatch, failure):
     elif failure == "interrupt":
         monkeypatch.setattr(os, "fsync", fail)
     elif failure == "corrupt":
-        db = sqlite3.connect(cache / "progress.db")
-        with db:
+        with closing(sqlite3.connect(cache / "progress.db")) as db, db:
             db.execute("UPDATE items SET head_sha='invalid'")
-        db.close()
-    elif os.name != "nt":
+    else:
         monkeypatch.setattr(os, "replace", fail)
-    with out.open("rb"):
-        assert main(args) == (130 if failure == "interrupt" else 1)
+    # A Windows sharing violation could otherwise mask an unrelated failure.
+    assert main(args) == (130 if failure == "interrupt" else 1)
     assert out.read_bytes() == before
     assert not list(out.parent.glob(".madk-*"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing semantics")
+def test_windows_open_destination(paths):
+    _, out, args = paths
+    assert main(args + ["--live"]) == 0
+    before = out.read_bytes()
+    with out.open("rb"):
+        assert main(args + ["--overwrite"]) == 1
+    assert out.read_bytes() == before
+    assert not list(out.parent.glob(".madk-*"))
+    assert main(args + ["--overwrite"]) == 0
 
 
 def test_simultaneous_publish(paths, monkeypatch):
