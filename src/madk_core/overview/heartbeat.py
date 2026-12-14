@@ -7,7 +7,6 @@ import os
 import re
 import sqlite3
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -89,7 +88,8 @@ def observation(directory, project, agent, now):
 
 
 def with_reports(snapshot, directory):
-    now = datetime.now(UTC)
+    # Match HostControl and the local reader when one Windows tick rounds up.
+    now = unix_utc(time.time())
     workers = []
     for row in snapshot["workers"]:
         remote = observation(directory, snapshot["project_id"], row["agent_id"], now)

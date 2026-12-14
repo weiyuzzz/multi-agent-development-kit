@@ -65,6 +65,29 @@ def test_independent_missing_evidence():
     assert status["pulls"]["rows"][0]["ci"] == "unknown"
 
 
+def test_synced_report_same_clock_tick(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from madk_core.overview import heartbeat
+
+    tick = 1_800_000_000.0000007
+    report = {
+        "version": 1,
+        "project": "p",
+        "worker": "agent",
+        "heartbeat_at": tick,
+        "observed_at": tick,
+        "stale_after_seconds": 10,
+        "online_status": "online",
+    }
+    report_path(tmp_path, "p", "agent").write_text(json.dumps(report))
+    snapshot = {"project_id": "p", "workers": [{"agent_id": "agent"}]}
+    monkeypatch.setattr(heartbeat, "time", SimpleNamespace(time=lambda: tick))
+    assert with_reports(snapshot, tmp_path)["workers"][0]["availability"] == "online"
+    monkeypatch.setattr(heartbeat, "time", SimpleNamespace(time=lambda: tick - 1))
+    assert with_reports(snapshot, tmp_path) == snapshot
+
+
 def test_host_report_scope_expiry_and_redaction(tmp_path):
     store = StateStore(tmp_path / "host")
     with store.write() as db:
