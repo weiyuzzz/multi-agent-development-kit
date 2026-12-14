@@ -192,3 +192,74 @@ def test_injection_failure_never_reports_stopped(servers, claimed, monkeypatch, 
     assert main(claimed) == 2
     (report,) = output(capsys, tmp_path)
     assert report["status"] == "unknown" and report["heartbeats"] == 0
+
+
+def test_confirmation_cannot_replay_previous_challenge(monkeypatch):
+    stream = StringIO(f"LAUNCH {ID} first\n" * 2)
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    monkeypatch.setattr(launch.sys, "stdin", stream)
+    monkeypatch.setattr(launch.sys.stderr, "isatty", lambda: True)
+    codes = iter(["first", "second"])
+    monkeypatch.setattr(launch.secrets, "token_hex", lambda _: next(codes))
+    assert launch._confirm(assignment_packet(), "worker-a")
+    assert not launch._confirm(assignment_packet(), "worker-a")
+
+
+@pytest.mark.parametrize("kind", ["assignment.created", "assignment.handed_off"])
+def test_unrelated_append_uses_fresh_context(kind, claimed, servers, monkeypatch):
+    snapshot = launch._snapshot
+    confirmed = False
+
+    def confirm(*_):
+        nonlocal confirmed
+        confirmed = True
+        return True
+
+    def updated(*args):
+        revision, key, status, packet, events = snapshot(*args)
+        if confirmed:
+            events.append({"event_type": kind, "aggregate_id": "asg_other"})
+            revision = "b" * 40
+        return revision, key, status, packet, events
+
+    monkeypatch.setattr(launch, "_confirm", confirm)
+    monkeypatch.setattr(launch, "_snapshot", updated)
+    monkeypatch.setattr(launch, "_head", lambda _: ("b" if confirmed else "a") * 40)
+    monkeypatch.setattr(launch.time, "sleep", lambda _: None)
+    assert main(claimed) == 0
+    items = Path(servers[0].thread["path"]).read_text(encoding="utf-8").splitlines()
+    text = json.loads(items[-1])["payload"]["content"][0]["text"]
+    assert json.loads(text)["revision"] == "b" * 40
+    assert main(claimed) == 2
+    assert len(servers) == 1
+
+
+@pytest.mark.parametrize("fault", ["expired", "late", "packet", "history"])
+def test_confirmation_binding(fault, claimed, servers, monkeypatch):
+    prepare = launch._prepare
+    clock = [0]
+    confirmed = False
+
+    def confirm(*_):
+        nonlocal confirmed
+        confirmed = True
+        if fault == "expired":
+            clock[0] = launch.CONFIRM_SECONDS
+        return True
+
+    def updated(*args):
+        key, packet, events, text = prepare(*args)
+        if confirmed:
+            if fault == "late":
+                clock[0] = launch.CONFIRM_SECONDS
+            elif fault == "packet":
+                packet["internal_note"] = "changed"
+            elif fault == "history":
+                events[0]["event_id"] = "rewritten"
+        return key, packet, events, text
+
+    monkeypatch.setattr(launch, "_confirm", confirm)
+    monkeypatch.setattr(launch, "_prepare", updated)
+    monkeypatch.setattr(launch.time, "monotonic", lambda: clock[0])
+    assert main(claimed) == 2
+    assert confirmed and not servers
