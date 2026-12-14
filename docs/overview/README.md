@@ -20,7 +20,7 @@ Metadata 和 Contents 读取权限。在受信任终端通过环境注入 `GITHU
 
 仅在命令成功后本地打开打印出的 HTML 文件。真实快照含私有 Issue 引用、派单、
 Agent 和关联 Session ID，按私有数据保管。不要启动下方演示服务器、上传文件或公开预览。
-浏览器不会访问 GitHub。页面没有登录、撤回、写操作或自动刷新能力。重新运行生成新快照。
+浏览器不会访问 GitHub。默认导出不启用写操作或自动刷新。持续查看可使用下方实时模式。
 
 [正式管理仓库快照核验（#216）](real-snapshot-216.md) 记录了逐项回读方法和脱敏结果。
 
@@ -80,6 +80,34 @@ python -m pytest -q -m 'not live'
 ```
 
 浏览器测试需要 PATH 上的 chromium 和 Python Playwright。缺少任一时跳过该项。测试只在随机回环端口提供合成页面，检查键盘、窄屏、筛选、切换、空状态及交互期间无网络请求。其余测试覆盖角色隔离、撤销、查询中途过期、冲突拒绝和字段投影。
+
+## 在真实快照中查看本机 Worker Host 心跳（#225）
+
+指定已有的可信 Host 状态目录。先在受信任终端按上文注入 GitHub 凭证，
+将 `HOST_DIR` 设为实际 Worker Host 的 `--state-dir`，替换管理仓库名后运行。
+
+```sh
+umask 077
+snapshot_dir=$(mktemp -d)
+printf '%s\n' "$snapshot_dir/index.html"
+python -m madk_core.overview --project-repository OWNER/PROJECT \
+  --host-state-dir "${HOST_DIR:?请指定本机 Host 状态目录}" \
+  --refresh-seconds 30 --watch 30 --output "$snapshot_dir/index.html"
+```
+
+首次生成完成后在浏览器中打开打印的本地文件。每轮完成后等待 30 秒再取数，
+实际间隔还包含 GitHub 读取时间。浏览器每 30 秒重载文件，可能多次读到同一版。
+按 Ctrl+C 结束 watch。若读取失败，进程报错退出，上次成功的文件仍可打开。
+请核对查询时间，静态文件中的在线数只对该次查询有效。
+
+- 每轮先读取固定提交的 GitHub 数据，再以只读模式打开现有 SQLite 库。
+  只按项目和已登记 Worker 的 ID 读取本机 Host v2 状态。不会启动 Host、
+  领取任务或向 GitHub 写入心跳。目录不存在时不创建数据库。
+- 在线人数只计 Host 报告在线且查询时心跳仍在有效期内的成员。超时显示心跳已过期，
+  显式停止显示离线。未观测、来自未来或其他项目的心跳不能证明在线。
+  缺少本机来源时，零人确认在线不代表所有人离线。Host 在线也不代表正在执行派单。
+- 远端 Worker 需要各自的可信观测来源。请勿用页面刷新时间、注册事件或
+  其他设备的心跳代填。该模式不更改会话、额度和租约判断。
 
 ## 实时刷新与写操作（第一期）
 

@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from ..web_access import Authority, Grant, ReadAPI
 from . import render
@@ -78,6 +79,8 @@ def main(argv=None):
     mode.add_argument(
         "--project-repository", metavar="OWNER/REPO", help="Read a private Project via GITHUB_TOKEN"
     )
+    parser.add_argument("--host-state-dir", type=Path, metavar="DIR",
+                        help="Read local Worker Host heartbeats for the selected GitHub project")
     parser.add_argument("--refresh-seconds", type=int, default=0,
                         help="Timed page reload interval (0=off, 5..3600)")
     parser.add_argument("--write-base-url", metavar="URL",
@@ -93,6 +96,8 @@ def main(argv=None):
                           write_base_url=args.write_base_url)
     except ValueError as error:
         parser.error(str(error))
+    if args.host_state_dir is not None and not args.project_repository:
+        parser.error("--host-state-dir requires --project-repository")
     if args.watch and not args.output:
         parser.error("--watch requires --output")
     def build():
@@ -101,7 +106,8 @@ def main(argv=None):
         from .github import SnapshotClient, github_page
 
         return github_page(
-            SnapshotClient(os.environ["GITHUB_TOKEN"]), args.project_repository, live=live
+            SnapshotClient(os.environ["GITHUB_TOKEN"]), args.project_repository, live=live,
+            host_state_dir=args.host_state_dir,
         )
 
     def emit():

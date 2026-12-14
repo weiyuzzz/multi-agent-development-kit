@@ -1,4 +1,7 @@
 import json
+import sqlite3
+import time
+from contextlib import ExitStack
 
 import pytest
 from test_github_adapter import (
@@ -17,6 +20,8 @@ from madk_core.github_adapter import GitHubProjectAdapter
 from madk_core.github_client import GitHubFile
 from madk_core.overview.__main__ import main
 from madk_core.overview.github import SnapshotClient, github_page
+from madk_core.worker_host.service import WorkerHost
+from madk_core.worker_host.store import HostControl, StateStore
 
 SHA = "a" * 40
 PACKET = assignment_packet()
@@ -186,3 +191,89 @@ def test_no_packet_without_ownership_history(project, monkeypatch):
     monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: [])
     with pytest.raises(ValueError):
         github_page(Reads(project.client), PROJECT_REPOSITORY)
+
+
+def test_local_host_refresh(project, tmp_path):
+
+    store = StateStore(tmp_path)
+    control = HostControl(store, PACKET["project_id"], "worker-a")
+    control.request("pause")
+    other = HostControl(store, "unrelated", "worker-b")
+
+    def page():
+        return github_page(Reads(project.client), PROJECT_REPOSITORY, host_state_dir=tmp_path)
+
+    with WorkerHost(other).session():
+        assert "最近心跳 未知" in page()
+        assert "离线</span>" not in page()
+        with WorkerHost(control, capabilities=("private-marker",)).session():
+            html = page()
+            assert "在线 Worker</small><b>1 / " in html
+            assert "心跳正常" in html and "最近心跳 未知" in html
+            assert "private-marker" not in html and str(tmp_path) not in html
+        assert "离线</span>" in page()
+        assert "在线 Worker</small><b>0 / " in page()
+
+
+@pytest.mark.parametrize("offset,label", [(-120, "已过期"), (120, "未知")])
+def test_bad_heartbeat_not_online(project, tmp_path, offset, label):
+
+    control = HostControl(StateStore(tmp_path), PACKET["project_id"], "worker-a")
+    with WorkerHost(control, clock=lambda: time.time() + offset).session():
+        html = github_page(Reads(project.client), PROJECT_REPOSITORY, host_state_dir=tmp_path)
+        assert "在线 Worker</small><b>0 / " in html
+        assert f"心跳{label}" in html.split("<strong>worker-a</strong>")[1].split("</summary>")[0]
+
+
+def test_host_source_read_only(tmp_path):
+
+    with pytest.raises(sqlite3.OperationalError):
+        StateStore(tmp_path / "missing", read_only=True)
+    assert not (tmp_path / "missing").exists()
+    StateStore(tmp_path)
+    with pytest.raises(sqlite3.OperationalError):
+        HostControl(StateStore(tmp_path, read_only=True), "project", "worker").request("pause")
+    with pytest.raises(SystemExit):
+        main(["--host-state-dir", str(tmp_path)])
+
+
+def test_watch_resamples_host(project, tmp_path, monkeypatch):
+    from madk_core.overview import github
+
+    control = HostControl(StateStore(tmp_path), PACKET["project_id"], "worker-a")
+    output = tmp_path / "dashboard.html"
+    monkeypatch.setenv("GITHUB_TOKEN", "unused")
+    monkeypatch.setattr(github, "SnapshotClient", lambda token: Reads(project.client))
+    snapshots = []
+
+    def wait(seconds):
+        assert seconds == 30
+        snapshots.append(output.read_text(encoding="utf-8"))
+        if len(snapshots) == 2:
+            raise KeyboardInterrupt
+        control.request("stop")
+        assert not host.poll()
+        session.close()
+
+    host = WorkerHost(control)
+    with ExitStack() as session:
+        session.enter_context(host.session())
+        monkeypatch.setattr(time, "sleep", wait)
+        with pytest.raises(KeyboardInterrupt):
+            main(
+                [
+                    "--project-repository",
+                    PROJECT_REPOSITORY,
+                    "--host-state-dir",
+                    str(tmp_path),
+                    "--refresh-seconds",
+                    "30",
+                    "--watch",
+                    "30",
+                    "--output",
+                    str(output),
+                ]
+            )
+    assert "在线 Worker</small><b>1 / " in snapshots[0]
+    assert "在线 Worker</small><b>0 / " in snapshots[1]
+    assert all("location.reload(), 30000" in page for page in snapshots)

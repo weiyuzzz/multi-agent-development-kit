@@ -110,7 +110,6 @@ def _panel(project, data, stamp, revision, event_count, live=None):
         for k in LABELS
         if counts[k] or k in ("active", "blocked")
     )
-    online_count = "未知" if revision and workers else str(online)
     rows = "".join(_task(t, sessions, labels, live) for t in tasks)
     people = "".join(_worker(w, active.get(w["agent_id"]), live) for w in workers) or "<p>暂无 Worker</p>"
     return f"""<section hidden>
@@ -121,7 +120,7 @@ def _panel(project, data, stamp, revision, event_count, live=None):
     <a href="#tasks"><small>派单总数</small><b>{len(tasks)}</b>查看全部</a>
     <a href="#tasks" data-filter="active"><small>{labels["active"]}</small><b>{counts["active"]}</b>已预留 {counts["reserved"]}</a>
     <a href="#tasks" data-filter="blocked"><small>受阻派单</small><b>{blocked}</b>查看受阻</a>
-    <a href="#workers"><small>在线 Worker</small><b>{online_count} / {len(workers)}</b>查看成员</a>
+    <a href="#workers"><small>在线 Worker</small><b>{online} / {len(workers)}</b>查看成员</a>
     </div>
     <div class="grid"><article class="tasks" tabindex="-1">
     <header><h2>派单队列</h2><select aria-label="派单状态"><option value="">全部状态</option>{options}</select></header>

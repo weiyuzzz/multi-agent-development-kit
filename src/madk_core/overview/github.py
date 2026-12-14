@@ -164,7 +164,20 @@ def _project(config, registry, packets, events):
     }
 
 
-def github_page(client, repository, live=None):
+def _attach_hosts(snapshot, directory):
+    """Join local observations by project and registered Worker, never by Session."""
+    from ..worker_host.store import HostControl, StateStore
+
+    store = StateStore(directory, read_only=True)
+    for row in snapshot["workers"]:
+        control = HostControl(store, row["project_id"], row["agent_id"])
+        status = control.status()
+        # Absent rows and a pause before first run also report stopped.
+        if status["heartbeat_at"] is not None:
+            row["host"] = status
+
+
+def github_page(client, repository, live=None, *, host_state_dir=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository):
         raise ValueError("Expected owner/repository")
     adapter = GitHubProjectAdapter(client, repository)
@@ -177,7 +190,10 @@ def github_page(client, repository, live=None):
     events = adapter.read_events()
     snapshot = _project(config, registry, _packets(adapter, config), events)
     project = config["project_id"]
-    now = datetime.now(UTC).replace(microsecond=0)
+    if host_state_dir is not None:
+        _attach_hosts(snapshot, host_state_dir)
+    # Rounding down would put a just-sampled observation in the future.
+    now = datetime.now(UTC)
     # Scope the existing in-process read API to exactly the selected project.
     authority = Authority(leaders={}, clock=lambda: now)
     authority.provision("export", Grant("admin", frozenset({project})))
