@@ -9,6 +9,7 @@ from .errors import MadkError, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_id
 from .global_registry import GlobalRegistry
 from .issue_ref import validate_issue_ref
+from .quota_scheduling import suggest_schedule
 from .registry_sync.projection import quota_view, utc_time
 
 _SHA = re.compile("[0-9a-f]{40}")
@@ -293,6 +294,10 @@ def leader_status(
             _attach_quota_snapshot(result["workers"]["items"], registry["agents"], quota_snapshot)
         elif global_registry is not None:
             _attach_quota(result["workers"]["items"], registry["agents"], global_registry)
+        if quota_snapshot is not None or global_registry is not None:
+            scheduling = suggest_schedule(result["workers"]["items"])
+            scheduling["truncated"] = result["workers"]["omitted"] > 0
+            result["scheduling"] = scheduling
         result.update(
             project=project,
             revision=revision,
