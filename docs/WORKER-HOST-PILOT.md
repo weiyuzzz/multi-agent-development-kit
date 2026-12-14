@@ -33,6 +33,8 @@ Issue 和 Packet 摘要，始终保持 `executed=false`、`execution_authorized=
 | awaiting_confirmation | 已写入本机认领记录，停止并等待人工确认 |
 | already_claimed | 已有相同记录，停止，核对原操作和原 Session |
 
+需要为已认领任务单独拉起只读 Codex 线程时，参见 [确认后启动会话](session-control/launch.md)。
+
 **确认流程**　操作者按回执中的 Issue 与派单 ID 回读 `madk github context`、
 原始 Packet、分支和最新授权，核对暂停、额度、执行位及已有 Session。
 明确批准后，才可按 [Worker 流程](WORKER-QUICKSTART.md) 另行启动。

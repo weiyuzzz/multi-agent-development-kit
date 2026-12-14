@@ -94,22 +94,26 @@ def _candidate(pinned, identity):
     return "would_claim", packet, events
 
 
+def _check_slot(db, key):
+    if (
+        db.execute(
+            "SELECT 1 FROM workers WHERE project=? AND worker=? "
+            "AND (NOT accepting OR stop_requested OR running)",
+            key,
+        ).fetchone()
+        or db.execute(
+            "SELECT 1 FROM tasks WHERE project=? AND worker=? AND state='running'", key
+        ).fetchone()
+    ):
+        raise PolicyViolation("Local Worker paused, stopped or occupied")
+
+
 def _record(store, key, packet, events):
     """Serialize a durable receipt with local control checks, including after restart."""
     assignment = packet["assignment_id"]
     digest = _digest(packet)
     with store.write() as db:
-        if (
-            db.execute(
-                "SELECT 1 FROM workers WHERE project=? AND worker=? "
-                "AND (NOT accepting OR stop_requested OR running)",
-                key,
-            ).fetchone()
-            or db.execute(
-                "SELECT 1 FROM tasks WHERE project=? AND worker=? AND state='running'", key
-            ).fetchone()
-        ):
-            raise PolicyViolation("Local Worker paused, stopped or occupied")
+        _check_slot(db, key)
         db.execute("""CREATE TABLE IF NOT EXISTS github_claims_v1 (
             project TEXT, worker TEXT, assignment TEXT, digest TEXT, revision INTEGER, history TEXT,
             PRIMARY KEY (project, worker), UNIQUE (project, assignment))""")
@@ -134,18 +138,25 @@ def _record(store, key, packet, events):
     return "awaiting_confirmation"
 
 
-def inspect_once(adapter, credential, args):
+def _snapshot(adapter, credential, device):
     revision = _head(adapter)
     pinned = GitHubProjectAdapter(
         adapter.client, adapter.project_repository, project_branch=revision
     )
-    identity = pinned.check_identity(credential, args.device)
+    identity = pinned.check_identity(credential, device)
     if identity["is_leader"]:
         raise PolicyViolation("Worker required")
     key = identity["project_id"], identity["agent_id"]
     _validate_id(key[0], "project")
     _validate_id(key[1], "worker")
     status, packet, events = _candidate(pinned, identity)
+    if adapter.check_identity(credential, device) != identity:
+        raise PolicyViolation("Worker identity changed")
+    return revision, key, status, packet, events
+
+
+def inspect_once(adapter, credential, args):
+    revision, key, status, packet, events = _snapshot(adapter, credential, args.device)
     result = {
         "project_id": key[0],
         "worker": key[1],
@@ -161,8 +172,6 @@ def inspect_once(adapter, credential, args):
             packet_sha256=_digest(packet),
             human_confirmation_required=True,
         )
-    if adapter.check_identity(credential, args.device) != identity:
-        raise PolicyViolation("Worker identity changed")
     if args.claim and status == "would_claim":
         args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         store = StateStore(args.state_dir)
