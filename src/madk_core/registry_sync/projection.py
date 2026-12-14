@@ -106,6 +106,7 @@ def _quota_row(account, unit, *, state, observed_at=None, evidence=None):
         "source": evidence["source"] if evidence else None,
         "confidence": evidence["confidence"] if evidence else None,
         "value": evidence["value"] if evidence else None,
+        **({"reset_at": evidence["reset_at"]} if evidence and "reset_at" in evidence else {}),
     }
 
 
@@ -136,7 +137,9 @@ def quota_view(observations, accounts):
         observed_accounts.add(account)
         newest = max(row["observed_at"] for row, _ in candidates)
         latest = [(row, conflict) for row, conflict in candidates if row["observed_at"] == newest]
-        compatible = {(row["value"], row["confidence"]) for row, _ in latest}
+        compatible = {
+            (row["value"], row["confidence"], row.get("reset_at")) for row, _ in latest
+        }
         if len(compatible) > 1 or any(conflict for _, conflict in latest):
             result.append(_quota_row(account, unit, state="conflict", observed_at=newest))
         else:

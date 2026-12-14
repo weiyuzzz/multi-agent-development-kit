@@ -176,3 +176,73 @@ def test_cli_rejects_extra_fields_without_echo(tmp_path, capsys):
     captured = capsys.readouterr()
     assert not captured.out and "private-placeholder" not in captured.err
     assert not (tmp_path / "accounts").exists()
+
+
+def test_record_quota_cli(registry, capsys):
+    main(
+        [
+            str(registry.root),
+            "record-quota",
+            "--account-id",
+            ACCOUNT["account_id"],
+            "--remaining",
+            "12.5",
+            "--project-id",
+            "demo",
+            "--session-id",
+            "s1",
+            "--source",
+            "operator",
+            "--observed-at",
+            "2025-02-01T12:30:00+08:00",
+            "--reset-at",
+            "2025-02-01T18:00:00+08:00",
+        ]
+    )
+    key = json.loads(capsys.readouterr().out)["observation_id"]
+    row = registry.read("quota")[key]
+    schema("quota-observation").validate(row)
+    assert row["observed_at"] == "2025-02-01T04:30:00.000000Z"
+    assert row["reset_at"] == "2025-02-01T10:00:00.000000Z"
+    assert row["value"] == 12.5 and row["unit"] == "percent"
+    assert row["source"] == "operator" and row["confidence"] == "reported"
+    assert row["project_id"] == "demo" and row["session_id"] == "s1"
+    assert registry.latest(ACCOUNT["account_id"])[0]["reset_at"] == row["reset_at"]
+    assert not registry.register("quota", row)
+    with pytest.raises(ConflictError):
+        registry.register("quota", dict(row, reset_at="2025-02-02T00:00:00Z"))
+    registry.register("quota", dict(row, observation_id="second", reset_at="2025-02-02T00:00:00Z"))
+    assert registry.latest(ACCOUNT["account_id"])[0]["state"] == "conflict"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"account_id": "missing"},
+        {"source": " "},
+        {"remaining": None},
+        {"remaining": -1},
+        {"remaining": 101},
+        {"remaining": float("nan")},
+        {"remaining": float("inf")},
+        {"remaining": True},
+        {"reset_at": "2026-01-01T11:00:00"},
+        {"reset_at": "2026-01-01T12:00:00+00:60"},
+        {"reset_at": "2026-01-01T11:00:00+01:00"},
+        {"reset_at": "2026-01-01T09:59:59Z"},
+        {"reset_at": "2026-02-31T00:00:00Z"},
+    ],
+)
+def test_invalid_manual_quota_does_not_append(registry, bad):
+    args = {
+        "account_id": ACCOUNT["account_id"],
+        "project_id": "demo",
+        "session_id": "s1",
+        "source": "manual",
+        "remaining": 0,
+        "observed_at": "2026-01-01T10:00:00Z",
+        "reset_at": "2026-01-01T11:00:00Z",
+    }
+    with pytest.raises(ValueError):
+        registry.record_quota(**(args | bad))
+    assert not registry.read("quota")

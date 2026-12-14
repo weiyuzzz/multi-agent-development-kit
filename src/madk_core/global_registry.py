@@ -7,7 +7,9 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, fields
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from .enums import AccountStatus
 from .errors import ConflictError
@@ -35,7 +37,7 @@ _RECORDS = {
         "quota-observations",
         "observation_id",
         {f.name for f in fields(QuotaObservation)} - {"remaining_percent"},
-        {"remaining_percent", "value", "unit"},
+        {"remaining_percent", "value", "unit", "reset_at"},
     ),
 }
 
@@ -49,9 +51,9 @@ def _validate(kind, row):
         or not all(nonempty(row.get(name)) for name in required)
     ):
         raise ValueError(f"Invalid {kind} fields or version")
-    for name in {"created_at", "updated_at", "observed_at", "received_at"} & row.keys():
+    for name in {"created_at", "updated_at", "observed_at", "received_at", "reset_at"} & row.keys():
         if not nonempty(row[name]) or not re.fullmatch(
-            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[.]\d{1,6})?(?:Z|[+-]\d{2}:\d{2})",
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[.]\d{1,6})?(?:Z|[+-]\d{2}:[0-5]\d)",
             row[name],
         ):
             raise ValueError("Expected a timestamp with timezone and at most microsecond precision")
@@ -65,6 +67,7 @@ def _validate(kind, row):
         if pair and (len(pair) != 2 or "remaining_percent" in row):
             raise ValueError("Use either remaining_percent or value and unit")
         # Use the same validation and UTC representation as the offline sync projection.
+        reset_at = utc_time(row["reset_at"]) if "reset_at" in row else None
         row = {
             "schema_version": "1.0",
             **quota_observation(
@@ -77,6 +80,10 @@ def _validate(kind, row):
                 row["received_at"],
             ),
         }
+        if reset_at is not None:
+            if reset_at <= row["observed_at"]:
+                raise ValueError("Reset must follow the observation")
+            row["reset_at"] = reset_at
     return row[key], row
 
 
@@ -165,6 +172,33 @@ class GlobalRegistry:
         finally:
             lock.rmdir()
 
+    def record_quota(
+        self, *, account_id, remaining, reset_at, source, project_id, session_id, observed_at=None
+    ):
+        """Append one manual percentage reading. Never change account or lease state."""
+        if remaining is None:
+            raise ValueError("Manual readings require a remaining percentage")
+        now = utc_time(datetime.now(UTC).isoformat())
+        observation_id = uuid4().hex
+        self.register(
+            "quota",
+            {
+                "schema_version": "1.0",
+                "observation_id": observation_id,
+                "account_id": account_id,
+                "project_id": project_id,
+                "session_id": session_id,
+                "observed_at": now if observed_at is None else observed_at,
+                "received_at": now,
+                "reset_at": reset_at,
+                "value": remaining,
+                "unit": "percent",
+                "source": source,
+                "confidence": "reported",
+            },
+        )
+        return observation_id
+
     def latest(self, account_id):
         if account_id not in self.read("account"):
             raise ValueError("Unknown account")
@@ -180,12 +214,30 @@ def main(argv=None):
     put.add_argument("file", type=Path)
     commands.add_parser("list").add_argument("kind", choices=_RECORDS)
     commands.add_parser("latest").add_argument("account_id")
+    record = commands.add_parser("record-quota", help="Append a manual quota observation")
+    for name in ("account-id", "project-id", "session-id", "source"):
+        record.add_argument("--" + name, required=True)
+    record.add_argument("--remaining", required=True, type=float, help="Percent remaining (0–100)")
+    record.add_argument("--reset-at", required=True, help="Next reset with UTC offset")
+    record.add_argument("--observed-at", help="Reading time with UTC offset (default: now)")
     args = parser.parse_args(argv)
     registry = GlobalRegistry(args.root)
     try:
         if args.action == "register":
             record = json.loads(args.file.read_text(encoding="utf-8"))
             result = {"created": registry.register(args.kind, record)}
+        elif args.action == "record-quota":
+            result = {
+                "observation_id": registry.record_quota(
+                    account_id=args.account_id,
+                    project_id=args.project_id,
+                    session_id=args.session_id,
+                    remaining=args.remaining,
+                    reset_at=args.reset_at,
+                    source=args.source,
+                    observed_at=args.observed_at,
+                )
+            }
         elif args.action == "list":
             result = list(registry.read(args.kind).values())
         else:

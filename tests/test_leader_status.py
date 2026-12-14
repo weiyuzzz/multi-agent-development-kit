@@ -222,3 +222,79 @@ def test_incomplete_or_wrong_head_is_unknown():
             return {"total_count": 2, "check_runs": []}
 
     assert _ci(Partial(), BUSINESS_REPOSITORY, CHECKPOINT_SHA) == "unknown"
+
+
+@pytest.mark.parametrize("remaining,hint", [(0, "pause"), (15, "pause"), (15.1, "none")])
+def test_manual_quota_scoped_read_only(tmp_path, query, remaining, hint):
+    from madk_core.global_registry import GlobalRegistry
+
+    registry = GlobalRegistry(tmp_path)
+    for account in ("codex-worker-account", "private-outsider"):
+        registry.register(
+            "account",
+            {
+                "schema_version": "1.0",
+                "account_id": account,
+                "platform": "codex",
+                "platform_account_id": account,
+                "username": account,
+                "status": "active",
+            },
+        )
+        registry.record_quota(
+            account_id=account,
+            remaining=remaining,
+            source="private-source",
+            project_id="private-project",
+            session_id="private-session",
+            reset_at="2099-01-01T00:00:00Z",
+        )
+    assert "quota" not in query()["workers"]["items"][0]
+    args = ["--global-registry", str(tmp_path)]
+    result = query(*args)
+    assert not result["execution_authorized"] and "private-" not in json.dumps(result)
+    active, idle, other = result["workers"]["items"]
+    assert active["counts"] == {"active": 1}
+    quota = active["quota"]
+    assert quota["hint"] == hint and quota["remaining_percent"] == remaining
+    assert quota["reset_at"] == "2099-01-01T00:00:00.000000Z"
+    assert idle["quota"] == other["quota"] == {"state": "unknown", "hint": "verify"}
+    registry.record_quota(
+        account_id="codex-worker-account",
+        remaining=80,
+        source="delayed",
+        project_id="demo",
+        session_id="previous",
+        observed_at="2020-01-01T00:00:00Z",
+        reset_at="2020-01-01T01:00:00Z",
+    )
+    assert query(*args, "--limit", "1")["workers"]["items"] == [active]
+
+
+def test_quota_never_resumes_on_reset():
+    from madk_core.leader_status import _quota_hint
+
+    now = "2026-01-02T00:00:00.000000Z"
+    row = {
+        "state": "known",
+        "value": 0,
+        "observed_at": "2026-01-01T00:00:00.000000Z",
+        "confidence": "reported",
+    }
+    for reading, state in [
+        (row, "unverified"),
+        (dict(row, reset_at=now), "expired"),
+        (dict(row, state="conflict"), "conflict"),
+        (dict(row, state="unknown"), "unknown"),
+        (dict(row, observed_at="2027-01-01T00:00:00.000000Z"), "conflict"),
+    ]:
+        assert _quota_hint(reading, now) == {"state": state, "hint": "verify"}
+
+
+def test_invalid_local_quota_is_private(tmp_path, query, capsys):
+    folder = tmp_path / "quota-observations"
+    folder.mkdir()
+    (folder / "private.json").write_text("private-data")
+    assert main(ARGS + ["--global-registry", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out and "private" not in captured.err and str(tmp_path) not in captured.err

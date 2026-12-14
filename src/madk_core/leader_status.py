@@ -3,13 +3,16 @@
 import json
 import re
 from collections import Counter
+from datetime import UTC, datetime
 
 from .errors import MadkError, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_id
+from .global_registry import GlobalRegistry
 from .issue_ref import validate_issue_ref
+from .registry_sync.projection import quota_view, utc_time
 
 _SHA = re.compile("[0-9a-f]{40}")
-_REMOTE_ERRORS = (MadkError, OSError, ValueError, KeyError, TypeError, AttributeError)
+_REMOTE_ERRORS = (MadkError, OSError, OverflowError, ValueError, KeyError, TypeError, AttributeError)
 MAX_BYTES = 32768
 
 
@@ -190,7 +193,46 @@ def _ownership(events, project, leader, registry, limit):
     }
 
 
-def leader_status(adapter, credential, limit=5, device=None):
+def _quota_hint(reading, now):
+    if not reading or reading["state"] != "known":
+        return {"state": reading["state"] if reading else "unknown", "hint": "verify"}
+    reset = reading.get("reset_at")
+    state = "known"
+    if reading["observed_at"] > now:
+        state = "conflict"
+    elif reset is None:
+        state = "unverified"
+    elif now >= reset:
+        state = "expired"
+    if state != "known":
+        return {"state": state, "hint": "verify"}
+    return {
+        "state": state,
+        "remaining_percent": reading["value"],
+        "observed_at": reading["observed_at"],
+        "reset_at": reset,
+        "confidence": reading["confidence"],
+        "hint": "pause" if reading["value"] <= 15 else "none",
+    }
+
+
+def _attach_quota(workers, agents, root):
+    # Only join visible project members. Never print free text or cross-project IDs.
+    accounts = {a["agent_id"]: a["account_id"] for a in agents}
+    visible = {accounts[w["worker"]] for w in workers if w["worker"] in accounts}
+    observations = GlobalRegistry(root).read("quota")
+    readings = {
+        row["account_id"]: row
+        for row in quota_view(observations.values(), visible)
+        if row["unit"] == "percent"
+    }
+    now = utc_time(datetime.now(UTC).isoformat())
+    for worker in workers:
+        account = accounts.get(worker["worker"])
+        worker["quota"] = _quota_hint(readings.get(account), now)
+
+
+def leader_status(adapter, credential, limit=5, device=None, global_registry=None):
     """Return one JSON line. Never include upstream exceptions, bodies or repository content."""
     if not 1 <= limit <= 10:
         raise PolicyViolation("Use --limit 1 through 10")
@@ -215,13 +257,16 @@ def leader_status(adapter, credential, limit=5, device=None):
                 for r in repos
             )
         )
+        registry = pinned.load_agents_registry()
         result = _ownership(
             pinned.read_events(),
             project,
             identity["agent_id"],
-            pinned.load_agents_registry(),
+            registry,
             limit,
         )
+        if global_registry is not None:
+            _attach_quota(result["workers"]["items"], registry["agents"], global_registry)
         result.update(
             project=project,
             revision=revision,
