@@ -78,3 +78,22 @@ python -m pytest -q -m 'not live'
 ```
 
 浏览器测试需要 PATH 上的 chromium 和 Python Playwright。缺少任一时跳过该项。测试只在随机回环端口提供合成页面，检查键盘、窄屏、筛选、切换、空状态及交互期间无网络请求。其余测试覆盖角色隔离、撤销、查询中途过期、冲突拒绝和字段投影。
+
+## 实时刷新与写操作（第一期）
+
+页面侧支持定时刷新、额度暂停提示与写操作入口；写接口本身是本地回环服务，页面不内嵌凭证。
+
+```sh
+# 定时重新生成快照到文件（原子替换），页面每 30 秒自动刷新
+python -m madk_core.overview --project-repository OWNER/REPO \
+  --refresh-seconds 30 --watch 30 --output "$demo_dir/index.html"
+
+# 启用写操作入口（暂停/恢复派单、登记额度），仅允许 http 回环地址
+python -m madk_core.overview --refresh-seconds 30 \
+  --write-base-url http://127.0.0.1:8766 > "$demo_dir/index.html"
+```
+
+- `--refresh-seconds`：页面定时重载间隔，0 关闭，范围 5–3600。
+- `--watch SECONDS --output FILE`：进程定时重新生成快照并原子替换文件。
+- `--write-base-url`：本地回环写接口源站；非回环、带凭证或路径的地址会被拒绝。写操作提交前有确认框，POST JSON 到 `/pause`、`/resume`、`/quota`。
+- 剩余额度 ≤15% 时 Worker 行显示「建议暂停派单」；额度未知提示人工核实。提示仅展示，不自动暂停。

@@ -94,6 +94,13 @@ color:#4b5563;background:#edf0f4}
 .workers small{grid-column:span 2}
 .extra,p{padding:10px 20px 16px;color:#515965}
 footer{padding:20px 0 32px}
+.actions{display:inline-flex;gap:6px;margin-left:8px}
+button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #d5d9df;
+background:white;color:#262c36;font:inherit;cursor:pointer}
+.quota-form{display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding:0 20px 16px}
+.quota-form label{display:grid;gap:4px;font-size:13px;color:#5d6774}
+.quota-form input{min-height:36px;padding:0 8px;border-radius:8px;border:1px solid #d5d9df;font:inherit}
+.pause-hint{color:#aa263c;font-weight:600}
 :focus-visible{outline:3px solid #467bdc;outline-offset:2px}
 @media(max-width:940px){.grid{grid-template-columns:1fr}}
 @media(max-width:680px){
@@ -112,7 +119,7 @@ summary{padding-left:12px;padding-right:32px}
 """
 
 
-def page(panels, *, github=False):
+def page(panels, *, github=False, live=None):
     source = "GitHub · 私有只读快照" if github else "模拟环境 · 只读快照"
     note = (
         "Active 表示派单类型，不证明正在执行。仅统计已登记且非当前 Leader 的成员，"
@@ -121,16 +128,22 @@ def page(panels, *, github=False):
         else "在线状态以查询时的心跳为准，心跳过期不能证明任务已停止。"
     )
     options = "".join(f"<option>{escape(project)}</option>" for project in panels)
-    digest = b64encode(sha256(SCRIPT.encode()).digest()).decode()
+    from .live import live_script, validate_write_base_url, write_status_region
+
+    script = SCRIPT + live_script(live)
+    digest = b64encode(sha256(script.encode()).digest()).decode()
+    connect = ""
+    if live is not None and live.writes_enabled:
+        connect = f" connect-src {validate_write_base_url(live.write_base_url)};"
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{digest}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{digest}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';{connect}">
 <title>MADK · 状态总览</title><style>{STYLE}</style></head><body>
 <nav aria-label="项目选择"><div><span class="brand">
 <svg viewBox="0 0 36 32" fill="#ed542b" aria-hidden="true"><path d="M0 28V13L9 4v15zm12 0V4l7 7 7-7v10l-7 7-3-3v6zm17-24 7 7v17l-7-7z"/></svg>
 MADK</span><span class="title">状态总览</span><small>{source}</small>
 <label>项目<select aria-label="项目" id="projects">{options}</select></label></div></nav>
-<main><noscript>请启用 JavaScript 查看本地快照。</noscript>{"".join(panels.values())}
+<main>{write_status_region(live)}<noscript>请启用 JavaScript 查看本地快照。</noscript>{"".join(panels.values())}
 <footer>历史快照 · 展开各行查看详情。{note}</footer>
-</main><script>{SCRIPT}</script></body></html>"""
+</main><script>{script}</script></body></html>"""

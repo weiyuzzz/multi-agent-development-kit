@@ -57,7 +57,10 @@ The GitHub Adapter is an early manual integration layer. It is not a hosted coor
 
 ## Quick start
 
-Start with [madk doctor](docs/DOCTOR.md) to diagnose Git, proxy and device setup.
+New here? Follow the one-page [install and enable guide](docs/INSTALL-GUIDE.md)
+(install → Leader init → Worker enroll → auto-claim → Dashboard), and run
+`madk self-check` after installing. Use [madk doctor](docs/DOCTOR.md) to
+diagnose Git, proxy and device setup.
 
 For a supervised switch between devices, see [Manual handoff](docs/MANUAL-HANDOFF.md). Use the same CLI on Windows, macOS and Linux.
 
