@@ -129,6 +129,11 @@ def add_github_subcommands(subparsers: Any) -> None:
     publish.add_argument("--pr-url", required=True, help="Reviewed PR URL")
     publish.add_argument("--base", required=True, help="Reviewed PR base branch")
 
+    gate = commands.add_parser("merge-gate", help="Preview or interactively merge and release")
+    _add_connection_arguments(gate)
+    gate.add_argument("--assignment-id", required=True)
+    gate.add_argument("--confirm", action="store_true", help="Prompt for human confirmation")
+
     for name in ("verify-delivery", "release-delivery"):
         command = commands.add_parser(name, help="Check delivery or attest stoppage and release")
         _add_connection_arguments(command)
@@ -236,6 +241,8 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(adapter.check_identity(credential, args.agent_id), indent=2))
         return 0
 
+    if args.github_command == "merge-gate" and args.api_url != "https://api.github.com":
+        raise ValueError("Merge gate requires github.com")
     if args.github_command in ("poll", "auto-claim", "launch-session", "auto-review") and args.api_url != "https://api.github.com":
         raise ValueError("Polling requires github.com")
 
@@ -288,6 +295,12 @@ def run_github_command(args: argparse.Namespace) -> int:
             raise ValueError("Missing private Agent credential")
         print(run_fault_report(adapter, credential))
         return 0
+    if args.github_command == "merge-gate":
+        from .merge_gate import merge_gate
+
+        print(json.dumps(merge_gate(adapter, credential, args.assignment_id, args.confirm)))
+        return 0
+
     if args.github_command == "auto-review":
         from .leader_auto_review import auto_review
 
