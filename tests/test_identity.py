@@ -41,6 +41,20 @@ class AgentIdentityTests(unittest.TestCase):
         }
         self.github_user = {"type": "user", "id": 108586793, "login": "weiyuzzz"}
 
+    def test_registry_schema_and_diagnostics(self) -> None:
+        for field, value in (
+            ("github_login", None), ("display_name", None), ("status", []),
+            ("untrusted-label", "untrusted-value"), (42, "untrusted-value"),
+        ):
+            registry = deepcopy(self.registry)
+            registry["agents"][0][field] = value
+            errors = validate_agents_registry(registry)
+            self.assertTrue(errors)
+            self.assertNotIn("untrusted", str(errors))
+        errors = validate_agents_registry({**self.registry, "untrusted-label": True})
+        self.assertTrue(errors)
+        self.assertNotIn("untrusted", str(errors))
+
     def test_registry_allows_multiple_agents_for_same_github_user(self) -> None:
         self.assertEqual(validate_agents_registry(self.registry), [])
 

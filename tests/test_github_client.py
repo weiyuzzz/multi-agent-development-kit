@@ -96,6 +96,34 @@ class GitHubClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 403)
         self.assertNotIn("private-token", str(raised.exception))
 
+    def test_credential_transport_requires_https_and_no_redirects(self) -> None:
+        from madk_core.github_client import NoRedirect
+
+        for url in ("http://example.invalid", "https://user@example.invalid",
+                    "https://example.invalid/?query", "https://example.invalid/#fragment"):
+            with self.assertRaises(ValueError):
+                GitHubClient("fixture", api_base_url=url)
+        client = GitHubClient("fixture", api_base_url="https://example.invalid/api/v3")
+        handlers = client._opener.__self__.handlers
+        self.assertTrue(any(isinstance(h, NoRedirect) for h in handlers))
+        self.assertIsNone(NoRedirect().redirect_request(None, None, 302, "", {}, ""))
+
+    def test_provider_diagnostics_are_not_forwarded(self) -> None:
+        from urllib.error import URLError
+
+        for error in (
+            URLError("untrusted-diagnostic"),
+            HTTPError("https://example.invalid", 403, "denied", {},
+                      io.BytesIO(b'{"message":"untrusted-diagnostic"}')),
+        ):
+            def fail(request, timeout, error=error):
+                raise error
+
+            with self.assertRaises(GitHubApiError) as raised:
+                GitHubClient("fixture", opener=fail).get_json("/user")
+            self.assertNotIn("untrusted-diagnostic", str(raised.exception))
+            self.assertEqual(raised.exception.path, "/user")
+
     def test_contents_api_decodes_utf8(self) -> None:
         expected = "line one\n你好\n"
         encoded = base64.b64encode(expected.encode("utf-8")).decode("ascii")

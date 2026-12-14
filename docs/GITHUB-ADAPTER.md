@@ -188,7 +188,7 @@ Optional connection arguments:
 - **--agents-path .madk/agents.yml** selects a non-default project Agent Registry.
 - **--agent-credential-env MADK_AGENT_CREDENTIAL** selects the environment variable holding the current Agent's private MADK credential.
 - **--token-env MADK_GITHUB_TOKEN** reads a different environment variable.
-- **--api-url https://api.github.com** selects the GitHub REST API base URL.
+- **--api-url https://api.github.com** selects the trusted HTTPS GitHub REST API base URL. Use the canonical endpoint without embedded credentials, query or fragment. The default REST transport rejects redirects.
 - **--timeout 20** sets the HTTP timeout in seconds.
 
 The CLI accepts JSON Assignment Packets and Handoff Reports. The project config and Agent Registry may be YAML or JSON. `generate-agent-credential` does not require a GitHub token; all write commands require both credentials.
