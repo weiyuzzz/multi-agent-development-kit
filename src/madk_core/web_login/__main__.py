@@ -9,6 +9,7 @@ from waitress import serve
 
 from . import create_app
 from .access import Policy
+from .accounts import AccountJournal
 from .oidc import Provider
 
 
@@ -25,12 +26,23 @@ def main():
     parser.add_argument(
         "--policy", type=Path, help="Private authorization snapshot outside web/dist"
     )
+    parser.add_argument(
+        "--pilot-accounts", type=Path, help="Private isolated account journal directory"
+    )
     parser.add_argument("--port", type=int, default=9045)
     args = parser.parse_args()
     if not (args.dist / "index.html").is_file():
         parser.error("Build web/dist/login first")
     if args.policy and args.policy.resolve().is_relative_to(args.dist.resolve()):
         parser.error("Keep the authorization snapshot outside the public directory")
+    if args.pilot_accounts and (
+        not args.policy
+        or not args.pilot_accounts.is_dir()
+        or args.pilot_accounts.resolve().is_relative_to(args.dist.resolve())
+        or args.policy.resolve().is_relative_to(args.pilot_accounts.resolve())
+        or (args.pilot_accounts / "accounts.jsonl").is_symlink()
+    ):
+        parser.error("Use a separate private pilot directory and --policy")
     env = os.environ
     try:
         provider = Provider.discover(
@@ -41,6 +53,7 @@ def main():
             provider,
             json.loads(env["MADK_WEB_SUBJECTS"], object_pairs_hook=unique_accounts),
             args.dist.resolve(),
+            journal=AccountJournal(args.pilot_accounts) if args.pilot_accounts else None,
             policy=Policy(args.policy, provider.issuer) if args.policy else None,
         )
     except Exception:  # noqa: BLE001 - keep configuration and discovery errors private

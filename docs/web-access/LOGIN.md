@@ -62,3 +62,15 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 - 登录前仅静态资源与登录流程可用。登录后本人可查看身份、退出。未配置授权文件不获得任何业务权限。
 - GET /api/access 仅返回本人角色及可见项目的 ID、名称、成员数。GET /api/projects/项目ID 只允许读取对应摘要。管理员也需显式项目范围，Leader 还必须是项目内当前 Leader。不存在与不可见均返回 403。
 - 每次受保护请求按原始 subject 重新读取文件并比对登录时的内容摘要。文件变化、失效、缺失或解析失败均拒绝；已授权会话在下次受保护请求时失效，须重新登录。未授权会话不能在原地获得权限。紧急撤销请停服、更新文件并重启。单进程检查不能撤回已经返回的数据。
+
+## 隔离账号登记 API · #237
+
+仅用于测试账号。必须另外配置 `--pilot-accounts /private/pilot`，该目录预先创建，仅服务管理员可访问，独立于前端目录、授权文件及真实登记仓库。停用此参数并重启即可关闭 API，保留日志。账号日志仅是独立试点数据，不同步 GitHub、实际调度器或 Worker，不导入真实账号和凭据。
+
+管理员通过 GET /api/accounts 读取当前版本、账号投影和最近 20 条审计。POST 同一路径需要同源 JSON、当前会话的 X-MADK-CSRF 及严格的[变更字段](../../schemas/web-access/account-command.schema.json)，仅允许 admin；不接受客户端 actor、角色或租约结论。成功后用 GET 核对事件 ID 和版本。409 先回读，不自动覆盖或重试。503 停止写入，核对私有目录的权限和日志完整性。
+
+- register 登记平台、平台账号 ID、账号 ID 和显示名。相同平台身份不能重复登记，退役后仍保留原始记录。
+- suspend 进入 suspending，模拟引擎阻止新工作，取消未启动预留并保留执行租约。试点不会向任何项目发送命令。
+- finalize 在全部项目核实无在途租约后才进入 suspended。restore 仅从 suspended 恢复。retire 还需所有项目确认无成员关系，进入不可恢复的 removed。
+- 完成暂停或退役前，由受信运维人员独立核实隔离项目，原子写入目录下的 [clearance.json](../../schemas/web-access/account-clearance.schema.json)。event 必须等于当前全局最新审计 ID，account_id 必须匹配，observed_at 为最近五分钟内的 UTC 秒数，all_projects_checked 为真，open_leases 为空，退役还需 memberships 为空。没有证据时保留当前状态。该文件依赖本机目录的访问权限，不提供生产级跨项目同步或签核。
+- 每次变更以单条 [事件](../../schemas/event.schema.json) 追加到 accounts.jsonl，用 expected_revision 做并发校验，payload.command 用于回放。它仅保存隔离账号事件，不保存 Web 会话或项目执行状态。只在专用小规模隔离环境使用，生产接入仍需权威 Global Registry 和各项目的执行回读。
