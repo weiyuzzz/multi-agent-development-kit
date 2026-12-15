@@ -1,3 +1,4 @@
+import { AccountAdmin } from "./AccountAdmin";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, LogOut, ShieldCheck, RefreshCw } from "lucide-react";
 import "./login.css";
@@ -22,6 +23,7 @@ function post(path: string, csrf?: string) {
 
 export function WebLogin() {
     const [user, setUser] = useState<Identity | null>(null);
+    const [admin, setAdmin] = useState(false);
     const [busy, setBusy] = useState(true);
     const [message, setMessage] = useState("");
     const [retry, setRetry] = useState(0);
@@ -33,6 +35,7 @@ export function WebLogin() {
             setBusy(true);
             setOffline(false);
             setUser(null);
+            setAdmin(false);
             setMessage("");
             const failed = new URLSearchParams(location.search).has("failed");
             if (failed) history.replaceState(null, "", location.pathname);
@@ -82,6 +85,47 @@ export function WebLogin() {
             window.removeEventListener("pageshow", restore);
         };
     }, [retry]);
+    useEffect(() => {
+        if (!user) return;
+        const controller = new AbortController();
+        let granted = false;
+        let timer: number;
+        const check = async () => {
+            try {
+                const result = await fetch("/api/access", {
+                    cache: "no-store",
+                    redirect: "error",
+                    signal: controller.signal,
+                });
+                if (controller.signal.aborted) return;
+                if (
+                    result.status === 401 ||
+                    (granted && result.status === 403)
+                ) {
+                    setAdmin(false);
+                    setUser(null);
+                    setMessage("会话已到期或授权已变化，请重新登录。");
+                    return;
+                }
+                granted ||= result.ok;
+                const access = result.ok ? await result.json() : null;
+                if (!controller.signal.aborted)
+                    setAdmin(
+                        access?.role === "admin" &&
+                            access?.accountAdmin === true,
+                    );
+            } catch {
+                if (!controller.signal.aborted) setAdmin(false);
+            }
+            if (!controller.signal.aborted)
+                timer = window.setTimeout(check, 30000);
+        };
+        void check();
+        return () => {
+            controller.abort();
+            clearTimeout(timer);
+        };
+    }, [user]);
     async function change() {
         if (offline) {
             setRetry((n) => n + 1);
@@ -113,6 +157,16 @@ export function WebLogin() {
             setBusy(false);
         }
     }
+    if (user && admin)
+        return (
+            <AccountAdmin
+                name={user.name}
+                csrf={user.csrf}
+                logout={change}
+                leaving={busy}
+                error={message}
+            />
+        );
     return (
         <div className="web-login">
             <section aria-labelledby="login-title">
