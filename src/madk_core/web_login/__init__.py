@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from flask import Flask, abort, jsonify, redirect, request, send_from_directory
 
 from .access import install_access, resolve
+from .accounts import install_accounts
 from .oidc import Flow, https_url
 
 SESSION = "__Host-madk-web"
@@ -35,7 +36,9 @@ def _digest(value):
     return hashlib.sha256(value.encode()).digest()
 
 
-def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic, *, policy=None):
+def create_app(
+    origin, provider, accounts, dist: Path, clock=time.monotonic, *, policy=None, journal=None
+):
     """Run behind a private HTTPS proxy preserving Host. Never trust identity headers."""
     url = urlsplit(https_url(origin))
     if (
@@ -84,7 +87,7 @@ def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic, *, 
             request.headers.get("Origin") != origin
             or request.content_type != "application/json"
             or request.args
-            or request.get_data() != b"{}"
+            or (request.endpoint != "accounts_api" and request.get_data() != b"{}")
         ):
             abort(403)
 
@@ -201,7 +204,9 @@ def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic, *, 
                 abort(403)
             yield grant
 
-    install_access(app, authorize)
+    install_access(app, authorize, journal is not None)
+    if journal is not None:
+        install_accounts(app, authorize, journal)
 
     @app.get("/auth/session")
     def session():

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Isolated account journal event payload.command",
+  "type":"object",
+  "required":["version","action","account_id"],
+  "$defs":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"}},
+  "properties":{
+    "version":{"type":"integer","minimum":0},
+    "action":{"enum":["register","suspend","finalize","restore","retire"]},
+    "account_id":{"$ref":"#/$defs/id"}
+  },
+  "if":{"properties":{"action":{"const":"register"}}},
+  "then":{
+    "required":["platform","username","platform_account_id"],
+    "properties":{
+      "platform":{"$ref":"#/$defs/id"},
+      "username":{"type":"string","minLength":1,"maxLength":80},
+      "platform_account_id":{"type":"string","minLength":1,"maxLength":80}
+    }
+  },
+  "unevaluatedProperties":false
+}
