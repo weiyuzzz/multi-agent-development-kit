@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { WebLogin } from "./WebLogin";
 import { ReviewView } from "./ReviewView";
 import { ProgressView } from "./ProgressView";
 import { SnapshotView } from "./SnapshotView";
@@ -259,5 +260,7 @@ function App() {
 if (import.meta.env.DEV && location.search === "?demo=1") {
     void import("./Demo");
 } else {
-    createRoot(document.getElementById("root")!).render(<App />);
+    createRoot(document.getElementById("root")!).render(
+        location.pathname === "/login" ? <WebLogin /> : <App />,
+    );
 }
