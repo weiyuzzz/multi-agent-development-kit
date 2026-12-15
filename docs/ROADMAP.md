@@ -1,8 +1,8 @@
 # MADK Roadmap
 
-> Status 2026-12-14: feature-complete supervised system merged (auto-claim, session launch with confirmation gate, delivery notify, auto-review, merge gate, quota sync/scheduling, fault recovery, Web/Dashboard); real-environment drill passed. Remaining: release decision; GitHub App tokens and second-product Skill evidence are V2.
+> Supervised V1 is under acceptance. The earlier drill covered claim through notification. [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30) still requires evidence on one candidate revision, including [two-device checks](V1-DEVICE-ACCEPTANCE.md), review, release of the execution lease and owner approval.
 
-## Delivery order for #19
+## Original delivery order for #19 (historical)
 
 1. Prove a supervised handoff first (#34, #35). Use ordinary Git in trusted
    checkouts. The Leader confirms the old session stopped before reassigning.
@@ -41,7 +41,11 @@
 - Deterministic duplicate/conflict marker detection, postflight race scans, and read-only Issue comment reconciliation.
 - CLI commands and fake-API tests.
 
-## V1 — Human-driven operational MVP
+## Supervised V1 release scope
+
+Use the [release gates](RELEASE-PREP.md) for the current milestone. The paired React workbench supports evidence review. Independent login, administrator writes, hosted Broker and Registry acceptance, GitHub App migration and validation on a second Agent product belong to V2.
+
+## Original V1 plan (historical scope)
 
 - GitHub App integration and installation permissions for authorized repositories; the current-adapter least-privilege matrix is documented, with live disposable-installation validation pending.
 - Trusted token broker that mints repository-scoped, permission-narrowed installation tokens; keep the App private key/JWT capability server-side.
@@ -55,7 +59,10 @@
 - Live end-to-end validation of the manual adapter against disposable Project MADK and Business repositories, including real Leader/Worker publication, handoff, and reconciliation.
 - Optional hosted single-writer/GitHub App queue if strict exactly-once Issue comment serialization becomes a requirement.
 
-## V2 — Automation assistance
+## V2 — Administration and automation assistance
+
+- Follow #235–#240 for independent authentication, role boundaries, administrative APIs and revocation evidence. Track UI outcomes in #241–#245 under #28.
+- Validate GitHub App deployment (#24), Registry synchronization (#25) and a second Agent product (#29).
 
 - GitHub webhooks and reliable synchronization.
 - Idempotent quota ingestion and project-scoped snapshots.
