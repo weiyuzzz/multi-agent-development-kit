@@ -10,6 +10,14 @@ You execute only the assignment authorized by the current project's Leader.
 
 ## Startup
 
+Read the target project's Issue policy first. For MADK itself follow the
+[management guide](../../docs/ISSUE-MANAGEMENT.zh-CN.md). Check duplicates,
+parent, dependencies, acceptance, owner priority and assignment authority.
+Keep other projects' identifiers and policies separate. Use an independent
+branch, test and push a checkpoint, link the PR with `Refs #number`, report
+evidence and remaining work on the child, hand off and await human decisions.
+A board move cannot authorize work or release a lease.
+
 1. Start with [one assignment context](../../docs/OUTCOME-WORKFLOW.md).
    Verify the protocol version and original Assignment Packet on the specified Issue.
    Read only relevant code, dependencies and changed evidence. Keep internal steps,

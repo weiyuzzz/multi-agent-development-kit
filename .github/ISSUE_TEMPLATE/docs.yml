@@ -1,0 +1,44 @@
+name: 文档
+description: 请给出原文位置、当前问题以及读者希望完成的操作。
+labels:
+- type:docs
+- stage:triage
+body:
+- type: markdown
+  attributes:
+    value: 请先[查重](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue)。不要提交凭据、私有截图、真实会话数据或未脱敏日志。
+- type: textarea
+  id: goal
+  attributes:
+    label: 目标读者和使用场景
+    description: 请给出原文位置、当前问题以及读者希望完成的操作。
+  validations:
+    required: true
+- type: textarea
+  id: scope
+  attributes:
+    label: 涉及章节、已有内容和排除项
+    description: 只填写已知信息，未知可留空。
+  validations:
+    required: false
+- type: textarea
+  id: relations
+  attributes:
+    label: 父任务与依赖
+    description: 已知时填写编号或跨仓链接，说明谁阻塞谁。
+  validations:
+    required: false
+- type: textarea
+  id: acceptance
+  attributes:
+    label: 验收标准
+    description: 读者如何验证步骤、示例和链接？
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 脱敏证据、风险和剩余问题
+    description: 可附环境、时间、版本、PR、CI 或脱敏截图，注明未验证项。
+  validations:
+    required: false

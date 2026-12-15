@@ -1,0 +1,58 @@
+name: 缺陷
+description: 按顺序列出脱敏输入和操作，注明复现频率。
+labels:
+- type:bug
+- stage:triage
+body:
+- type: markdown
+  attributes:
+    value: 请先[查重](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue)。不要提交凭据、私有截图、真实会话数据或未脱敏日志。
+- type: textarea
+  id: goal
+  attributes:
+    label: 复现步骤
+    description: 按顺序列出脱敏输入和操作，注明复现频率。
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: 预期结果
+    description: 正常情况下应看到什么？
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: 实际结果
+    description: 描述异常和影响，日志请先脱敏。
+  validations:
+    required: true
+- type: textarea
+  id: scope
+  attributes:
+    label: 版本、系统与测试环境
+    description: 只填写已知信息，未知可留空。
+  validations:
+    required: false
+- type: textarea
+  id: relations
+  attributes:
+    label: 父任务与依赖
+    description: 已知时填写编号或跨仓链接，说明谁阻塞谁。
+  validations:
+    required: false
+- type: textarea
+  id: acceptance
+  attributes:
+    label: 验收标准
+    description: 怎样确认已修复且原有行为正常？
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 脱敏证据、风险和剩余问题
+    description: 可附环境、时间、版本、PR、CI 或脱敏截图，注明未验证项。
+  validations:
+    required: false

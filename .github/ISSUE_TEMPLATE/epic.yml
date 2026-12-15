@@ -1,0 +1,44 @@
+name: 父任务
+description: 列出用户目标、已有交付和仍缺的结果。
+labels:
+- type:epic
+- stage:triage
+body:
+- type: markdown
+  attributes:
+    value: 请先[查重](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue)。不要提交凭据、私有截图、真实会话数据或未脱敏日志。
+- type: textarea
+  id: goal
+  attributes:
+    label: 总目标与当前进展
+    description: 列出用户目标、已有交付和仍缺的结果。
+  validations:
+    required: true
+- type: textarea
+  id: scope
+  attributes:
+    label: 版本范围与排除项
+    description: 只填写已知信息，未知可留空。
+  validations:
+    required: false
+- type: textarea
+  id: relations
+  attributes:
+    label: 子任务与依赖
+    description: 按可独立验收的成果拆分，用 Sub-issues 关联。每批汇总证据与缺口，不按数量推算完成率。
+  validations:
+    required: false
+- type: textarea
+  id: acceptance
+  attributes:
+    label: 验收标准
+    description: 列明各子任务的验收结论和跨模块整体验收方式。
+  validations:
+    required: true
+- type: textarea
+  id: evidence
+  attributes:
+    label: 脱敏证据、风险和剩余问题
+    description: 可附环境、时间、版本、PR、CI 或脱敏截图，注明未验证项。
+  validations:
+    required: false
