@@ -105,7 +105,7 @@ def test_protected_board(monkeypatch, flag):
 
 def test_dry_run(monkeypatch):
     monkeypatch.setattr(board, "graphql", lambda *a, **kw: {"repository": {"id": "R"}})
-    monkeypatch.setattr(board, "find_project", lambda: None)
+    monkeypatch.setattr(board, "find_project", lambda number: None)
     monkeypatch.setattr(board, "mutate", lambda *a, **kw: pytest.fail("写入"))
     assert not board.manage("dry-run", False, [issue(51)])
 
@@ -237,3 +237,43 @@ def test_issue_forms():
         )
         assert any(i["validations"]["required"] for i in inputs)
     assert kinds == {"feature", "bug", "epic", "ops", "test", "docs"}
+
+
+def test_number_selects_existing_custom_title(monkeypatch):
+    project = {
+        "number": 4,
+        "title": "团队计划",
+        "closed": False,
+        "template": False,
+        "public": False,
+    }
+
+    def request(query, **variables):
+        assert "projectV2(number:$number)" in query
+        assert variables == {"login": board.OWNER, "number": 4}
+        return {"user": {"projectV2": project}}
+
+    monkeypatch.setattr(board, "graphql", request)
+    monkeypatch.setattr(board, "pages", lambda *a: pytest.fail("不应按名称检索"))
+    assert board.find_project(4) is project
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        None,
+        {"number": 3},
+        {"number": 4, "closed": True},
+        {"number": 4, "closed": False, "public": True},
+    ],
+)
+def test_number_never_falls_back_to_create(monkeypatch, result):
+    def request(query, **variables):
+        if "projectV2(" in query:
+            return {"user": {"projectV2": result}}
+        return {"viewer": {"login": board.OWNER}, "repository": {"id": "r"}}
+
+    monkeypatch.setattr(board, "graphql", request)
+    monkeypatch.setattr(board, "mutate", lambda *a, **kw: pytest.fail("不应写入"))
+    with pytest.raises(board.Error):
+        board.manage("init", True, [], 4)

@@ -211,10 +211,22 @@ def unique(rows, name, key="name"):
     return found[0] if found else None
 
 
-def find_project():
-    board = unique(pages("projectsV2", PROJECT), TITLE, "title")
+def find_project(number=None):
+    if number is None:
+        board = unique(pages("projectsV2", PROJECT), TITLE, "title")
+    else:
+        if number <= 0:
+            raise Error("项目编号必须为正整数")
+        query = (
+            "query($login:String!,$number:Int!){user(login:$login){"
+            "projectV2(number:$number){number " + PROJECT + "}}}"
+        )
+        owner = graphql(query, login=OWNER, number=number)["user"]
+        board = owner and owner["projectV2"]
+        if not board or board["number"] != number:
+            raise Error(f"无法核实 {OWNER} 的项目 #{number}，不会创建新项目")
     if board and (board["closed"] or board["public"] or board["template"]):
-        raise Error("同名项目已关闭、公开或为模板，请所有者核对")
+        raise Error("目标项目已关闭、公开或为模板，请所有者核对")
     return board
 
 
@@ -426,7 +438,7 @@ def verify(state, repo_id, rows):
     return bool(problems)
 
 
-def manage(mode, apply, rows):
+def manage(mode, apply, rows, number=None):
     context = graphql(
         'query{viewer{login} repository(owner:"'
         + OWNER
@@ -435,7 +447,7 @@ def manage(mode, apply, rows):
         + '"){id owner{id}}}'
     )
     repo = context["repository"]
-    board = find_project()
+    board = find_project(number)
     if apply and context["viewer"]["login"].casefold() != OWNER:
         raise Error("需所有者身份核实全部私有项目")
     new = False
@@ -458,7 +470,7 @@ def manage(mode, apply, rows):
         if not board or board["id"] != created["id"]:
             raise Error("新项目回读不匹配")
         new = True
-    print(board["url"], "可更新", board["viewerCanUpdate"])
+    print(board["url"], board["title"], "可更新", board["viewerCanUpdate"])
     pid = board["id"]
     state = snapshot(pid)
     failed = False
@@ -483,9 +495,14 @@ def main():
         default="audit",
         choices=["audit", "report", "dry-run", "init", "sync", "verify"],
     )
+    parser.add_argument(
+        "--project-number", type=int, help="仅使用所有者指定编号的现有项目，禁止新建"
+    )
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--public", action="store_true", help="仅公开 REST 只读审计")
     args = parser.parse_args()
+    if args.project_number is not None and args.mode in ("audit", "report"):
+        parser.error("--project-number 仅用于项目命令")
     if args.apply and args.mode not in ("init", "sync"):
         parser.error("写入必须指定 init 或 sync")
     if args.public and args.mode not in ("audit", "report"):
@@ -521,7 +538,7 @@ def main():
                 )
         failed = False
         if args.mode not in ("audit", "report"):
-            failed = manage(args.mode, args.apply, rows)
+            failed = manage(args.mode, args.apply, rows, args.project_number)
     except (Error, OSError, ValueError, KeyError, TypeError) as exc:
         print(str(exc) if isinstance(exc, Error) else "读取失败或响应结构异常", file=sys.stderr)
         raise SystemExit(2)

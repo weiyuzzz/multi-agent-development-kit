@@ -101,3 +101,15 @@ python scripts/issue_project.py verify
 1. 表单设类型与 triage。主分支的 Issue classification 每周一 UTC 03:24 或手动只读检查，无 PR 门禁。CLI 新单由维护者分流。
 2. 所有者可在项目 Workflows 启用 Auto-add，选择本仓并过滤 is:issue is:open。已有任务用 sync。标签、里程碑等原生字段随 Issue 更新。关闭与合并自动移到 Done 的规则应先人工核对并停用，工具不修改既有工作流。
 3. PR 创建后 Reviewer 核查关联、CI 与证据，再转 review。合并后核对候选版本转 acceptance。逐项验收并对账后才标 done。误关重开先恢复卡片，重查 triage。每月人工检查已关闭且对账满 30 天的卡片再归档。禁止仅凭关闭触发自动归档或释放。
+
+### 网页已建项目
+
+从个人项目地址 `/users/weiyuzzz/projects/4/views/2` 取项目编号 4，末尾 2 是视图编号。已有项目请始终带上编号，避免改名后另建项目。先核对预览输出的地址、标题及现有配置，再执行写入。若显示 403 或无法核实项目，请停止并检查个人 Projects 授权。
+
+```sh
+python scripts/issue_project.py dry-run --project-number 4
+python scripts/issue_project.py init --project-number 4 --apply
+python scripts/issue_project.py verify --project-number 4
+```
+
+指定编号只访问该所有者的现有项目，不按名称回退或创建。已有 Team planning 模板的 Status 和视图保留，八阶段选项缺失时按上表在界面中核对后补齐。日后补卡用 `sync --project-number 4 --apply`。
