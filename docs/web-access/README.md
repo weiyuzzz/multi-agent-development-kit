@@ -29,4 +29,4 @@ python -m pytest -q tests/web_access tests/monitoring
 
 签发实例以对象身份核验。退出撤销单个句柄，重新授权或撤销主体使其全部旧句柄失效。绝对到期时刻起拒绝，检测到时钟倒退时清空会话。Leader 映射为构造时快照，变更时须替换整个授权实例和读取入口，丢弃旧句柄。授权以查询前检查时刻为准，不能撤回已返回的数据。
 
-结果沿用 [monitoring 响应格式](../../schemas/monitoring/response.schema.json)。拒绝、查询异常、冲突和找不到数据均返回固定 forbidden，不回显异常、输入、项目或详情是否存在。成功字段由 monitoring 白名单投影。输入快照必须由可信来源生成；不能识别伪装成合法 ID 的敏感值。无持久化会话或真实认证。[正式接入与恢复提案](ADR-001-independent-login.md) 待审。
+结果沿用 [monitoring 响应格式](../../schemas/monitoring/response.schema.json)。拒绝、查询异常、冲突和找不到数据均返回固定 forbidden，不回显异常、输入、项目或详情是否存在。成功字段由 monitoring 白名单投影。输入快照必须由可信来源生成；不能识别伪装成合法 ID 的敏感值。此离线演示没有持久化会话或真实认证。另见[独立登录试点](LOGIN.md)与[身份选择及恢复流程](ADR-001-independent-login.md)。

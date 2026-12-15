@@ -21,10 +21,11 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+web-login = ["Flask>=3.1,<4", "PyJWT[crypto]>=2.10.1,<3", "requests>=2.32.4,<3", "waitress>=3.0.2,<4"]
 control = ["websockets>=15,<17"]
 device = ["keyring>=25,<26", "PyYAML>=6.0"]
 yaml = ["PyYAML>=6.0"]
-dev = ["pytest>=8.0", "ruff>=0.6", "jsonschema>=4.21", "websockets>=15,<17"]
+dev = ["madk-core[web-login]", "pytest>=8.0", "ruff>=0.6", "jsonschema>=4.21", "websockets>=15,<17"]
 
 [project.scripts]
 madk = "madk_core.cli:main"
