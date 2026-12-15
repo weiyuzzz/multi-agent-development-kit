@@ -1,5 +1,7 @@
 # MADK Architecture
 
+For the current local React workbench and its data flows, see the [illustrated guide in Chinese](ARCHITECTURE.zh-CN.md). The deployment design below includes longer-term goals.
+
 ## 1. System boundaries
 
 MADK consists of five cooperating parts:

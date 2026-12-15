@@ -1,5 +1,7 @@
 # Multi-Agent Development Kit (MADK)
 
+[中文架构图解](docs/ARCHITECTURE.zh-CN.md) · [React 工作台操作指南](docs/overview/README.md)
+
 **MADK** is a GitHub-centered collaboration protocol and reference toolkit for coordinating multiple AI coding agents across projects, accounts, models, and platforms.
 
 > GitHub stores facts. The Leader makes project decisions. Workers execute assignments.
