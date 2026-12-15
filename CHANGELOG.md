@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — supervised V1
+
+- Added supervised claim, launch confirmation, delivery review and explicit lease reconciliation.
+- Replaced the HTML overview with a paired React workbench for project and Worker evidence.
+- Added manual quota registration and synchronization with advisory pause hints.
+- See [release limits](docs/RELEASE-PREP.md) and [pending device acceptance](docs/V1-DEVICE-ACCEPTANCE.md).
+
 ## 0.2.0 — GitHub Adapter MVP (implemented; live validation pending)
 
 - Added an authenticated standard-library GitHub REST client and manual Project Adapter CLI.
