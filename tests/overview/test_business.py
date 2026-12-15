@@ -105,6 +105,8 @@ def test_host_report_scope_expiry_and_redaction(tmp_path):
     snapshot = {"project_id": "p", "workers": [{"agent_id": "agent", "membership": "enabled"}]}
     result = with_reports(snapshot, tmp_path)["workers"][0]
     assert result["availability"] == "online" and result["heartbeat_source"] == "synced"
+    sampled = datetime.fromtimestamp(item["observed_at"], UTC)
+    assert result["heartbeat_observed_at"] == sampled.isoformat()
     now = datetime.now(UTC)
     assert (
         observation(tmp_path, "p", "agent", now + timedelta(minutes=10))["availability"]

@@ -18,10 +18,16 @@ def test_scope_revocation_and_conflict():
         "quota_remaining_percent": 0,
         "extra": "PRIVATE_FIELD",
     }
-    data = {"projects": [{"project_id": "alpha"}, {"project_id": "beta"}], "workers": [worker]}
+    foreign = dict(worker, project_id="beta", quota_remaining_percent=99)
+    data = {
+        "projects": [{"project_id": "alpha"}, {"project_id": "beta"}],
+        "workers": [worker, foreign],
+    }
     api = ReadAPI(auth, data)
     panel = project_data(api, session, ["alpha"])
-    assert "PRIVATE_FIELD" not in str(panel) and panel["alpha"]["workers"][0]["quota_remaining_percent"] == 0
+    (visible,) = panel["alpha"]["workers"]
+    assert "PRIVATE_FIELD" not in str(panel) and visible["quota_remaining_percent"] == 0
+    assert visible["project_id"] == "alpha"
     with pytest.raises(PermissionError):
         project_data(api, session, ["alpha", "beta"])
     data["workers"].append({**worker, "membership": "disabled"})
@@ -73,6 +79,8 @@ def test_local_host_samples_are_read_only_and_scoped(tmp_path):
                    (time.time(),))
     observed = with_local_hosts(snapshot, tmp_path)["workers"][0]
     assert observed["availability"] == "online" and "host" not in observed
+    sampled = datetime.fromisoformat(observed["heartbeat_observed_at"])
+    assert sampled >= datetime.fromisoformat(observed["heartbeat_at"])
     assert row["availability"] == "unknown"
     for age in (30, -30):
         with store.write() as db:

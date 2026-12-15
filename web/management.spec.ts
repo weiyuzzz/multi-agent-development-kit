@@ -18,6 +18,12 @@ for (const width of [1440, 390]) {
             status: "active",
             session_id: "session-1",
             lease_status: "unknown",
+            evidence: {
+                repository: "org/app",
+                kind: "delivery",
+                checkpoint: "a".repeat(40),
+                report: "matched",
+            },
         };
         let receipt: null | {
             action: string;

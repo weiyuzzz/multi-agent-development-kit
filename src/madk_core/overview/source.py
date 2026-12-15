@@ -8,6 +8,7 @@ from ..heartbeat import unix_utc
 from ..monitoring.host import host_fields
 from ..worker_host.store import HostControl, StateStore
 from .business import business_status
+from .evidence import handoff_comments
 from .github import SnapshotClient, github_snapshot
 
 
@@ -30,6 +31,7 @@ class ProjectSource:
         self.client = SnapshotClient(token)
         self.lock = Lock()
         self.previous = None
+        self.handoffs = {}
         self.next_check = 0
         self.failed = False
 
@@ -38,13 +40,16 @@ class ProjectSource:
             if monotonic() >= self.next_check:
                 self.failed = True
                 try:
-                    data = github_snapshot(self.client, self.repository, self.previous)
+                    handoffs = self.handoffs.copy()
+                    data = github_snapshot(self.client, self.repository, self.previous, handoffs)
                     if self.management:
                         self.accounts = self.management.authorize(data)
                     # Business HEAD and checks change independently of the project commit.
                     self.business = business_status(
                         self.client, self.business_repository, data.get("repositories", [])
                     )
+                    self.comments = handoff_comments(self.client, self.business, handoffs)
+                    self.handoffs = handoffs
                     self.previous = data
                     self.checked_at = datetime.now(UTC)
                     self.failed = False
@@ -55,6 +60,12 @@ class ProjectSource:
             result = dict(self.previous, checked_at=self.checked_at.isoformat())
             result.pop("repositories", None)
             result["business"] = self.business
+            if self.comments:
+                result["assignments"] = [
+                    dict(row, evidence=row["evidence"] | self.comments[row["assignment_id"]])
+                    if row["assignment_id"] in self.comments else row
+                    for row in result["assignments"]
+                ]
             counts = result.pop("activity")
             if counts is not None:
                 end = int(self.checked_at.timestamp() // 60)
@@ -91,6 +102,7 @@ def with_local_hosts(snapshot, directory):
             row = dict(
                 row,
                 heartbeat_source="local",
+                heartbeat_observed_at=fields["host"]["observed_at"],
                 stale_after_seconds=fields["host"]["stale_after_seconds"],
                 **{k: fields[k] for k in ("availability", "heartbeat_at", "freshness")},
             )

@@ -1,3 +1,5 @@
+import { Facts, localTime, TaskEvidence } from "./TaskEvidence";
+import { leaseLabel } from "./evidence";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
 import { TurnPanel } from "./Management";
@@ -35,26 +37,9 @@ export function RecordRow({
 }
 
 const headings = { task: "任务详情", worker: "成员详情", session: "会话详情" };
-function localTime(value: string) {
-    return Number.isFinite(Date.parse(value))
-        ? new Date(value).toLocaleString()
-        : "未知";
-}
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-    return (
-        <dl className="wbFacts">
-            {rows.map(([key, value]) => (
-                <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{value}</dd>
-                </div>
-            ))}
-        </dl>
-    );
-}
-
 export function RecordDrawer({
     initial,
+    readOnly,
     project: p,
     workers,
     stale,
@@ -62,6 +47,7 @@ export function RecordDrawer({
     dismiss,
 }: {
     initial: RecordTarget;
+    readOnly: boolean;
     project: Project;
     workers: Project["workers"];
     stale: boolean;
@@ -82,7 +68,7 @@ export function RecordDrawer({
         dialog.current!.scrollTop = 0;
         heading.current!.focus({ preventScroll: true });
     }, [current]);
-    function link(target: RecordTarget, name: string, note: string) {
+    function link(target: RecordTarget, name: string, note: ReactNode) {
         return (
             <button
                 className="wbRelated"
@@ -124,9 +110,30 @@ export function RecordDrawer({
                 link(
                     { kind: "task", id: t.assignment_id },
                     title(t) || t.issue_ref,
-                    [title(t) && t.issue_ref, t.assignment_id, label(t.status)]
-                        .filter(Boolean)
-                        .join(" · "),
+                    <>
+                        {[
+                            title(t) && t.issue_ref,
+                            t.assignment_id,
+                            !["active", "reserved"].includes(t.status) &&
+                                label(t.status),
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        <span className="wbBinding">
+                            {t.session_id &&
+                                p.sessions.some(
+                                    (s) =>
+                                        s.agent_id === t.agent_id &&
+                                        s.session_id === t.session_id,
+                                ) && <>{t.session_id} · </>}
+                            {t.status === "reserved"
+                                ? leaseLabel(t)
+                                : "租约 " + leaseLabel(t)}
+                            {t.evidence?.kind &&
+                                t.lease_status !== "released" &&
+                                " · 待核实释放"}
+                        </span>
+                    </>,
                 ),
             )
         ) : (
@@ -139,6 +146,7 @@ export function RecordDrawer({
             if (!t) return null;
             const local = p.management?.control;
             const localSession =
+                t.session_id === null &&
                 local?.assignment === t.assignment_id &&
                 local.agent === t.agent_id
                     ? local.session
@@ -165,7 +173,8 @@ export function RecordDrawer({
                         rows={[
                             ["派单编号", <code>{t.assignment_id}</code>],
                             ["派单状态", label(t.status)],
-                            ["执行租约", label(t.lease_status)],
+                            ["执行租约", leaseLabel(t)],
+                            ["派单时间", localTime(t.evidence?.created_at)],
                         ]}
                     />
                     {t.status === "active" &&
@@ -175,10 +184,17 @@ export function RecordDrawer({
                                 当前 Leader 名下仍有活跃派单，请核对角色变更。
                             </p>
                         )}
-                    <TurnPanel
-                        assignment={t.assignment_id}
-                        agent={t.agent_id}
+                    <TaskEvidence
+                        task={t}
+                        project={p}
+                        related={(row) => taskLinks([row])}
                     />
+                    {!readOnly && (
+                        <TurnPanel
+                            assignment={t.assignment_id}
+                            agent={t.agent_id}
+                        />
+                    )}
                     <h4>执行成员</h4>
                     {workerLink(t.agent_id)}
                     <h4>{localSession ? "终端指定会话" : "绑定会话"}</h4>
@@ -203,6 +219,11 @@ export function RecordDrawer({
             const sessions = p.sessions.filter(
                 (s) => s.agent_id === w.agent_id,
             );
+            const active = tasks.filter((t) => t.status === "active");
+            const reserved = tasks.filter((t) => t.status === "reserved");
+            const history = tasks.filter(
+                (t) => !["active", "reserved"].includes(t.status),
+            );
             const source =
                 w.heartbeat_source === "local"
                     ? "本机"
@@ -226,6 +247,7 @@ export function RecordDrawer({
                                     .filter(Boolean)
                                     .join(" · "),
                             ],
+                            ["设备采样", localTime(w.heartbeat_observed_at)],
                             [
                                 "剩余额度",
                                 w.quota_remaining_percent === "unknown"
@@ -244,14 +266,39 @@ export function RecordDrawer({
                         <p role="alert">剩余额度不高于 15%，建议暂停派单</p>
                     )}
                     {w.quota?.hint === "verify" && <p>额度需要核实</p>}
+                    {w.freshness === "unknown" && (
+                        <p>未取得有效设备心跳，会话和租约需单独核对。</p>
+                    )}
+                    {w.freshness === "stale" && (
+                        <p className="wbCaution">
+                            设备心跳已过期。请单独核对会话和租约。
+                        </p>
+                    )}
+                    {(active.length > 1 || reserved.length > 1) && (
+                        <p role="alert">同一成员存在重复派单，请核对冲突。</p>
+                    )}
+                    {active.length || reserved.length ? (
+                        <>
+                            <h4>活跃派单 Active · {active.length}</h4>
+                            {taskLinks(active)}
+                            <h4>预留派单 Reserved · {reserved.length}</h4>
+                            {taskLinks(reserved)}
+                        </>
+                    ) : (
+                        <p>活跃 Active · 0　预留 Reserved · 0</p>
+                    )}
                     <h4>登记会话 · {sessions.length}</h4>
                     {sessions.length ? (
                         sessions.map(sessionLink)
                     ) : (
                         <p>暂无登记会话</p>
                     )}
-                    <h4>关联派单 · {tasks.length}</h4>
-                    {taskLinks(tasks)}
+                    {history.length > 0 && (
+                        <>
+                            <h4>其他派单 · {history.length}</h4>
+                            {taskLinks(history)}
+                        </>
+                    )}
                 </>
             );
         }
@@ -268,7 +315,7 @@ export function RecordDrawer({
         const tasks = p.assignments.filter(
             (t) =>
                 (t.session_id === session.session_id ||
-                    t.assignment_id === localTask) &&
+                    (t.session_id === null && t.assignment_id === localTask)) &&
                 t.agent_id === session.agent_id,
         );
         return (
@@ -278,16 +325,19 @@ export function RecordDrawer({
                 <Facts
                     rows={[
                         ["会话状态", label(session.status)],
+                        ["状态记录时间", localTime(session.status_at)],
                         ["控制状态", label(session.control_status)],
                         ["心跳", label(session.freshness)],
                     ]}
                 />
                 <h4>执行成员</h4>
                 {workerLink(session.agent_id)}
-                <TurnPanel
-                    session={session.session_id}
-                    agent={session.agent_id}
-                />
+                {!readOnly && (
+                    <TurnPanel
+                        session={session.session_id}
+                        agent={session.agent_id}
+                    />
+                )}
                 <h4>
                     {localTask ? "关联派单（含终端指定）" : "绑定派单"} ·{" "}
                     {tasks.length}

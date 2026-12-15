@@ -324,3 +324,45 @@
         flex-wrap: wrap;
     }
 }
+
+.wbDrawer .wbCaution {
+    border-inline-start: 3px solid var(--amber);
+    padding-inline-start: 12px;
+    color: var(--ink);
+}
+.wbDrawer .wbPull {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+}
+.wbDrawer .wbPull a {
+    display: block;
+    padding: 10px 0;
+    line-height: 1.65;
+}
+.wbDrawer .wbFacts a {
+    max-width: 100%;
+    margin-block: -6px;
+}
+.wbDrawer .wbFacts code {
+    min-width: 0;
+    line-height: 1.6;
+}
+.wbDrawer :is(button, a) {
+    scroll-margin-top: 72px;
+}
+
+.wbDrawer .wbBinding {
+    display: block;
+    margin-top: 3px;
+    color: var(--ink);
+}
+.wbDrawer .wbRelated small {
+    line-height: 1.6;
+}
+@media (max-width: 420px) {
+    .wbDrawer .wbFacts div:has(a) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+}

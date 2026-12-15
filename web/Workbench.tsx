@@ -1,3 +1,9 @@
+import {
+    reviewNote,
+    leaseLabel,
+    validEvidence,
+    type Evidence,
+} from "./evidence";
 import { label, issueUrl } from "./recordLabels";
 import { RecordDrawer, RecordRow, type RecordTarget } from "./RecordDrawer";
 import { Controls, LeaseReview, type Management } from "./Management";
@@ -11,6 +17,7 @@ type Worker = {
     agent_id: string;
     membership: string;
     availability: string;
+    heartbeat_observed_at?: string | null;
     heartbeat_at?: string | null;
     stale_after_seconds?: number;
     heartbeat_source?: "synced" | "local";
@@ -30,11 +37,13 @@ type Task = {
     status: string;
     session_id: string | null;
     lease_status: string;
+    evidence?: Evidence;
 };
 type Session = {
     agent_id: string;
     session_id: string;
     status: string;
+    status_at?: string | null;
     control_status: string;
     freshness: string;
 };
@@ -54,9 +63,12 @@ export type Project = {
     sessions: Session[];
 };
 function valid(p: Project) {
+    const scoped = (row: object) =>
+        !("project_id" in row) || row.project_id === p.project_id;
     return (
         p &&
         typeof p.project_id === "string" &&
+        p.project_id.length > 0 &&
         /^[0-9a-f]{40}$/.test(p.revision) &&
         Number.isFinite(Date.parse(p.checked_at)) &&
         Number.isInteger(p.event_count) &&
@@ -75,8 +87,14 @@ function valid(p: Project) {
                 p.activity.length === 60 &&
                 p.activity.every((n) => Number.isSafeInteger(n) && n >= 0))) &&
         Array.isArray(p.workers) &&
+        p.workers.every(scoped) &&
         p.workers.every(
             (w) =>
+                (w.heartbeat_observed_at == null ||
+                    (typeof w.heartbeat_observed_at === "string" &&
+                        Number.isFinite(
+                            Date.parse(w.heartbeat_observed_at),
+                        ))) &&
                 [w.agent_id, w.membership, w.availability, w.freshness].every(
                     (x) => typeof x === "string",
                 ) &&
@@ -86,6 +104,7 @@ function valid(p: Project) {
                         w.quota_remaining_percent <= 100)),
         ) &&
         Array.isArray(p.assignments) &&
+        p.assignments.every(scoped) &&
         p.assignments.every(
             (t) =>
                 [
@@ -95,17 +114,23 @@ function valid(p: Project) {
                     t.status,
                     t.lease_status,
                 ].every((x) => typeof x === "string") &&
-                (t.session_id === null || typeof t.session_id === "string"),
+                (t.session_id === null || typeof t.session_id === "string") &&
+                (t.evidence === undefined || validEvidence(t.evidence)),
         ) &&
         Array.isArray(p.sessions) &&
-        p.sessions.every((s) =>
-            [
-                s.agent_id,
-                s.session_id,
-                s.status,
-                s.control_status,
-                s.freshness,
-            ].every((x) => typeof x === "string"),
+        p.sessions.every(scoped) &&
+        p.sessions.every(
+            (s) =>
+                (s.status_at == null ||
+                    (typeof s.status_at === "string" &&
+                        Number.isFinite(Date.parse(s.status_at)))) &&
+                [
+                    s.agent_id,
+                    s.session_id,
+                    s.status,
+                    s.control_status,
+                    s.freshness,
+                ].every((x) => typeof x === "string"),
         )
     );
 }
@@ -115,9 +140,11 @@ export function useProject() {
     const [data, set] = useState<Project | null>(null),
         [error, message] = useState(""),
         [busy, working] = useState(false);
+    const pairedProject = useRef<string | null>(null);
     const pending = useRef<AbortController | null>(null);
     function clear() {
         pending.current?.abort();
+        pairedProject.current = null;
         set(null);
         message("");
     }
@@ -139,8 +166,8 @@ export function useProject() {
                 signal: controller.signal,
             });
             if (key !== pair.key()) return;
-            if (res.status === 403) {
-                set(null);
+            if (res.status === 403 || res.status === 401) {
+                clear();
                 if (pair.code === "active") pair.rejected();
                 message("尚未获授权或授权已过期，请在终端核对。");
                 return;
@@ -149,6 +176,16 @@ export function useProject() {
             const next = await res.json();
             if (!valid(next)) throw Error();
             if (key !== pair.key() || controller.signal.aborted) return;
+            if (
+                pairedProject.current &&
+                pairedProject.current !== next.project_id
+            ) {
+                clear();
+                pair.rejected();
+                message("项目标识已变化，已清空记录，请重新配对。");
+                return;
+            }
+            pairedProject.current = next.project_id;
             set(next);
             message("");
             pair.confirmed();
@@ -337,8 +374,10 @@ function Records({
     const isActive = (t: Task) =>
         t.status === "active" && t.lease_status !== "released";
     const active = tasks.filter(isActive);
-    const handoffs = tasks.filter((t) =>
-        ["handed_off", "in_review"].includes(t.status),
+    const handoffs = tasks.filter(
+        (t) =>
+            ["handed_off", "in_review"].includes(t.status) ||
+            t.evidence?.kind === "delivery",
     );
     const list = (page === 7 ? handoffs : tasks)
         .filter(
@@ -352,6 +391,10 @@ function Records({
                     t.agent_id,
                     t.assignment_id,
                     t.session_id ?? "",
+                    t.evidence?.handoff_id ?? "",
+                    page === 7 ? reviewNote(t, p) : "",
+                    t.evidence?.checkpoint ?? "",
+                    t.evidence?.pull ? "#" + t.evidence.pull : "",
                 ),
         )
         .sort(
@@ -364,6 +407,7 @@ function Records({
     const drawer = target && (
         <RecordDrawer
             initial={target}
+            readOnly={target.kind === "worker" || [7, 8, 9].includes(page)}
             project={p}
             workers={workers}
             stale={stale}
@@ -481,7 +525,11 @@ function Records({
                     <div className="tools">
                         <input
                             aria-label="搜索记录"
-                            placeholder="搜索 Worker、Issue 或编号"
+                            placeholder={
+                                page === 7
+                                    ? "搜索成员、SHA、PR 或待核实事项"
+                                    : "搜索 Worker、Issue 或编号"
+                            }
                             value={query}
                             onChange={(e) => search(e.target.value)}
                         />
@@ -509,7 +557,10 @@ function Records({
                     <div className={page === 0 ? "wbColumns" : ""}>
                         {[0, 3, 7].includes(page) && (
                             <section>
-                                <h2>派单队列 · {list.length}</h2>
+                                <h2>
+                                    {page === 7 ? "交接与评审" : "派单队列"} ·{" "}
+                                    {list.length}
+                                </h2>
                                 {!list.length && <p>暂无匹配派单</p>}
                                 {list.map((t) => (
                                     <RecordRow
@@ -528,6 +579,11 @@ function Records({
                                                 {title(t) && (
                                                     <bdi className="wbTaskTitle">
                                                         {title(t)}
+                                                    </bdi>
+                                                )}
+                                                {page === 7 && (
+                                                    <bdi className="wbTaskTitle">
+                                                        {reviewNote(t, p)}
                                                     </bdi>
                                                 )}
                                             </span>
@@ -588,7 +644,7 @@ function Records({
                                         )}
                                         <p>
                                             会话 {t.session_id ?? "未绑定"} ·
-                                            租约 {label(t.lease_status)}
+                                            租约 {leaseLabel(t)}
                                         </p>
                                     </RecordRow>
                                 ))}
@@ -780,7 +836,7 @@ function Records({
                                                 <p key={t.assignment_id}>
                                                     {t.issue_ref} ·{" "}
                                                     {t.assignment_id} · 租约{" "}
-                                                    {label(t.lease_status)}
+                                                    {leaseLabel(t)}
                                                 </p>
                                             ))}
                                     </RecordRow>

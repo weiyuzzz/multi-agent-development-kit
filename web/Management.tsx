@@ -396,8 +396,27 @@ export function LeaseReview({
                 ).length > 1
             )
                 flags.push("多条活跃派单");
-            if (t.status === "active" && t.session_id)
+            if (
+                t.status === "active" &&
+                t.evidence?.kind === "delivery" &&
+                t.evidence.report === "matched"
+            )
                 flags.push("已交付，待核实释放");
+            if (t.evidence?.kind && !t.evidence.checkpoint)
+                flags.push("缺少完整 SHA");
+            if (t.evidence?.kind && t.evidence.report !== "matched")
+                flags.push("报告待核实");
+            const session = p.sessions.find(
+                (s) =>
+                    s.agent_id === t.agent_id && s.session_id === t.session_id,
+            );
+            if (
+                session?.status === "ended" ||
+                session?.control_status === "stopped"
+            )
+                flags.push("会话已停止，未见释放");
+            else if (!session || session.status === "unknown")
+                flags.push("会话状态未知");
             if (t.status === "handed_off") flags.push("交接待核实");
             if (
                 !p.workers.some(

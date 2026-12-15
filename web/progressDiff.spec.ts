@@ -40,8 +40,10 @@ async function upload(page: Page, data: unknown) {
     await expect(page.locator(".gpSource")).toContainText("本地文件");
 }
 
+// Keep the ordering independent of how long the previous viewport tests took.
+const referenceTime = Date.now();
 function snap(seconds: number) {
-    const at = new Date(Date.now() - seconds * 1000).toISOString();
+    const at = new Date(referenceTime - seconds * 1000).toISOString();
     return {
         ...sample,
         status: "fresh",

@@ -106,7 +106,7 @@ for (const width of [1440, 390, 320]) {
         await dialog.getByRole("button", { name: /windows-01/ }).click();
         await expect(dialog).toHaveAccessibleName("成员详情");
         await expect(dialog).toContainText("0%");
-        await dialog.getByRole("button", { name: /run-28/ }).click();
+        await dialog.getByRole("button", { name: /^run-28/ }).click();
         await expect(dialog).toHaveAccessibleName("会话详情");
         await expect(dialog).toContainText("就绪");
         await expect(dialog).not.toContainText("asg_other");

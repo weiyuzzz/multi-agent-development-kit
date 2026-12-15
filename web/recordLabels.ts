@@ -16,7 +16,7 @@ const names: Record<string, string> = {
     reserved: "已预留",
     blocked: "受阻",
     in_review: "评审中",
-    handed_off: "已交接",
+    handed_off: "交接记录",
     cancelled: "已取消",
     held: "持有",
     released: "已释放",
