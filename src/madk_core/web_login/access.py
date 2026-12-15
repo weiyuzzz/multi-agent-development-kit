@@ -108,11 +108,15 @@ def resolve(policy, subject):
         return None
 
 
-def install_access(app, authorize):
+def install_access(app, authorize, enabled):
     @app.get("/api/access")
     def access():
         with authorize() as grant:
-            return jsonify(role=grant.role, projects=list(grant.projects.values()))
+            return jsonify(
+                role=grant.role,
+                projects=list(grant.projects.values()),
+                accountAdmin=enabled and grant.role == "admin",
+            )
 
     @app.get("/api/projects/<project_id>")
     def project(project_id):
