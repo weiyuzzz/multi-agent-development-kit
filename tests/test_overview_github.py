@@ -389,3 +389,81 @@ def test_pr_must_target_the_packet_delivery_repository(project, monkeypatch):
     (row,) = github_snapshot(client, PROJECT_REPOSITORY)["assignments"]
     assert row["issue_ref"] == ISSUE_REF and row["evidence"]["pull"] == 7
     assert row["evidence"]["repository"] == PROJECT_REPOSITORY
+
+
+def test_comment_check_refreshes_without_project_changes(project):
+    from madk_core.overview.source import ProjectSource
+
+    report = handoff_report()
+    project.publish_handoff(report, actor_credential=WORKER_CREDENTIAL)
+    comments = project.client.comments
+    original = comments[-1].copy()
+
+    class BusinessReads(Reads):
+        def get_json(self, path, *, params=None):
+            if path == "/repos/acme/business/issues/12/comments":
+                assert params == {"per_page": 100}
+                return comments
+            if path in ("/repos/acme/business/issues", "/repos/acme/business/pulls"):
+                return []
+            return super().get_json(path, params=params)
+
+    source = ProjectSource(PROJECT_REPOSITORY, "unused", business_repository="acme/business")
+    source.client = BusinessReads(project.client)
+
+    def evidence(status):
+        source.next_check = 0
+        data = source()
+        assert "Created the API route" not in str(data)
+        assert source.handoffs[PACKET["assignment_id"]][2] not in str(data)
+        (task,) = data["assignments"]
+        e = task["evidence"]
+        assert e["comment"] == status
+        assert e.get("comment_id") == (original["id"] if status == "matched" else None)
+        assert e["written_at"] == "2026-12-10T12:00:00+00:00"
+        assert e["report"] == "matched" and task["lease_status"] == "unknown"
+        assert "comment" not in source.previous["assignments"][0]["evidence"]
+
+    evidence("matched")
+    comments.append(original.copy())
+    evidence("duplicate")
+    comments.pop()
+    comments[-1]["body"] = original["body"].replace("project-a", "project-b")
+    evidence("mismatch")
+    comments.clear()
+    evidence("missing")
+    comments.extend([original] * 100)
+    evidence("limited")
+    comments[:] = [original]
+    evidence("matched")
+
+
+def test_comment_reads_bounded_by_repository_and_issue():
+    from madk_core.overview.evidence import handoff_comments
+
+    class Offline:
+        def __init__(self):
+            self.paths = []
+
+        def get_json(self, path, *, params):
+            self.paths.append(path)
+            raise OSError("private")
+
+    client = Offline()
+    handoffs = {i: (f"acme/business#{i}", "id", "digest") for i in range(1, 5)}
+    handoffs[5] = ("other/business#4", "id", "digest")
+    handoffs[6] = ("Acme/Business#4", "id", "digest")
+    assert handoff_comments(client, None, handoffs) == {}
+    results = handoff_comments(client, {"repository": "acme/business"}, handoffs)
+    assert client.paths == [f"/repos/acme/business/issues/{i}/comments" for i in (4, 3, 2)]
+    assert 5 not in results and results[1] == {"comment": "skipped"}
+    assert all(results[i] == {"comment": "unavailable"} for i in (2, 3, 4, 6))
+
+
+def test_project_identifier_cannot_drift_across_refresh(project, monkeypatch):
+    client = Reads(project.client)
+    original = github_snapshot(client, PROJECT_REPOSITORY)
+    config = project.load_project_config() | {"project_id": "foreign"}
+    monkeypatch.setattr(GitHubProjectAdapter, "load_project_config", lambda self: config)
+    with pytest.raises(ValueError, match="Inconsistent project snapshot"):
+        github_snapshot(client, PROJECT_REPOSITORY, original | {"revision": "b" * 40})

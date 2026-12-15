@@ -216,7 +216,7 @@ def _activity(events):
     return dict(counts)
 
 
-def github_snapshot(client, repository, previous=None):
+def github_snapshot(client, repository, previous=None, handoffs=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository):
         raise ValueError("Expected owner/repository")
     adapter = GitHubProjectAdapter(client, repository)
@@ -234,6 +234,8 @@ def github_snapshot(client, repository, previous=None):
     ):
         return previous
     config = adapter.load_project_config()
+    if previous:
+        _check(config["project_id"] == previous["project_id"])
     registry = adapter.load_agents_registry()
     events = adapter.read_events()
     packets = _packets(adapter, config)
@@ -246,7 +248,11 @@ def github_snapshot(client, repository, previous=None):
     session = authority.issue("export", ttl=timedelta(minutes=1))
     try:
         data = project_data(ReadAPI(authority, snapshot), session, [project])[project]
-        attach_evidence(adapter, config, packets, events, data)
+        reports = attach_evidence(adapter, config, packets, events, data)
+        if handoffs is not None:
+            # Kept outside the browser projection, cached with this revision only.
+            handoffs.clear()
+            handoffs.update(reports)
         dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
         return dict(
             data,

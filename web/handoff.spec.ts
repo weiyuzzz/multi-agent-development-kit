@@ -207,3 +207,85 @@ test("会话停止、交付与明确释放分别显示", async ({ page }) => {
     await expect(dialog).toContainText("已释放");
     await expect(dialog).not.toContainText("释放待核实");
 });
+
+test("只链接同仓库同任务的接手派单，评论随独立刷新撤回", async ({ page }) => {
+    const { old, task, snapshot } = await openProject(page);
+    Object.assign(old.evidence, {
+        comment: "matched",
+        comment_id: 6789,
+        written_at: "2026-12-15T07:31:00Z",
+    });
+    await page.clock.fastForward(31000);
+    await page.getByRole("button", { name: "交接中心" }).click();
+    await page.getByLabel("搜索记录").fill("接手派单");
+    await page.getByRole("button", { name: "任务详情 asg-027" }).press("Enter");
+    const dialog = page.getByRole("dialog");
+    const comment = dialog.getByRole("link", { name: /与项目报告一致/ });
+    await expect(comment).toHaveAttribute(
+        "href",
+        "https://github.com/example/console/issues/28#issuecomment-6789",
+    );
+    await expect(dialog).toContainText("接手人 · worker-east");
+    Object.assign(old.evidence, {
+        comment: "duplicate",
+        comment_id: undefined,
+    });
+    task.issue_ref = "other/console#28";
+    await page.clock.fastForward(31000);
+    await expect(dialog).toContainText("交接标记重复");
+    await expect(comment).toHaveCount(0);
+    await expect(dialog).not.toContainText("worker-east");
+    await expect(dialog).toContainText("未找到可核实的后续派单");
+    snapshot.assignments.pop();
+    await page.clock.fastForward(31000);
+    await expect(dialog).toContainText("已找不到此记录");
+    await expect(dialog.getByRole("link")).toHaveCount(0);
+});
+
+test("同名成员切到另一项目时清除整份记录", async ({ page }) => {
+    const { snapshot } = await openProject(page);
+    await page.getByRole("button", { name: "成员详情 worker-east" }).click();
+    snapshot.project_id = "foreign";
+    snapshot.business.issues.rows[0].title = "foreign-title";
+    await page.clock.fastForward(31000);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(/worker-east|foreign/);
+    await expect(page.getByRole("alert")).toContainText("项目标识已变化");
+});
+
+test("已启用控制时，Worker 和交接核查仍只读", async ({ page }) => {
+    const { snapshot, task } = await openProject(page);
+    Object.assign(snapshot, {
+        paused: true,
+        management: {
+            quota: false,
+            receipt: null,
+            control: {
+                agent: task.agent_id,
+                assignment: task.assignment_id,
+                session: task.session_id,
+                turn: "turn1",
+                ticket: "ticket1",
+                paused: false,
+            },
+        },
+    });
+    await page.clock.fastForward(31000);
+    const dialog = page.getByRole("dialog");
+    const openTask = page.getByRole("button", { name: "任务详情 asg-028" });
+    await openTask.click();
+    await expect(dialog.getByText("申请暂停任务")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "成员详情 worker-east" }).click();
+    await dialog.getByRole("button", { name: /asg-028/ }).press("Enter");
+    await expect(dialog).toContainText("持有");
+    await expect(dialog.getByText("申请暂停任务")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "交接中心" }).click();
+    await openTask.click();
+    await expect(dialog.getByText("申请暂停任务")).toHaveCount(0);
+    snapshot.business.pulls.rows.length = 0;
+    await page.clock.fastForward(31000);
+    await expect(dialog).toContainText("合并状态与 CI 未知");
+    await expect(dialog).toContainText("持有");
+});

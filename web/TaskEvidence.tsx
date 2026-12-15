@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ciNames } from "./Business";
-import { linkedPull } from "./evidence";
+import { issueUrl } from "./recordLabels";
+import { commentLabel, linkedPull, successor } from "./evidence";
 import type { Project } from "./Workbench";
 
 type Task = Project["assignments"][number];
@@ -70,7 +71,8 @@ export function TaskEvidence({
     related: (task: Task) => ReactNode;
 }) {
     const e = t.evidence;
-    if (!e || t.status === "reserved") return null;
+    if (t.status === "reserved") return null;
+    if (!e) return <p>缺少派单证据，交付和释放记录未知。</p>;
     const session = project.sessions.find(
         (s) => s.session_id === t.session_id && s.agent_id === t.agent_id,
     );
@@ -79,20 +81,24 @@ export function TaskEvidence({
     const released = t.lease_status === "released" && e.released_by && session;
     const handoff = e.kind === "handoff";
     const matched = e.report === "matched";
-    const previous = project.assignments.find(
+    const origin = project.assignments.find(
         (r) =>
             r.assignment_id === e.previous &&
             r.evidence?.next === t.assignment_id,
     );
-    const next = project.assignments.find(
-        (r) =>
-            r.assignment_id === e.next &&
-            r.evidence?.previous === t.assignment_id,
-    );
+    const previous =
+        origin && successor(origin, project) === t ? origin : undefined;
+    const next = successor(t, project);
+    const issue = issueUrl(t.issue_ref);
     const rows: [string, ReactNode][] = [];
-    if (e.branch) rows.push(["分支", <code>{e.branch}</code>]);
+    rows.push(["分支", e.branch ? <code>{e.branch}</code> : "未知"]);
+    if (handoff)
+        rows.push([
+            "原派单",
+            t.agent_id + " · " + (session?.session_id ?? "会话未知"),
+        ]);
     if (e.kind) {
-        rows.push(["记录时间", localTime(e.reported_at)]);
+        rows.push(["事件写入", localTime(e.reported_at)]);
         if (handoff) rows.push(["交接编号", e.handoff_id ?? "未知"]);
         rows.push([
             matched ? "已推送 SHA" : "事件 SHA",
@@ -125,6 +131,23 @@ export function TaskEvidence({
                       ? "字段或摘要不符"
                       : "证据不完整",
         ]);
+        if (handoff) {
+            rows.push(["报告时间", localTime(e.written_at)]);
+            rows.push([
+                "Issue 评论",
+                issue && e.comment === "matched" ? (
+                    <a
+                        href={issue + "#issuecomment-" + e.comment_id}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        {commentLabel(e)} ↗
+                    </a>
+                ) : (
+                    commentLabel(e)
+                ),
+            ]);
+        }
         if (matched) {
             rows.push([
                 "报告内容",
@@ -137,7 +160,7 @@ export function TaskEvidence({
                 ]);
         }
     }
-    if (e.lease_id) rows.push(["租约编号", <code>{e.lease_id}</code>]);
+    rows.push(["租约编号", e.lease_id ? <code>{e.lease_id}</code> : "未知"]);
     if (e.started_at) rows.push(["开始时间", localTime(e.started_at)]);
     rows.push([
         "停工确认",
@@ -160,10 +183,32 @@ export function TaskEvidence({
     ]);
     return (
         <>
+            {(e.kind || stopped) && !released && (
+                <p className="wbCaution">释放待核实。请核对原会话和检查点。</p>
+            )}
             {previous && (
                 <>
                     <h4>原派单 · {previous.agent_id}</h4>
                     {related(previous)}
+                </>
+            )}
+            {handoff && (
+                <>
+                    <h4>接手人{next && " · " + next.agent_id}</h4>
+                    {next ? (
+                        <>
+                            {related(next)}
+                            <p>仅确认派单，是否开工请核对接手会话。</p>
+                        </>
+                    ) : (
+                        <p>
+                            {!matched
+                                ? "项目报告未核实，无法确认接手人。"
+                                : e.transfer_conflict
+                                  ? "派单历史冲突，无法确认接手人。"
+                                  : "未找到可核实的后续派单。"}
+                        </p>
+                    )}
                 </>
             )}
             <h4>{handoff ? "交接核查" : "交付核查"}</h4>
@@ -172,23 +217,6 @@ export function TaskEvidence({
             {!e.kind && <p>暂无交付或交接报告。</p>}
             {e.kind === "delivery" && (
                 <PullEvidence task={t} project={project} />
-            )}
-            {handoff && (
-                <>
-                    <h4>接手人{next && " · " + next.agent_id}</h4>
-                    {next ? (
-                        related(next)
-                    ) : (
-                        <p>
-                            {e.transfer_conflict
-                                ? "派单历史冲突，无法确认接手人。"
-                                : "未找到可核实的后续派单。"}
-                        </p>
-                    )}
-                </>
-            )}
-            {(e.kind || stopped) && !released && (
-                <p className="wbCaution">释放待核实。请核对原会话和检查点。</p>
             )}
         </>
     );

@@ -8,7 +8,12 @@ from datetime import datetime
 
 from .. import delivery
 from ..errors import ConflictError, MadkError, NotFoundError
-from ..github_adapter import _validate_handoff_report, _validate_id
+from ..github_adapter import (
+    _canonical_json,
+    _extract_json_document,
+    _validate_handoff_report,
+    _validate_id,
+)
 from .business import _REPO
 
 
@@ -39,7 +44,11 @@ def _pull(repository, url):
     return None
 
 
-def _report(adapter, task, payload, evidence):
+def _digest(report):
+    return hashlib.sha256(_canonical_json(report).encode()).hexdigest()
+
+
+def _report(adapter, task, payload, evidence, handoffs):
     """Read the immutable artifact at the same revision. Never export report text."""
     key = task["assignment_id"]
     handoff = evidence["kind"] == "handoff"
@@ -68,9 +77,7 @@ def _report(adapter, task, payload, evidence):
             return "mismatch"
     else:
         delivery._validate(report, key)
-        digest = hashlib.sha256(
-            json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        digest = _digest(report)
         if digest != payload.get("report_sha256") or report["pr_url"] != payload.get("pr_url"):
             return "mismatch"
     if (
@@ -85,6 +92,8 @@ def _report(adapter, task, payload, evidence):
     evidence["tests"] = len(report["tests_run"])
     evidence["files"] = len(report["changed_files"])
     if handoff:
+        handoffs[key] = (task["issue_ref"], identifier, _digest(report))
+        evidence["written_at"] = datetime.fromisoformat(report["created_at"]).isoformat()
         evidence["remaining"] = len(report["remaining"])
         evidence["blockers"] = len(report["blockers"])
     return "matched"
@@ -94,6 +103,7 @@ def attach_evidence(adapter, config, packets, events, data):
     tasks = {row["assignment_id"]: row for row in data["assignments"]}
     sessions = {row["session_id"]: row for row in data["sessions"]}
     histories = defaultdict(list)
+    handoffs = {}
     for event in events:
         kind = event["event_type"]
         payload = event["payload"]
@@ -146,7 +156,63 @@ def attach_evidence(adapter, config, packets, events, data):
                 reported_at=timestamp(event),
             )
             try:
-                evidence["report"] = _report(adapter, task, payload, evidence)
+                evidence["report"] = _report(adapter, task, payload, evidence, handoffs)
             except (MadkError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
                 evidence["report"] = "mismatch"
         history.append(event)
+    return handoffs
+
+
+def _comment(rows, identifier, digest):
+    if rows is None:
+        return {"comment": "unavailable"}
+    if len(rows) >= 100:
+        # The first page cannot exclude duplicate or conflicting markers.
+        return {"comment": "limited"}
+    marker = f"<!-- madk:handoff:{identifier} -->"
+    matches = [r for r in rows if marker in r["body"]]
+    if not matches:
+        return {"comment": "missing"}
+    if len(matches) != 1:
+        return {"comment": "duplicate"}
+    item = matches[0]
+    number = item.get("id")
+    if type(number) is not int or not 0 < number < 2**53:
+        return {"comment": "unavailable"}
+    try:
+        if _digest(_extract_json_document(item["body"], marker)) == digest:
+            return {"comment": "matched", "comment_id": number}
+    except (MadkError, ValueError, RecursionError, OverflowError):
+        pass
+    return {"comment": "mismatch"}
+
+
+def handoff_comments(client, business, handoffs):
+    """Compare full reports in memory. Query only the operator-selected repository."""
+    if not business:
+        return {}
+    repository = business["repository"]
+    pages = {}
+    results = {}
+    for key in reversed(handoffs):
+        issue, identifier, digest = handoffs[key]
+        repo, number = issue.split("#")
+        if repo.casefold() != repository.casefold():
+            continue
+        if number not in pages:
+            if len(pages) >= 3:
+                results[key] = {"comment": "skipped"}
+                continue
+            try:
+                rows = client.get_json(
+                    f"/repos/{repository}/issues/{number}/comments", params={"per_page": 100}
+                )
+                if not isinstance(rows, list) or not all(
+                    isinstance(r, dict) and isinstance(r.get("body"), str) for r in rows
+                ):
+                    raise ValueError
+                pages[number] = rows
+            except (MadkError, OSError, ValueError, RecursionError):
+                pages[number] = None
+        results[key] = _comment(pages[number], identifier, digest)
+    return results

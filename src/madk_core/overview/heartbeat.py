@@ -78,6 +78,7 @@ def observation(directory, project, agent, now):
             availability = {"online": "online", "stopped": "offline", "unknown": "unknown"}[state]
         return {
             "heartbeat_at": beat.isoformat(),
+            "heartbeat_observed_at": observed.isoformat(),
             "availability": availability,
             "freshness": age,
             "heartbeat_source": "synced",

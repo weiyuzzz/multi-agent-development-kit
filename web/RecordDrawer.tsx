@@ -39,6 +39,7 @@ export function RecordRow({
 const headings = { task: "任务详情", worker: "成员详情", session: "会话详情" };
 export function RecordDrawer({
     initial,
+    readOnly,
     project: p,
     workers,
     stale,
@@ -46,6 +47,7 @@ export function RecordDrawer({
     dismiss,
 }: {
     initial: RecordTarget;
+    readOnly: boolean;
     project: Project;
     workers: Project["workers"];
     stale: boolean;
@@ -127,7 +129,7 @@ export function RecordDrawer({
                             {t.status === "reserved"
                                 ? leaseLabel(t)
                                 : "租约 " + leaseLabel(t)}
-                            {t.evidence?.kind === "delivery" &&
+                            {t.evidence?.kind &&
                                 t.lease_status !== "released" &&
                                 " · 待核实释放"}
                         </span>
@@ -187,10 +189,12 @@ export function RecordDrawer({
                         project={p}
                         related={(row) => taskLinks([row])}
                     />
-                    <TurnPanel
-                        assignment={t.assignment_id}
-                        agent={t.agent_id}
-                    />
+                    {!readOnly && (
+                        <TurnPanel
+                            assignment={t.assignment_id}
+                            agent={t.agent_id}
+                        />
+                    )}
                     <h4>执行成员</h4>
                     {workerLink(t.agent_id)}
                     <h4>{localSession ? "终端指定会话" : "绑定会话"}</h4>
@@ -243,6 +247,7 @@ export function RecordDrawer({
                                     .filter(Boolean)
                                     .join(" · "),
                             ],
+                            ["设备采样", localTime(w.heartbeat_observed_at)],
                             [
                                 "剩余额度",
                                 w.quota_remaining_percent === "unknown"
@@ -261,6 +266,9 @@ export function RecordDrawer({
                         <p role="alert">剩余额度不高于 15%，建议暂停派单</p>
                     )}
                     {w.quota?.hint === "verify" && <p>额度需要核实</p>}
+                    {w.freshness === "unknown" && (
+                        <p>未取得有效设备心跳，会话和租约需单独核对。</p>
+                    )}
                     {w.freshness === "stale" && (
                         <p className="wbCaution">
                             设备心跳已过期。请单独核对会话和租约。
@@ -269,10 +277,16 @@ export function RecordDrawer({
                     {(active.length > 1 || reserved.length > 1) && (
                         <p role="alert">同一成员存在重复派单，请核对冲突。</p>
                     )}
-                    <h4>活跃派单 Active · {active.length}</h4>
-                    {taskLinks(active)}
-                    <h4>预留派单 Reserved · {reserved.length}</h4>
-                    {taskLinks(reserved)}
+                    {active.length || reserved.length ? (
+                        <>
+                            <h4>活跃派单 Active · {active.length}</h4>
+                            {taskLinks(active)}
+                            <h4>预留派单 Reserved · {reserved.length}</h4>
+                            {taskLinks(reserved)}
+                        </>
+                    ) : (
+                        <p>活跃 Active · 0　预留 Reserved · 0</p>
+                    )}
                     <h4>登记会话 · {sessions.length}</h4>
                     {sessions.length ? (
                         sessions.map(sessionLink)
@@ -318,10 +332,12 @@ export function RecordDrawer({
                 />
                 <h4>执行成员</h4>
                 {workerLink(session.agent_id)}
-                <TurnPanel
-                    session={session.session_id}
-                    agent={session.agent_id}
-                />
+                {!readOnly && (
+                    <TurnPanel
+                        session={session.session_id}
+                        agent={session.agent_id}
+                    />
+                )}
                 <h4>
                     {localTask ? "关联派单（含终端指定）" : "绑定派单"} ·{" "}
                     {tasks.length}
