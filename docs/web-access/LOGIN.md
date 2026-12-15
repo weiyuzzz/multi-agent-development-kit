@@ -40,3 +40,25 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。未接入 #236 的角色和项目授权，不能据此开放管理接口。
 
 [390 像素宽登录页截图](login-390.png)来自隔离环境的本机 HTTPS 生产构建。仅展示未登录状态，未连接组织账号。
+
+## 可选的服务端授权试点 · #236
+
+独立身份只回答“谁已登录”。仅限隔离环境，由服务管理员在静态目录外维护[授权快照](../../schemas/web-access/policy.schema.json)，以 `--policy /private/web-policy.json` 指向它。文件不得由项目成员、客户端或业务仓库控制。按可信登记源及当前 Leader 记录生成，设置短有效期并原子替换。尚未接入自动同步，过期后须重新核对，禁止直接延长期限。
+
+以下是已过期的结构示例。issuer 必须匹配身份提供方，principals 的键对应稳定 subject，actor 是唯一内部标识，不能按可变显示名授权。
+
+```json
+{
+  "issuer":"https://identity.invalid",
+  "expires":1700000000,
+  "principals":{
+    "subject-a":{"actor":"ops","role":"admin","enabled":true,"projects":["alpha"]},
+    "subject-b":{"actor":"lead","role":"leader","enabled":true,"projects":["alpha"]}
+  },
+  "projects":{"alpha":{"name":"测试项目","enabled":true,"leader":"lead","members":["lead"]}}
+}
+```
+
+- 登录前仅静态资源与登录流程可用。登录后本人可查看身份、退出。未配置授权文件不获得任何业务权限。
+- GET /api/access 仅返回本人角色及可见项目的 ID、名称、成员数。GET /api/projects/项目ID 只允许读取对应摘要。管理员也需显式项目范围，Leader 还必须是项目内当前 Leader。不存在与不可见均返回 403。
+- 每次受保护请求按原始 subject 重新读取文件并比对登录时的内容摘要。文件变化、失效、缺失或解析失败均拒绝；已授权会话在下次受保护请求时失效，须重新登录。未授权会话不能在原地获得权限。紧急撤销请停服、更新文件并重启。单进程检查不能撤回已经返回的数据。

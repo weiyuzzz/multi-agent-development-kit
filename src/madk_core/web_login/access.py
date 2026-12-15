@@ -1,0 +1,122 @@
+"""Read a fresh, operator-owned authorization snapshot. Never accept browser roles."""
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from flask import abort, jsonify
+
+
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
+
+
+def identifier(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value)
+
+
+def _check(valid):
+    if not valid:
+        raise ValueError("invalid access policy")
+
+
+@dataclass(frozen=True)
+class Grant:
+    revision: str
+    actor: str
+    role: str
+    projects: dict
+
+
+class Policy:
+    def __init__(self, path: Path, issuer: str, clock=time.time):
+        self.path = path
+        self.issuer = issuer
+        self.clock = clock
+
+    def resolve(self, subject):
+        raw = self.path.read_bytes()
+        data = json.loads(raw, object_pairs_hook=unique_keys)
+        _check(
+            isinstance(data, dict) and set(data) == {"issuer", "expires", "principals", "projects"}
+        )
+        _check(
+            data["issuer"] == self.issuer
+            and type(data["expires"]) is int
+            and self.clock() < data["expires"]
+        )
+        users = data["principals"]
+        projects = data["projects"]
+        _check(isinstance(users, dict) and isinstance(projects, dict))
+        actors = set()
+        for key, row in users.items():
+            _check(
+                key
+                and isinstance(row, dict)
+                and set(row) == {"actor", "role", "projects", "enabled"}
+            )
+            _check(identifier(row["actor"]) and row["actor"] not in actors)
+            actors.add(row["actor"])
+            _check(row["role"] in ("admin", "leader") and type(row["enabled"]) is bool)
+            ids = row["projects"]
+            _check(
+                isinstance(ids, list)
+                and all(identifier(i) and i in projects for i in ids)
+                and len(ids) == len(set(ids))
+            )
+        for pid, project in projects.items():
+            _check(
+                identifier(pid)
+                and isinstance(project, dict)
+                and set(project) == {"name", "leader", "members", "enabled"}
+            )
+            _check(
+                isinstance(project["name"], str)
+                and 0 < len(project["name"]) <= 100
+                and type(project["enabled"]) is bool
+            )
+            members = project["members"]
+            _check(
+                isinstance(members, list)
+                and all(identifier(m) for m in members)
+                and len(members) == len(set(members))
+                and project["leader"] in members
+            )
+        user = users.get(subject)
+        if not user or not user["enabled"]:
+            return None
+        visible = {}
+        for pid in user["projects"]:
+            p = projects[pid]
+            if p["enabled"] and (user["role"] == "admin" or user["actor"] == p["leader"]):
+                visible[pid] = {"id": pid, "name": p["name"], "memberCount": len(p["members"])}
+        return Grant(hashlib.sha256(raw).hexdigest(), user["actor"], user["role"], visible)
+
+
+def resolve(policy, subject):
+    if policy is None:
+        return None
+    try:
+        return policy.resolve(subject)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return None
+
+
+def install_access(app, authorize):
+    @app.get("/api/access")
+    def access():
+        with authorize() as grant:
+            return jsonify(role=grant.role, projects=list(grant.projects.values()))
+
+    @app.get("/api/projects/<project_id>")
+    def project(project_id):
+        with authorize() as grant:
+            if project_id not in grant.projects:
+                abort(403)
+            return jsonify(grant.projects[project_id])
