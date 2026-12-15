@@ -1,5 +1,7 @@
 # Repository Instructions for AI Coding Agents
 
+Start with the [Issue workflow](docs/ISSUE-MANAGEMENT.zh-CN.md). Search before filing, link the parent, and record acceptance evidence on the child Issue.
+
 This repository implements the Multi-Agent Development Kit itself. Before making changes:
 
 1. Start from the relevant role Skill and current task. Load README and Core Protocol once per content version. Read changed sections and referenced evidence on demand.
