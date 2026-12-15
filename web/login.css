@@ -1,0 +1,62 @@
+.web-login {
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: var(--soft);
+}
+.web-login section {
+    width: min(100%, 420px);
+    padding: clamp(24px, 5vw, 40px);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--paper);
+    box-shadow: 0 12px 36px #2028380a;
+    overflow-wrap: anywhere;
+}
+.login-brand,
+.login-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+}
+.login-brand {
+    font-size: 21px;
+    letter-spacing: 0.04em;
+    margin-bottom: 40px;
+}
+.login-heading,
+.web-login small,
+.web-login p {
+    color: var(--sub);
+}
+.login-heading {
+    font-size: 13px;
+}
+.web-login h1 {
+    font-size: 24px;
+    margin: 8px 0 12px;
+}
+.web-login p {
+    margin: 8px 0;
+}
+.web-login [role="alert"] {
+    color: var(--red);
+}
+.web-login button {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+    margin: 20px 0 14px;
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+    font-size: 14px;
+}
+.web-login button:hover:not(:disabled) {
+    background: #343b45;
+}
+.web-login small {
+    display: block;
+    font-size: 12px;
+}

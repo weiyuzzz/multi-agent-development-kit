@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MADK Web identities for one configured issuer",
+  "description": "Maps an OIDC subject to a unique local display name. No role or project grants. Values must be unique.",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {"pattern": "\\S"},
+  "additionalProperties": {"type": "string", "pattern": "\\S"}
+}
