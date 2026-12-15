@@ -6,11 +6,12 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from ..enums import EventType
-from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet
+from ..enums import EventType, SessionStatus
+from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet, _validate_id
 from ..github_client import GitHubClient
 from ..web_access import Authority, Grant, ReadAPI
 from . import project_data
+from .evidence import attach_evidence, checkpoint
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -66,6 +67,8 @@ def _project(config, registry, packets, events):
     tasks = {}
     sessions = {}
     delivered = {}
+    states = {}
+    leases = {}
     for event in events:
         _check(event["project_id"] == project)
         kind, key, data = event["event_type"], event["aggregate_id"], event["payload"]
@@ -78,17 +81,29 @@ def _project(config, registry, packets, events):
             )
             sessions[key] = data["agent_id"]
             continue
+        if kind == "session.status_changed":
+            _check(
+                event["aggregate_type"] == "session"
+                and event["actor_id"] in (sessions[key], config["leader"]["agent_id"])
+                and data.get("session_id", key) == key
+                and data.get("agent_id", sessions[key]) == sessions[key]
+                and (states.get(key) != "ended" or data["status"] == "ended")
+            )
+            states[key] = SessionStatus(data["status"]).value
+            continue
         if kind == "lease.released":
             _check(event["aggregate_type"] == "execution_lease")
             key = data["assignment_id"]
             row = tasks[key]
             _check(
-                event["aggregate_id"] == "delivery-" + key
+                event["aggregate_id"] == leases.get(key, "delivery-" + key)
                 and key in delivered
-                and all(data.get(k) == v for k, v in delivered[key].items())
+                and checkpoint(delivered[key])
+                and data == dict(
+                    delivered[key], reason="pr_created", stopped_session=row["session_id"]
+                )
                 and row["status"] == "active"
                 and event["actor_id"] == config["leader"]["agent_id"]
-                and row["session_id"] == data["stopped_session"]
                 and row["lease_status"] != "released"
             )
             row.update(status="in_review", lease_status="released")
@@ -102,6 +117,7 @@ def _project(config, registry, packets, events):
                 key not in tasks
                 and worker in agents
                 and packet["created_by_leader"] == event["actor_id"]
+                and packet.get("delivery_repository") == data.get("delivery_repository")
                 and packet["assignment_type"] in ("active", "reserved")
                 and all(
                     data[k] == packet[k]
@@ -123,12 +139,28 @@ def _project(config, registry, packets, events):
                 "session_id": None,
                 "lease_status": "unknown",
             }
+        elif kind == "assignment.started":
+            row = tasks[key]
+            sid, lease = data["session_id"], data["lease_id"]
+            _validate_id(lease, "lease_id")
+            _check(
+                row["status"] == "active"
+                and row["session_id"] is None
+                and sessions[sid] == worker
+                and states.get(sid) != "ended"
+                and event["actor_id"] in (worker, config["leader"]["agent_id"])
+                and lease not in leases.values()
+            )
+            leases[key] = lease
+            row.update(session_id=sid, lease_status="held")
         elif kind in ("assignment.handed_off", "assignment.delivered"):
             row = tasks[key]
             sid = data["from_session_id"]
             _check(
                 row["status"] == "active"
-                and not row["session_id"]
+                and key not in delivered
+                and row["session_id"] in (None, sid)
+                and data.get("assignment_id", key) == key
                 and sessions[sid] == event["actor_id"] == worker
                 and packet["issue_ref"] == data["issue_ref"]
                 and packet["branch"] == data["branch"]
@@ -160,7 +192,12 @@ def _project(config, registry, packets, events):
         "workers": workers,
         "assignments": list(tasks.values()),
         "sessions": [
-            {"project_id": project, "session_id": sid, "agent_id": agent, "status": "unknown"}
+            {
+                "project_id": project,
+                "session_id": sid,
+                "agent_id": agent,
+                "status": states.get(sid, "unknown"),
+            }
             for sid, agent in sessions.items()
         ],
     }
@@ -187,12 +224,20 @@ def github_snapshot(client, repository, previous=None):
     revision = client.get_json(f"/repos/{repository}/commits/HEAD")["sha"]
     _check(re.fullmatch(r"[0-9a-f]{40}", revision))
     adapter.project_branch = revision
-    if previous and previous["revision"] == revision:
+    if (
+        previous
+        and previous["revision"] == revision
+        and not any(
+            row.get("evidence", {}).get("report") == "unavailable"
+            for row in previous["assignments"]
+        )
+    ):
         return previous
     config = adapter.load_project_config()
     registry = adapter.load_agents_registry()
     events = adapter.read_events()
-    snapshot = _project(config, registry, _packets(adapter, config), events)
+    packets = _packets(adapter, config)
+    snapshot = _project(config, registry, packets, events)
     project = config["project_id"]
     now = datetime.now(UTC).replace(microsecond=0)
     # Scope the existing in-process read API to exactly the selected project.
@@ -201,6 +246,7 @@ def github_snapshot(client, repository, previous=None):
     session = authority.issue("export", ttl=timedelta(minutes=1))
     try:
         data = project_data(ReadAPI(authority, snapshot), session, [project])[project]
+        attach_evidence(adapter, config, packets, events, data)
         dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
         return dict(
             data,

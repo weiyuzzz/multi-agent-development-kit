@@ -1,6 +1,7 @@
+import { linkedPull, type Evidence } from "./evidence";
 import { useState } from "react";
 
-const ciNames = {
+export const ciNames = {
     pending: "进行中",
     success: "通过",
     failure: "失败",
@@ -50,6 +51,7 @@ export function BusinessView({
         issue_ref: string;
         agent_id: string;
         status: string;
+        evidence?: Evidence;
     }[];
 }) {
     const [query, setQuery] = useState("");
@@ -127,6 +129,31 @@ export function BusinessView({
                                 <p>
                                     HEAD <code>{r.head_sha}</code>
                                 </p>
+                                {tasks
+                                    .filter(
+                                        (t) => linkedPull(t.evidence, b) === r,
+                                    )
+                                    .map((t) => (
+                                        <button
+                                            key={t.assignment_id}
+                                            className="wbRelated"
+                                            onClick={() =>
+                                                inspectTask(t.assignment_id)
+                                            }
+                                        >
+                                            <span>
+                                                {t.issue_ref} · {t.agent_id}
+                                                <small>
+                                                    {t.assignment_id} ·{" "}
+                                                    {t.evidence?.checkpoint ===
+                                                    r.head_sha
+                                                        ? "交付版本与 HEAD 一致"
+                                                        : "HEAD 已变化，CI 不适用于交付版本"}
+                                                </small>
+                                            </span>
+                                            <span>任务详情</span>
+                                        </button>
+                                    ))}
                                 <p>
                                     更新于{" "}
                                     {new Date(r.updated_at).toLocaleString()}

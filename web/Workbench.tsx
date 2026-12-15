@@ -1,3 +1,4 @@
+import { leaseLabel, validEvidence, type Evidence } from "./evidence";
 import { label, issueUrl } from "./recordLabels";
 import { RecordDrawer, RecordRow, type RecordTarget } from "./RecordDrawer";
 import { Controls, LeaseReview, type Management } from "./Management";
@@ -30,11 +31,13 @@ type Task = {
     status: string;
     session_id: string | null;
     lease_status: string;
+    evidence?: Evidence;
 };
 type Session = {
     agent_id: string;
     session_id: string;
     status: string;
+    status_at?: string | null;
     control_status: string;
     freshness: string;
 };
@@ -54,6 +57,8 @@ export type Project = {
     sessions: Session[];
 };
 function valid(p: Project) {
+    const scoped = (row: object) =>
+        !("project_id" in row) || row.project_id === p.project_id;
     return (
         p &&
         typeof p.project_id === "string" &&
@@ -75,6 +80,7 @@ function valid(p: Project) {
                 p.activity.length === 60 &&
                 p.activity.every((n) => Number.isSafeInteger(n) && n >= 0))) &&
         Array.isArray(p.workers) &&
+        p.workers.every(scoped) &&
         p.workers.every(
             (w) =>
                 [w.agent_id, w.membership, w.availability, w.freshness].every(
@@ -86,6 +92,7 @@ function valid(p: Project) {
                         w.quota_remaining_percent <= 100)),
         ) &&
         Array.isArray(p.assignments) &&
+        p.assignments.every(scoped) &&
         p.assignments.every(
             (t) =>
                 [
@@ -95,17 +102,23 @@ function valid(p: Project) {
                     t.status,
                     t.lease_status,
                 ].every((x) => typeof x === "string") &&
-                (t.session_id === null || typeof t.session_id === "string"),
+                (t.session_id === null || typeof t.session_id === "string") &&
+                (t.evidence === undefined || validEvidence(t.evidence)),
         ) &&
         Array.isArray(p.sessions) &&
-        p.sessions.every((s) =>
-            [
-                s.agent_id,
-                s.session_id,
-                s.status,
-                s.control_status,
-                s.freshness,
-            ].every((x) => typeof x === "string"),
+        p.sessions.every(scoped) &&
+        p.sessions.every(
+            (s) =>
+                (s.status_at == null ||
+                    (typeof s.status_at === "string" &&
+                        Number.isFinite(Date.parse(s.status_at)))) &&
+                [
+                    s.agent_id,
+                    s.session_id,
+                    s.status,
+                    s.control_status,
+                    s.freshness,
+                ].every((x) => typeof x === "string"),
         )
     );
 }
@@ -337,8 +350,10 @@ function Records({
     const isActive = (t: Task) =>
         t.status === "active" && t.lease_status !== "released";
     const active = tasks.filter(isActive);
-    const handoffs = tasks.filter((t) =>
-        ["handed_off", "in_review"].includes(t.status),
+    const handoffs = tasks.filter(
+        (t) =>
+            ["handed_off", "in_review"].includes(t.status) ||
+            t.evidence?.kind === "delivery",
     );
     const list = (page === 7 ? handoffs : tasks)
         .filter(
@@ -352,6 +367,9 @@ function Records({
                     t.agent_id,
                     t.assignment_id,
                     t.session_id ?? "",
+                    t.evidence?.handoff_id ?? "",
+                    t.evidence?.checkpoint ?? "",
+                    t.evidence?.pull ? "#" + t.evidence.pull : "",
                 ),
         )
         .sort(
@@ -588,7 +606,7 @@ function Records({
                                         )}
                                         <p>
                                             会话 {t.session_id ?? "未绑定"} ·
-                                            租约 {label(t.lease_status)}
+                                            租约 {leaseLabel(t)}
                                         </p>
                                     </RecordRow>
                                 ))}
@@ -780,7 +798,7 @@ function Records({
                                                 <p key={t.assignment_id}>
                                                     {t.issue_ref} ·{" "}
                                                     {t.assignment_id} · 租约{" "}
-                                                    {label(t.lease_status)}
+                                                    {leaseLabel(t)}
                                                 </p>
                                             ))}
                                     </RecordRow>
