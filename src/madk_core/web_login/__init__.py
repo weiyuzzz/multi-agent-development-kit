@@ -1,10 +1,11 @@
-"""Optional single-process private identity service. No project or Worker access."""
+"""Optional single-process private identity service. Optional project metadata, no Worker control."""
 
 import hashlib
 import hmac
 import secrets
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
@@ -12,6 +13,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, redirect, request, send_from_directory
 
+from .access import install_access, resolve
 from .oidc import Flow, https_url
 
 SESSION = "__Host-madk-web"
@@ -23,6 +25,8 @@ COOKIE = {"secure": True, "httponly": True, "samesite": "Lax", "path": "/"}
 @dataclass
 class Identity:
     name: str
+    subject: str
+    revision: str | None
     issued: float
     seen: float
 
@@ -31,7 +35,7 @@ def _digest(value):
     return hashlib.sha256(value.encode()).digest()
 
 
-def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic):
+def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic, *, policy=None):
     """Run behind a private HTTPS proxy preserving Host. Never trust identity headers."""
     url = urlsplit(https_url(origin))
     if (
@@ -164,11 +168,40 @@ def create_app(origin, provider, accounts, dist: Path, clock=time.monotonic):
                 return failure
             sessions.pop(cookie(SESSION), None)
             token = secrets.token_urlsafe(32)
-            sessions[_digest(token)] = Identity(name, now, now)
+            grant = resolve(policy, subject)
+            sessions[_digest(token)] = Identity(
+                name, subject, grant.revision if grant else None, now, now
+            )
         response = redirect("/login", 303)
         response.delete_cookie(PENDING, **COOKIE)
         response.set_cookie(SESSION, token, max_age=ABSOLUTE, **COOKIE)
         return response
+
+    @contextmanager
+    def authorize(*, admin=False):
+        # Keep the decision and bounded local operation serialized with logout.
+        with lock:
+            now = clock()
+            expire(now)
+            key = cookie(SESSION)
+            item = sessions.get(key)
+            if not item:
+                abort(401)
+            grant = resolve(policy, item.subject)
+            if item.revision is None:
+                abort(403)
+            if not grant or grant.revision != item.revision:
+                sessions.pop(key, None)
+                abort(403)
+            if request.args or (admin and grant.role != "admin"):
+                abort(403)
+            if request.method == "POST" and not secrets.compare_digest(
+                request.headers.get("X-MADK-CSRF", "").encode(), csrf(key).encode()
+            ):
+                abort(403)
+            yield grant
+
+    install_access(app, authorize)
 
     @app.get("/auth/session")
     def session():

@@ -1,0 +1,80 @@
+import json
+import secrets
+from urllib.parse import urlencode
+
+import pytest
+
+from madk_core.web_login import create_app
+from madk_core.web_login.access import Policy
+
+ORIGIN = "https://localhost"
+
+
+class Provider:
+    issuer = "https://identity.invalid"
+
+    def start(self, callback, flow):
+        return callback + "?" + urlencode({"state": flow.state, "code": secrets.token_urlsafe()})
+
+    def identify(self, *args):
+        return "subject"
+
+
+def setup(tmp_path, role="leader", **options):
+    path = tmp_path / "policy.json"
+    data = {
+        "issuer": Provider.issuer,
+        "expires": 100,
+        "principals": {
+            "subject": {"actor": "a", "role": role, "projects": ["one", "two"], "enabled": True}
+        },
+        "projects": {
+            key: {"name": "同名", "enabled": True, "members": [leader, "private"], "leader": leader}
+            for key, leader in [("one", "a"), ("two", "b"), ("three", "a")]
+        },
+    }
+    path.write_text(json.dumps(data))
+    app = create_app(
+        ORIGIN,
+        Provider(),
+        {"subject": "member"},
+        tmp_path,
+        policy=Policy(path, Provider.issuer, lambda: 1),
+        **options,
+    )
+    client = app.test_client()
+    response = client.post("/auth/login", json={}, headers={"Origin": ORIGIN})
+    assert client.get(response.json["location"]).location == "/login"
+    return client, path, data
+
+
+@pytest.mark.parametrize(("role", "visible"), [("leader", ["one"]), ("admin", ["one", "two"])])
+def test_explicit_scope(tmp_path, role, visible):
+    client, _, _ = setup(tmp_path, role)
+    view = client.get("/api/access")
+    assert [p["id"] for p in view.json["projects"]] == visible
+    assert b"private" not in view.data
+    assert client.get("/api/projects/one").json == {"id": "one", "name": "同名", "memberCount": 2}
+    assert client.get("/api/projects/three").status_code == 403
+    assert client.get("/api/projects/one?role=admin").status_code == 403
+    if role == "leader":
+        assert client.get("/api/projects/two").data == client.get("/api/projects/missing").data
+
+
+@pytest.mark.parametrize("case", ["leader", "disabled", "expired", "invalid", "missing", "issuer"])
+def test_grant_change_revokes_session(tmp_path, case):
+    client, path, data = setup(tmp_path)
+    assert client.get("/api/access").status_code == 200
+    if case == "leader":
+        data["projects"]["one"]["leader"] = "private"
+    if case == "disabled":
+        data["principals"]["subject"]["enabled"] = False
+    if case == "expired":
+        data["expires"] = 1
+    if case == "issuer":
+        data["issuer"] = "other"
+    path.write_text("{" if case == "invalid" else json.dumps(data))
+    if case == "missing":
+        path.rename(tmp_path / "moved")
+    assert client.get("/api/access").status_code == 403
+    assert client.get("/auth/session").status_code == 401
