@@ -96,6 +96,10 @@ python scripts/issue_project.py verify
 
 单人串行执行。重名、公开、关闭、模板或不完整响应时停止核对。新项目依赖 GitHub 默认私有并立即回读，已有归档卡不自动恢复。限流等额度恢复，网络中断先 verify 再重跑，禁止盲目重试创建。若视图创建后筛选写入中断，按报告人工补筛选，避免覆盖同名自定义配置。原生选项与预期不同则在项目设置核对。历史补录另用 python scripts/issue_reconcile.py 预览，确认后加 --apply，仅补 #19、#246 正文及 #236～#245 声明的依赖。正文写前复读、写后比对，API 无原子锁，避免同时编辑。
 
+### Roadmap 验收
+
+GitHub 的 Roadmap 布局不支持设置可见字段。创建时省略可见字段配置，验收时仍检查布局和本仓开放 Epic 筛选。表格与看板仍须显示 Labels，看板按 Status 分列。没有排期依据时保留空日期。
+
 ## 自动化边界
 
 1. 表单设类型与 triage。主分支的 Issue classification 每周一 UTC 03:24 或手动只读检查，无 PR 门禁。CLI 新单由维护者分流。
