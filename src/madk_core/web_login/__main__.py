@@ -20,11 +20,11 @@ def unique_accounts(pairs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dist", type=Path, default=Path("web/dist"))
+    parser.add_argument("--dist", type=Path, default=Path("web/dist/login"))
     parser.add_argument("--port", type=int, default=9045)
     args = parser.parse_args()
     if not (args.dist / "index.html").is_file():
-        parser.error("Build web/dist first")
+        parser.error("Build web/dist/login first")
     env = os.environ
     try:
         provider = Provider.discover(

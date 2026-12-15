@@ -23,7 +23,7 @@
 ```sh
 python -m pip install '.[web-login]'
 (cd web && npm ci && npm run build)
-python -m madk_core.web_login --dist web/dist --port 9045
+python -m madk_core.web_login --dist web/dist/login --port 9045
 ```
 
 服务只监听 127.0.0.1，使用单进程 Waitress。将私网 HTTPS 入口转发到该地址，保留 Host。不要直接通过 HTTP 使用。打开私网源的 /login，点击「使用组织账号登录」。身份源完成验证后页面仅显示服务端映射的名称。若失败，先核对发行方、客户端、回调地址、代理 Host、时钟、身份源可用性及映射，避免输出原始请求。错误统一显示，不能通过网络身份降级登录。
@@ -38,3 +38,5 @@ python -m madk_core.web_login --dist web/dist --port 9045
 ## 验收边界
 
 运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。未接入 #236 的角色和项目授权，不能据此开放管理接口。
+
+[390 像素宽登录页截图](login-390.png)来自隔离环境的本机 HTTPS 生产构建。仅展示未登录状态，未连接组织账号。

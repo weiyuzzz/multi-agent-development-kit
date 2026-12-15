@@ -35,7 +35,7 @@ export function WebLogin() {
             setUser(null);
             setMessage("");
             const failed = new URLSearchParams(location.search).has("failed");
-            if (failed) history.replaceState(null, "", "/login");
+            if (failed) history.replaceState(null, "", location.pathname);
             try {
                 const response = await fetch("/auth/session", {
                     cache: "no-store",
@@ -97,7 +97,7 @@ export function WebLogin() {
             }
             if (!response.ok) throw new Error();
             if (user) {
-                location.replace("/login");
+                location.replace(location.pathname);
                 return;
             }
             const target = new URL((await response.json()).location);
