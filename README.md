@@ -2,6 +2,8 @@
 
 [参与开发与 Issue 管理](docs/ISSUE-MANAGEMENT.zh-CN.md) · [任务总览](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19)
 
+用 `python scripts/issue_project.py report --public` 只读查看开放任务、分类与视图预期。请从[六类表单](https://github.com/weiyuzzz/multi-agent-development-kit/issues/new/choose)提交独立成果，按[交付流程](docs/OUTCOME-WORKFLOW.md)核对授权与验收。
+
 [中文架构图解](docs/ARCHITECTURE.zh-CN.md) · [React 工作台操作指南](docs/overview/README.md)
 
 **MADK** is a GitHub-centered collaboration protocol and reference toolkit for coordinating multiple AI coding agents across projects, accounts, models, and platforms.

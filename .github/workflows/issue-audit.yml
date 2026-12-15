@@ -1,0 +1,20 @@
+name: Issue classification
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '24 3 * * 1'
+permissions:
+  contents: read
+  issues: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit open issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/issue_project.py report
