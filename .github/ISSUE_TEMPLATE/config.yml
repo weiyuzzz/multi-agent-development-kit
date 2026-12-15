@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 先查现有计划和任务
+    url: https://github.com/weiyuzzz/multi-agent-development-kit/issues/19
+    about: 已有任务请在原 Issue 补充脱敏证据，避免重复派单。
