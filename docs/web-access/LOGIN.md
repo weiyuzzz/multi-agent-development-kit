@@ -93,3 +93,9 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 GET /api/registry 返回项目、全局版本和最近 20 条前后对照。POST 使用与账号相同的同源和 CSRF 校验，按[项目命令](../../schemas/web-access/project-command.schema.json)提交 create 或 configure。每个项目绑定 1 至 4 个 owner/repo，忽略仓库名大小写并拒绝重复。请求上限 1024 字节。409 后重新读取再确认，503 时停写检查日志。成功事件按[事件格式](../../schemas/event.schema.json)保存，payload.command 保存原命令。
 
 GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定的引用，如 org/web#7 和 org/core#7。不会访问 GitHub 或验证 Issue 是否存在。
+
+## 成员与 Leader · #239
+
+同一管理员接口接受[成员命令](../../schemas/web-access/member-command.schema.json)。add 将项目内唯一的 agent 关联到 active 账号，默认角色为 Worker。leader 从已加入的可用成员中指定唯一 Leader，原 Leader 同时恢复为 Worker。remove 仅可移除非 Leader。项目初建未指定 Leader，不具备执行权。暂停不会自动交接。任何试点成员关系都会阻止对应账号通过 Web 退役。
+
+项目和成员共用全局版本。每个事件回放出变更前后快照。账号状态独立读取，新增和交接在写入前重新检查。凭据状态固定为 unknown，未连接凭据服务。隔离角色不授予登录、派单或执行权限。不要让其他进程直接写入这两份日志。

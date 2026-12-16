@@ -70,3 +70,70 @@ def test_concurrent(tmp_path):
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(create, range(2))) == [0, 1]
+
+
+def member(action, agent, version):
+    data = {"action": action, "agent": agent, "version": version, "project": "alpha"}
+    if action == "add":
+        data["account"] = "sample"
+    return data
+
+
+def test_handover(tmp_path):
+    from .test_account_api import ADD, command
+
+    journal = AccountJournal(tmp_path)
+    client, _, _ = setup(tmp_path, "admin", journal=journal)
+    journal.change(ADD, "admin")
+    assert write(client, CREATE).status_code == 200
+    for i, agent in enumerate(["alice", "bob", "carol"], 1):
+        assert write(client, member("add", agent, i)).status_code == 200
+    assert write(client, member("leader", "alice", 4)).status_code == 200
+    assert write(client, member("remove", "alice", 5)).status_code == 409
+
+    def swap(agent):
+        try:
+            return Registry(tmp_path).change(member("leader", agent, 5), "admin")["version"]
+        except ConflictError:
+            return 0
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(swap, ["bob", "carol"])) == [0, 6]
+    data = client.get(URL).json
+    assert data["accounts"] == [
+        {
+            "account_id": "sample",
+            "username": "显示名称",
+            "status": "active",
+            "credential": "unknown",
+        }
+    ]
+    assert data["audit"][0]["before"]["leader"] == "alice"
+    assert data["audit"][0]["after"]["leader"] in ("bob", "carol")
+    assert data["audit"][1]["after"]["leader"] == "alice"
+    journal.change(command("suspend", 1), "admin")
+    assert write(client, member("leader", "alice", 6)).status_code == 409
+    assert write(client, member("add", "other", 6)).status_code == 409
+    assert write(client, member("remove", "alice", 6)).status_code == 200
+    leader, _, _ = setup(tmp_path, journal=journal)
+    assert write(leader, member("add", "other", 7)).status_code == 403
+
+
+def test_membership_blocks_retirement(tmp_path, monkeypatch):
+    from .test_account_api import ADD, command
+
+    journal = AccountJournal(tmp_path)
+    client, _, _ = setup(tmp_path, "admin", journal=journal)
+    journal.change(ADD, "admin")
+    write(client, CREATE)
+    write(client, member("add", "alice", 1))
+    monkeypatch.setattr(journal, "_clear", lambda *_: True)
+    journal.change(command("suspend", 1), "admin")
+    journal.change(command("finalize", 2), "admin")
+
+    def retire():
+        return client.post("/api/accounts", json=command("retire", 3), headers=headers(client))
+
+    assert retire().status_code == 409
+    assert write(client, member("remove", "alice", 2)).status_code == 200
+    assert retire().status_code == 200
