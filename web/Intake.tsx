@@ -137,39 +137,41 @@ export function Intake({
                         项 · Leader {data.leader ?? "未指定"}
                         {data.leader && !data.active ? "（不可用）" : ""}
                     </small>
-                    {data.issues.map((i) => (
-                        <div key={i.ref} className="issue-preview">
-                            <div>
-                                <b>{i.title}</b>
-                                <small>{i.ref}</small>
-                                <small>
-                                    标签　{i.labels.join(" · ") || "无"}
-                                </small>
-                            </div>
-                            <div>
-                                点数　{i.points ?? "缺失"}
-                                <small>
-                                    所有者优先级　{i.priority ?? "未指定"}
-                                </small>
-                                {i.suggestion && (
+                    <div className="issue-list">
+                        {data.issues.map((i) => (
+                            <div key={i.ref} className="issue-preview">
+                                <div>
+                                    <b>{i.title}</b>
+                                    <small>{i.ref}</small>
                                     <small>
-                                        建议　{i.suggestion} ·{" "}
-                                        {i.suggestion === "P1"
-                                            ? "缺陷"
-                                            : "常规待分流"}
+                                        标签　{i.labels.join(" · ") || "无"}
                                     </small>
+                                </div>
+                                <div>
+                                    点数　{i.points ?? "缺失"}
+                                    <small>
+                                        所有者优先级　{i.priority ?? "未指定"}
+                                    </small>
+                                    {i.suggestion && (
+                                        <small>
+                                            建议　{i.suggestion} ·{" "}
+                                            {i.suggestion === "P1"
+                                                ? "缺陷"
+                                                : "常规待分流"}
+                                        </small>
+                                    )}
+                                </div>
+                                {data.records.length === 1 && i.priority && (
+                                    <button
+                                        disabled={disabled || !data.active}
+                                        onClick={() => review(i)}
+                                    >
+                                        核对首次派单
+                                    </button>
                                 )}
                             </div>
-                            {data.records.length === 1 && i.priority && (
-                                <button
-                                    disabled={disabled || !data.active}
-                                    onClick={() => review(i)}
-                                >
-                                    核对首次派单
-                                </button>
-                            )}
-                        </div>
-                    ))}
+                        ))}
+                    </div>
                     {!data.records.length ? (
                         <button
                             className="ac-primary"

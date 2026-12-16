@@ -228,6 +228,14 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
     await click("导入清单");
     expect(writes).toEqual([]);
     await click("确认导入");
+    await expect(panel.getByText("核对首次派单")).toHaveCount(1);
+    const offsets = await panel
+        .locator(".issue-preview > div:nth-child(2)")
+        .evaluateAll((cells) =>
+            cells.map((cell) => cell.getBoundingClientRect().left),
+        );
+    expect(offsets).toHaveLength(2);
+    expect(offsets[0]).toBe(offsets[1]);
     await click("核对首次派单");
     await click("取消");
     expect(writes).toEqual(["import"]);
