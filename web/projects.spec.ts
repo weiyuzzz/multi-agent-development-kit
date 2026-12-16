@@ -89,9 +89,79 @@ test("窄屏创建时拒绝重复仓库，取消不写入", async ({ page }) => 
     await page.getByLabel("业务仓库").fill("Org/web\norg/web");
     await page.getByText("核对配置").click();
     await expect(page.getByRole("alert")).toContainText("不同");
-    await page.getByText("取消").click();
+    await page.getByRole("button", { name: "取消" }).click();
     expect(writes).toBe(0);
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(360);
+});
+
+test("Leader 交接确认和审计，撤权清除成员详情", async ({ page }) => {
+    await page.clock.install();
+    const before = {
+        ...project,
+        members: { first: "a", second: "b" },
+        leader: "first",
+    };
+    const after = { ...before, leader: "second" };
+    let writes = 0;
+    await page.route("**/api/registry", (r) => {
+        if (r.request().method() === "POST") {
+            writes++;
+            expect(r.request().postDataJSON()).toEqual({
+                action: "leader",
+                agent: "second",
+                project: "demo",
+                version: 1,
+            });
+            return r.fulfill({ json: { event: "handoff", version: 2 } });
+        }
+        return r.fulfill({
+            json: {
+                ...base,
+                projects: [writes ? after : before],
+                version: writes ? 2 : 1,
+                accounts: ["a", "b"].map((account_id) => ({
+                    account_id,
+                    username: "隔离用户" + account_id,
+                    status: "active",
+                    credential: "unknown",
+                })),
+                audit: writes
+                    ? [
+                          {
+                              id: "handoff",
+                              actor: "admin",
+                              action: "leader",
+                              version: 2,
+                              project: "demo",
+                              before,
+                              after,
+                              time: "2026-01-01T00:00:00Z",
+                          },
+                      ]
+                    : [],
+            },
+        });
+    });
+    await start(page);
+    await page.getByText("交接 Leader", { exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("first 将转为 Worker");
+    expect(writes).toBe(0);
+    await page.getByText("确认变更").click();
+    await expect(page.getByRole("status")).toContainText("已核实指定 Leader");
+    await expect(
+        page
+            .locator(".pr-member")
+            .filter({ hasText: "second" })
+            .getByText("Leader", { exact: true }),
+    ).toBeVisible();
+    await page.locator("summary").click();
+    await expect(page.locator("details")).toContainText("Leader first");
+    await expect(page.locator("details")).toContainText("Leader second");
+    await page.route("**/api/access", (r) => r.fulfill({ status: 403 }));
+    await page.clock.fastForward(31000);
+    await expect(page.getByText(/授权已变化/)).toBeVisible();
+    await expect(page.locator(".pr-member, details")).toHaveCount(0);
+    expect(writes).toBe(1);
 });

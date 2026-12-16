@@ -61,3 +61,24 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+.pr-member {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+}
+.pr-member > small {
+    text-align: right;
+}
+@media (max-width: 960px) {
+    .pr-member {
+        grid-template-columns: 1fr 1fr;
+    }
+    .pr-member > :last-child {
+        grid-column: 1/-1;
+        text-align: left;
+        justify-content: start;
+    }
+}
