@@ -151,3 +151,24 @@ GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定�
 4. 重新预览核对事件 ID。GET /api/intake/项目ID 读取当前来源及对应记录，POST 使用同源 CSRF，提交 action、digest 和 ref。导入时 ref 为 null。源清单或该项目版本变化时，旧摘要不能继续确认，须重新预览和导入。历史[事件](../../schemas/event.schema.json)保留在 imports.jsonl，含[导入快照或确认记录](../../schemas/web-access/import-payload.schema.json)。页面依赖来源文件，历史快照仅供离线复核。
 
 本机 HTTPS 模拟身份源和示例文件的[桌面截图](import-1280.png)与[手机截图](import-390.png)。
+
+### 在工作台管理访问
+
+管理员打开「访问审计」，从当前策略中的其他 actor 选择目标，核对标识后确认撤销或恢复。页面回读最新状态和最近 100 条记录。撤销状态取自该目标最后一次决定，即使决定已滚出列表也有效。「未撤销」仅表示没有本地禁用，仍须通过身份源、策略、项目和账号检查。不能为未知 actor 预先写入决定。遇到冲突或结果不明确，先刷新对照目标和审计编号，再决定是否继续。
+
+### 核对业务仓库的 GitHub App 权限
+
+在私有试点目录（传给 --pilot-accounts 的目录）可选放置 [app-coverage.json](../../schemas/web-access/app-coverage.schema.json)。由管理员从可信来源核对每个业务仓库的实际授权后，原子替换此文件。仅记录观测时间（Unix 秒）与完整的有效权限，不放入任何密钥、令牌或身份信息。以下时间仅为格式示例，已过期。
+
+```json
+{
+  "observed": 1767225600,
+  "repositories": {
+    "example/atlas-api": {"metadata": "read", "contents": "read", "issues": "write"}
+  }
+}
+```
+
+在「项目」刷新并展开「GitHub App · 业务仓库授权核对」。管理员读取项目时，服务按[业务仓库权限矩阵](../GITHUB-APP-PERMISSIONS.md)逐项比对，缺少权限或多余授权均需复核。未列出的仓库无法确认。快照满一小时即过期，时间超前、超过 64 KiB、符号链接和大小写重复仓库均视为无效。读取失败不影响项目管理。页面显示读取时的结果。
+
+该快照仅供核对，不连接 GitHub，不授予访问权，不改变 Broker、真实安装、任务或租约。Project MADK 仓库权限须单独核实。真实安装、轮换和撤销仍需在授权环境验收。

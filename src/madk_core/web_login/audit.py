@@ -43,6 +43,18 @@ class AccessLog:
                 (actor, operation, status, target),
             ).lastrowid
 
+    def revoked(self):
+        # The latest decision may be older than the displayed audit window.
+        with closing(self.connect()) as db:
+            return {
+                row["target"]
+                for row in db.execute("""
+                    SELECT target FROM decisions WHERE operation='revoke' AND id IN (
+                        SELECT MAX(id) FROM decisions WHERE target IS NOT NULL GROUP BY target
+                    )
+                """)
+            }
+
     def recent(self):
         with closing(self.connect()) as db:
             return [
@@ -77,7 +89,11 @@ def install_audit(app, authorize, log, sessions):
     def access_log():
         with authorize(admin=True) as grant:
             if request.method != "POST":
-                return jsonify(records=log.recent())
+                revoked = log.revoked()
+                return jsonify(
+                    records=log.recent(),
+                    targets=[{"actor": a, "revoked": a in revoked} for a in grant.targets],
+                )
             try:
                 c = json.loads(request.get_data(), object_pairs_hook=unique_keys)
                 if (
@@ -90,7 +106,7 @@ def install_audit(app, authorize, log, sessions):
             except (ValueError, RecursionError):
                 abort(400)
             target = c["target"]
-            if target == grant.actor:
+            if target not in grant.targets:
                 abort(403)
             if log.blocked(target) == (c["action"] == "revoke"):
                 abort(409)

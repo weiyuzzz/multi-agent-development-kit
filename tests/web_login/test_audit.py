@@ -93,3 +93,30 @@ def test_revoke_all_browsers_and_restore(tmp_path):
     assert two.get("/api/access").status_code == 401
     assert login(one) == "/login"
     assert one.get("/api/access").status_code == 200
+
+
+def test_target_status_outlives_recent_log(tmp_path):
+    from madk_core.web_login.audit import AccessLog
+
+    client, path, data = setup(tmp_path, "admin", journal=AccountJournal(tmp_path))
+    data["principals"]["other"] = {
+        "actor": "dev",
+        "role": "worker",
+        "enabled": True,
+        "projects": [],
+    }
+    path.write_text(json.dumps(data))
+    assert client.get(URL).status_code == 403
+    assert login(client) == "/login"
+    assert client.get(URL).json["targets"] == [{"actor": "dev", "revoked": False}]
+    for target, status in [("unknown", 403), ("dev", 200), ("dev", 409)]:
+        result = client.post(
+            URL, headers=headers(client), json={"action": "revoke", "target": target}
+        )
+        assert result.status_code == status
+    log = AccessLog(tmp_path)
+    for _ in range(100):
+        log.record("a", "catalogue", 200)
+    audit = client.get(URL).json
+    assert all(r["target"] is None for r in audit["records"])
+    assert audit["targets"] == [{"actor": "dev", "revoked": True}]

@@ -156,9 +156,12 @@ test("Leader 交接确认和审计，撤权清除成员详情", async ({ page })
             .filter({ hasText: "second" })
             .getByText("Leader", { exact: true }),
     ).toBeVisible();
-    await page.locator("summary").click();
-    await expect(page.locator("details")).toContainText("Leader first");
-    await expect(page.locator("details")).toContainText("Leader second");
+    const audit = page
+        .locator("details")
+        .filter({ hasText: "指定 Leader · v2" });
+    await audit.locator("summary").click();
+    await expect(audit).toContainText("Leader first");
+    await expect(audit).toContainText("Leader second");
     await page.route("**/api/access", (r) => r.fulfill({ status: 403 }));
     await page.clock.fastForward(31000);
     await expect(page.getByText(/授权已变化/)).toBeVisible();

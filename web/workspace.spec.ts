@@ -178,3 +178,78 @@ test("账号写入回读前不能切换到旧项目状态", async ({ page }) => 
     await expect(page.getByText("暂停中", { exact: true })).toBeVisible();
     await expect(projects).toBeEnabled();
 });
+
+test("窄屏撤销与恢复必须确认并回读，冲突后刷新", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    let revoked = false,
+        writes = 0;
+    await page.route("**/api/accounts", (r) =>
+        r.fulfill({
+            json: { accounts: [], audit: [], version: 0, mode: "isolated" },
+        }),
+    );
+    await page.route("**/api/access-log", (r) => {
+        const request = r.request();
+        if (request.method() === "POST") {
+            expect(request.headers()["x-madk-csrf"]).toBe("fixture");
+            expect(request.postDataJSON()).toEqual({
+                action: revoked ? "restore" : "revoke",
+                target: "dev",
+            });
+            writes++;
+            if (writes === 2) return r.fulfill({ status: 409 });
+            revoked = !revoked;
+            return r.fulfill({ json: { event: writes } });
+        }
+        return r.fulfill({
+            json: { records: [], targets: [{ actor: "dev", revoked }] },
+        });
+    });
+    await start(page, "admin");
+    const click = (name: string) =>
+        page.getByRole("button", { name, exact: true }).click();
+    await click("访问审计");
+    await click("撤销访问");
+    await click("取消");
+    expect(writes).toBe(0);
+    await click("撤销访问");
+    await click("确认变更");
+    await expect(page.getByText("已撤销", { exact: true })).toBeVisible();
+    await click("恢复访问");
+    await click("确认变更");
+    await expect(page.getByRole("status")).toContainText("状态已变化");
+    await click("恢复访问");
+    await click("确认变更");
+    await expect(page.getByText("未撤销", { exact: true })).toBeVisible();
+    expect(writes).toBe(3);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+});
+test("项目授权按当前业务仓库核对", async ({ page }) => {
+    for (const path of ["accounts", "registry"])
+        await page.route("**/api/" + path, (r) =>
+            r.fulfill({
+                json: {
+                    mode: "isolated",
+                    accounts: [],
+                    audit: [],
+                    version: 0,
+                    projects,
+                    githubApp: {
+                        state: "observed",
+                        observed: 1767225600,
+                        repos: { "org/one": "match", "org/two": "review" },
+                    },
+                },
+            }),
+        );
+    await start(page, "admin");
+    await page.getByRole("button", { name: "项目", exact: true }).click();
+    await page.getByText(/GitHub App ·/).click();
+    await expect(page.getByText("符合权限清单")).toBeVisible();
+    await page.locator(".pr-item").filter({ hasText: "two" }).click();
+    await page.getByText(/GitHub App ·/).click();
+    await expect(page.getByText("权限需复核")).toBeVisible();
+    await expect(page.getByText("符合权限清单")).toHaveCount(0);
+});

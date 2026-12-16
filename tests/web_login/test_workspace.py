@@ -136,3 +136,37 @@ def test_current_import_only(team, tmp_path):
     assert task()["confirmed"] is None and admin.get(URL).json["records"] == []
     source.write_text("{}")
     assert task()["state"] == "unavailable"
+
+
+def test_admin_coverage(team, tmp_path):
+    import time
+
+    admin, leader, worker = team[:3]
+    url = "/api/registry"
+    for client in (leader, worker):
+        assert client.get(url).status_code == 403
+
+    def result():
+        return admin.get(url).json["githubApp"]
+
+    assert result() == {"state": "absent"}
+    path = tmp_path / "app-coverage.json"
+    now = int(time.time())
+    rights = {"metadata": "read", "contents": "read", "issues": "write"}
+    repos = {"Org/Web": rights, "private/other": rights}
+    path.write_text(json.dumps({"observed": now, "repositories": repos}))
+    assert result() == {
+        "observed": now,
+        "state": "observed",
+        "repos": {"org/web": "match", "org/core": "missing"},
+    }
+    repos["org/core"] = {**rights, "contents": "write"}
+    path.write_text(json.dumps({"observed": now, "repositories": repos}))
+    assert result()["repos"]["org/core"] == "review"
+    path.write_text(json.dumps({"observed": now - 3600, "repositories": repos}))
+    assert result() == {"state": "stale"}
+    repos["org/web"] = rights
+    path.write_text(json.dumps({"observed": now, "repositories": repos}))
+    assert result() == {"state": "invalid"}
+    path.write_text("{")
+    assert result() == {"state": "invalid"}

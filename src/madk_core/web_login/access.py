@@ -34,6 +34,7 @@ class Grant:
     actor: str
     role: str
     projects: dict
+    targets: tuple[str, ...] = ()
 
 
 class Policy:
@@ -106,7 +107,8 @@ class Policy:
                 )
             ):
                 visible[pid] = {"id": pid, "name": p["name"], "memberCount": len(p["members"])}
-        return Grant(hashlib.sha256(raw).hexdigest(), user["actor"], user["role"], visible)
+        targets = tuple(sorted(actors - {user["actor"]})) if user["role"] == "admin" else ()
+        return Grant(hashlib.sha256(raw).hexdigest(), user["actor"], user["role"], visible, targets)
 
 
 def resolve(policy, subject):

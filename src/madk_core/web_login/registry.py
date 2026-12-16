@@ -1,7 +1,6 @@
 """Isolated global project catalogue, separate from the private login policy."""
 
 import json
-import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -11,8 +10,8 @@ from ..errors import ConflictError, MadkError
 from ..event_store import JsonlEventStore
 from .access import identifier, unique_keys
 from .accounts import AccountJournal
+from .coverage import REPO, coverage
 
-REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 MEMBER = {"add": {"agent", "account"}, "remove": {"agent"}, "leader": {"agent"}}
 FIELDS = {**MEMBER, "create": {"name", "repos"}, "configure": {"name", "repos"}}
 
@@ -185,6 +184,7 @@ def install_registry(app, authorize, registry):
                 return jsonify(
                     mode="isolated",
                     accounts=registry.roster(),
+                    githubApp=coverage(registry.accounts.directory / "app-coverage.json", projects),
                     projects=list(projects.values()),
                     version=len(audit),
                     audit=audit[-20:][::-1],

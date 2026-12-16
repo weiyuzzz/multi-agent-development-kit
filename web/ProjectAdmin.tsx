@@ -36,6 +36,13 @@ type Change = {
     after: Project;
 };
 type Snapshot = {
+    githubApp?:
+        | { state: "absent" | "invalid" | "stale" }
+        | {
+              state: "observed";
+              observed: number;
+              repos: Record<string, "match" | "missing" | "review">;
+          };
     accounts: Account[];
     projects: Project[];
     audit: Change[];
@@ -97,6 +104,51 @@ const states = {
     suspended: "已暂停",
     removed: "已退役",
 };
+
+function AppCoverage({
+    snapshot,
+    repos,
+}: {
+    snapshot: Snapshot["githubApp"];
+    repos: string[];
+}) {
+    const labels = {
+        match: "符合权限清单",
+        missing: "未列入快照",
+        review: "权限需复核",
+    };
+    return (
+        <details className="ws-info">
+            <summary>GitHub App · 业务仓库授权核对</summary>
+            <p>依据管理员提供的权限快照。仅核对清单，不代表实时授权。</p>
+            {snapshot?.state === "observed" ? (
+                <>
+                    <small>
+                        观测时间{" "}
+                        {new Date(snapshot.observed * 1000).toISOString()} ·
+                        刷新项目可重新核对
+                    </small>
+                    {repos.map((repo) => (
+                        <div className="ac-line" key={repo}>
+                            <b>{repo}</b>
+                            <span>
+                                {labels[snapshot.repos[repo] ?? "missing"]}
+                            </span>
+                        </div>
+                    ))}
+                </>
+            ) : (
+                <p>
+                    {snapshot?.state === "invalid"
+                        ? "快照不可读或格式不正确"
+                        : snapshot?.state === "stale"
+                          ? "快照已过期，请重新采集"
+                          : "未提供权限快照"}
+                </p>
+            )}
+        </details>
+    );
+}
 
 function Members({
     project: p,
@@ -585,6 +637,11 @@ export function ProjectAdmin({
                                     </div>
                                 ))}
                             </div>
+                            <AppCoverage
+                                key={"coverage:" + current.id}
+                                snapshot={data.githubApp}
+                                repos={current.repos}
+                            />
                             <Intake
                                 onWriting={onWriting}
                                 key={current.id + "-" + data.version}

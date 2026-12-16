@@ -235,19 +235,138 @@ const actions: Record<string, string> = {
     project: "项目摘要",
     access: "访问范围",
 };
-function Audit() {
-    const { rows, refresh, notice } = useRows<RecordRow>(
-        "/api/access-log",
-        "records",
-    );
+type AuditProps = {
+    csrf: string;
+    locked: boolean;
+    onWriting: (value: boolean) => void;
+};
+type Target = { actor: string; revoked: boolean };
+function Audit({ csrf, locked, onWriting }: AuditProps) {
+    const [pending, confirmTarget] = useState<Target>();
+    const [message, setMessage] = useState("");
+    const [version, reload] = useState(0);
+    const [snapshot, setSnapshot] = useState<{
+        records: RecordRow[];
+        targets: Target[];
+    }>();
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        const controller = new AbortController();
+        setSnapshot(undefined);
+        setFailed(false);
+        confirmTarget(undefined);
+        fetch("/api/access-log", {
+            cache: "no-store",
+            redirect: "error",
+            signal: controller.signal,
+        })
+            .then(async (response) => {
+                if (!response.ok) throw Error();
+                const data = await response.json();
+                if (
+                    !Array.isArray(data.records) ||
+                    !Array.isArray(data.targets ?? [])
+                )
+                    throw Error();
+                if (!controller.signal.aborted) setSnapshot(data);
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setFailed(true);
+            });
+        return () => controller.abort();
+    }, [version]);
+    async function apply(target: Target) {
+        onWriting(true);
+        confirmTarget(undefined);
+        setMessage("");
+        try {
+            const response = await fetch("/api/access-log", {
+                method: "POST",
+                redirect: "error",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-MADK-CSRF": csrf,
+                },
+                body: JSON.stringify({
+                    action: target.revoked ? "restore" : "revoke",
+                    target: target.actor,
+                }),
+            });
+            if (response.status === 409) {
+                setMessage("状态已变化，请核对最新记录。");
+                return;
+            }
+            if (!response.ok) throw Error();
+            const { event } = await response.json();
+            if (!Number.isSafeInteger(event)) throw Error();
+            setMessage("已提交变更，审计记录 #" + event + "。");
+        } catch {
+            setMessage("无法确认结果，请先核对访问状态和审计记录。");
+        } finally {
+            setSnapshot(undefined);
+            reload((v) => v + 1);
+            onWriting(false);
+        }
+    }
+    const rows = snapshot?.records;
     return (
         <section>
             <div className="ac-line">
                 <h1>访问审计</h1>
-                {refresh}
+                <button disabled={locked} onClick={() => reload((v) => v + 1)}>
+                    <RefreshCw />
+                    刷新
+                </button>
             </div>
+            {message && <p role="status">{message}</p>}
+            {failed ? (
+                <p role="alert">读取失败，请核对授权和连接。</p>
+            ) : (
+                !snapshot && <p>正在核对…</p>
+            )}
+            {!!snapshot?.targets?.length && (
+                <div className="ac-panel">
+                    <h2>私网访问控制</h2>
+                    <p>仅影响本工作台。恢复后仍需重新登录并通过策略检查。</p>
+                    {snapshot.targets.map((t) => (
+                        <div className="ws-row" key={t.actor}>
+                            <b>{t.actor}</b>
+                            <span>{t.revoked ? "已撤销" : "未撤销"}</span>
+                            <button
+                                disabled={locked || !!pending}
+                                onClick={() => confirmTarget(t)}
+                            >
+                                {t.revoked ? "恢复访问" : "撤销访问"}
+                            </button>
+                        </div>
+                    ))}
+                    {pending && (
+                        <div className="ws-info">
+                            <p>
+                                {pending.revoked ? "确认恢复" : "确认撤销"}{" "}
+                                {pending.actor}{" "}
+                                的访问？该成员的所有工作台会话将结束。
+                            </p>
+                            <div className="ac-line">
+                                <button
+                                    disabled={locked}
+                                    onClick={() => confirmTarget(undefined)}
+                                >
+                                    取消
+                                </button>
+                                <button
+                                    disabled={locked}
+                                    onClick={() => apply(pending)}
+                                >
+                                    确认变更
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
             <p>最近 100 条操作与拒绝记录 · 时间为 UTC</p>
-            {notice}
+            {rows?.length === 0 && <p>暂无可见记录。</p>}
             {!!rows?.length && (
                 <div className="ac-panel">
                     {rows.map((r) => (
@@ -413,7 +532,13 @@ export function Workspace({
                         select={select}
                     />
                 )}
-                {tab === "audit" && admin && <Audit />}
+                {tab === "audit" && admin && (
+                    <Audit
+                        csrf={csrf}
+                        locked={writing || leaving}
+                        onWriting={onWriting}
+                    />
+                )}
             </div>
         </div>
     );
