@@ -1,0 +1,16 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["action","digest","ref","leader","version","issues"],
+  "properties":{
+    "action":{"enum":["import","confirm"]},
+    "digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "ref":{"type":["string","null"]},
+    "leader":{"type":["string","null"]},
+    "version":{"type":"integer","minimum":1},
+    "issues":{"type":"array","items":{"$ref":"issue-input.schema.json#/$defs/issue"}}
+  },
+  "if":{"properties":{"action":{"const":"confirm"}}},
+  "then":{"properties":{"issues":{"maxItems":0},"ref":{"type":"string"},"leader":{"type":"string"}}},
+  "else":{"properties":{"issues":{"minItems":1,"maxItems":500},"ref":{"type":"null"}}}
+}

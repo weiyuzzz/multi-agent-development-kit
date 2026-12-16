@@ -1,0 +1,7 @@
+{
+  "atlas": [
+    {"ref":"example/atlas-api#7","title":"修复重复提交的状态提示","labels":["type:bug","area:api"],"points":3,"priority":"P2"},
+    {"ref":"example/atlas-web#7","title":"补充移动端空状态","labels":["type:feature","area:web"],"points":5,"priority":null},
+    {"ref":"example/atlas-api#9","title":"校对分页边界","labels":["type:bug"],"points":null,"priority":null}
+  ]
+}

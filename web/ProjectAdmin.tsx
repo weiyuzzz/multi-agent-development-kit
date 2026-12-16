@@ -1,3 +1,4 @@
+import { Intake } from "./Intake";
 import { useEffect, useRef, useState } from "react";
 import {
     FolderGit2,
@@ -575,6 +576,12 @@ export function ProjectAdmin({
                                     </div>
                                 ))}
                             </div>
+                            <Intake
+                                key={current.id + "-" + data.version}
+                                project={current.id}
+                                locked={locked}
+                                csrf={csrf}
+                            />
                             <Members
                                 key={current.id}
                                 project={current}

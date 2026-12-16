@@ -16,6 +16,7 @@ from flask import Flask, abort, g, jsonify, redirect, request, send_from_directo
 from .access import install_access, resolve
 from .accounts import install_accounts
 from .audit import AccessLog, install_audit
+from .intake import install_intake
 from .oidc import Flow, https_url
 from .registry import Registry, install_registry
 from .usage import install_usage
@@ -93,7 +94,7 @@ def create_app(
             or request.content_type != "application/json"
             or request.args
             or (
-                request.endpoint not in ("accounts_api", "catalogue", "access_log")
+                request.endpoint not in ("accounts_api", "catalogue", "access_log", "intake")
                 and request.get_data() != b"{}"
             )
         ):
@@ -228,6 +229,7 @@ def create_app(
         registry = Registry(journal.directory)
         install_accounts(app, authorize, journal, registry)
         install_registry(app, authorize, registry)
+        install_intake(app, authorize, registry, journal.directory)
         install_usage(app, authorize, journal.directory / "sync")
 
     @app.get("/auth/session")
