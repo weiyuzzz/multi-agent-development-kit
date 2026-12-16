@@ -1,7 +1,6 @@
 """Isolated global project catalogue, separate from the private login policy."""
 
 import json
-import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -11,8 +10,8 @@ from ..errors import ConflictError, MadkError
 from ..event_store import JsonlEventStore
 from .access import identifier, unique_keys
 from .accounts import AccountJournal
+from .coverage import REPO, coverage
 
-REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 MEMBER = {"add": {"agent", "account"}, "remove": {"agent"}, "leader": {"agent"}}
 FIELDS = {**MEMBER, "create": {"name", "repos"}, "configure": {"name", "repos"}}
 
@@ -88,6 +87,9 @@ class Registry:
             for a in self.accounts.read()["accounts"]
         ]
 
+    def active_account_ids(self):
+        return {a["account_id"] for a in self.roster() if a["status"] == "active"}
+
     def load(self):
         projects, audit = {}, []
         for i, row in enumerate(self.store.read_all()):
@@ -130,9 +132,7 @@ class Registry:
         after = transition(projects.get(key), c)
         if c["action"] in ("add", "leader"):
             account = after["members"][c["agent"]]
-            if not any(
-                a["account_id"] == account and a["status"] == "active" for a in self.roster()
-            ):
+            if account not in self.active_account_ids():
                 raise ConflictError
         now = datetime.now(UTC).isoformat()
         event = uuid4().hex
@@ -185,6 +185,7 @@ def install_registry(app, authorize, registry):
                 return jsonify(
                     mode="isolated",
                     accounts=registry.roster(),
+                    githubApp=coverage(registry.accounts.directory / "app-coverage.json", projects),
                     projects=list(projects.values()),
                     version=len(audit),
                     audit=audit[-20:][::-1],

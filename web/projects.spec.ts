@@ -156,9 +156,12 @@ test("Leader 交接确认和审计，撤权清除成员详情", async ({ page })
             .filter({ hasText: "second" })
             .getByText("Leader", { exact: true }),
     ).toBeVisible();
-    await page.locator("summary").click();
-    await expect(page.locator("details")).toContainText("Leader first");
-    await expect(page.locator("details")).toContainText("Leader second");
+    const audit = page
+        .locator("details")
+        .filter({ hasText: "指定 Leader · v2" });
+    await audit.locator("summary").click();
+    await expect(audit).toContainText("Leader first");
+    await expect(audit).toContainText("Leader second");
     await page.route("**/api/access", (r) => r.fulfill({ status: 403 }));
     await page.clock.fastForward(31000);
     await expect(page.getByText(/授权已变化/)).toBeVisible();
@@ -169,6 +172,7 @@ test("Leader 交接确认和审计，撤权清除成员详情", async ({ page })
 test("已有 Issue 导入与首次派单演练分开确认，建议不升级为正式优先级", async ({
     page,
 }) => {
+    let active = true;
     const writes: string[] = [];
     await page.route("**/api/registry", (r) => r.fulfill({ json: base }));
     const issue = {
@@ -193,7 +197,7 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
                 version: 1,
                 digest: "sample",
                 leader: "first",
-                active: true,
+                active,
                 issues: [
                     issue,
                     {
@@ -224,6 +228,14 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
     await click("导入清单");
     expect(writes).toEqual([]);
     await click("确认导入");
+    await expect(panel.getByText("核对首次派单")).toHaveCount(1);
+    const offsets = await panel
+        .locator(".issue-preview > div:nth-child(2)")
+        .evaluateAll((cells) =>
+            cells.map((cell) => cell.getBoundingClientRect().left),
+        );
+    expect(offsets).toHaveLength(2);
+    expect(offsets[0]).toBe(offsets[1]);
     await click("核对首次派单");
     await click("取消");
     expect(writes).toEqual(["import"]);
@@ -231,5 +243,36 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
     await click("确认演练");
     await expect(panel).toContainText("已确认演练");
     await expect(panel.getByText("核对首次派单")).toHaveCount(0);
+    await page.route("**/api/tasks", (r) =>
+        r.fulfill({
+            json: {
+                mode: "isolated",
+                projects: [
+                    {
+                        ...project,
+                        leader: "first",
+                        available: active,
+                        issues: [issue],
+                        state: "imported",
+                        confirmed: issue.ref,
+                    },
+                ],
+            },
+        }),
+    );
+    for (active of [false, true]) {
+        await page.getByRole("button", { name: "任务", exact: true }).click();
+        await expect(page.locator(".ws-row")).toContainText("已确认演练");
+        await expect(page.getByText(/Leader first（不可用）/)).toHaveCount(
+            active ? 0 : 1,
+        );
+        await page.getByText("成员与导入").click();
+        await click("预览清单");
+        await expect(panel).toContainText("已确认演练");
+        await expect(panel.getByText(/Leader first（不可用）/)).toHaveCount(
+            active ? 0 : 1,
+        );
+        await expect(panel.getByText("核对首次派单")).toHaveCount(0);
+    }
     expect(writes).toEqual(["import", "confirm"]);
 });

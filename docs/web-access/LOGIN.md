@@ -2,6 +2,20 @@
 
 这是独立的私网 Web 试点，默认仅显示本人登录状态。它与[本机配对工作台](../overview/README.md)使用不同进程和入口。现有启动命令不变。按需配置项目授权和隔离账号管理，均不接入真实派单。
 
+## 统一工作台 · #262
+
+在 /login 登录后，工作台根据 GET /api/access 的结果显示入口。下表适用于同时配置 --policy 和 --pilot-accounts 的隔离服务。查看[桌面端](workspace-1280.png)、[手机端](workspace-390.png)和[集成验证记录](INTEGRATION.md)。
+
+| 登录角色 | 入口及数据范围 |
+| --- | --- |
+| admin | 账号、项目与成员、任务、占用与额度、访问审计。可管理全局隔离登记目录和导入记录。同步占用仍受策略中的项目列表限制。 |
+| leader | 在明确授权的项目核对摘要、已导入任务和占用。没有全局账号、项目变更、导入操作或审计入口。 |
+| worker | 仅查看所属项目的名称、项目 ID 和成员数。没有任务清单、租约、额度或管理权限。 |
+
+项目角色的策略 actor 须与该项目的成员 ID 一致，不能用显示名代替。已登记项目还要核对当前角色和关联账号是否可用。交接、暂停和成员移除会缩小访问范围。新 Leader 需运维更新独立策略并重新登录。尚未登记、仅在策略中配置的旧项目保留 Leader 原有的只读摘要和同步核查。Worker 必须有实际隔离登记记录。
+
+从「任务」查看 GET /api/tasks 的当前导入结果。管理员可点击「成员与导入」回到对应 ID 的项目。标签同名时核对仓库和编号。切换入口重新读取数据，页面每 30 秒复查访问范围，写入和回读期间暂停切换。最新导入和现有来源或项目版本不一致时，重新核对后再导入。访问审计只读，展示最近 100 条记录。撤权和恢复仍通过管理员接口操作。
+
 ## 启用前
 
 1. 先确认有获准的隔离身份源、测试用户及私网 HTTPS 入口。使用专用主机名，不与其他应用共享源。只允许 Tailscale 私网访问，禁止 Funnel 或公开预览。入口须保留原始 Host，丢弃外来身份头，限制每来源请求，关闭回调查询、请求体、Cookie 与响应头日志。
@@ -26,7 +40,7 @@ python -m pip install '.[web-login]'
 python -m madk_core.web_login --dist web/dist/login --port 9045
 ```
 
-服务只监听 127.0.0.1，使用单进程 Waitress。将私网 HTTPS 入口转发到该地址，保留 Host。不要直接通过 HTTP 使用。打开私网源的 /login，点击「使用组织账号登录」。身份源完成验证后页面仅显示服务端映射的名称。若失败，先核对发行方、客户端、回调地址、代理 Host、时钟、身份源可用性及映射，避免输出原始请求。错误统一显示，不能通过网络身份降级登录。
+服务只监听 127.0.0.1，使用单进程 Waitress。将私网 HTTPS 入口转发到该地址，保留 Host。不要直接通过 HTTP 使用。打开私网源的 /login，点击「使用组织账号登录」。身份源完成验证后，页面按服务端返回的角色与范围展示。若失败，先核对发行方、客户端、回调地址、代理 Host、时钟、身份源可用性及映射，避免输出原始请求。错误统一显示，不能通过网络身份降级登录。
 
 ## 会话与恢复
 
@@ -37,7 +51,7 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 ## 验收边界
 
-运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。未接入 #236 的角色和项目授权，不能据此开放管理接口。
+运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。身份验证本身不授予项目或管理权限。
 
 [390 像素宽登录页截图](login-390.png)来自隔离环境的本机 HTTPS 生产构建。仅展示未登录状态，未连接组织账号。
 
@@ -45,17 +59,21 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 独立身份只回答“谁已登录”。仅限隔离环境，由服务管理员在静态目录外维护[授权快照](../../schemas/web-access/policy.schema.json)，以 `--policy /private/web-policy.json` 指向它。文件不得由项目成员、客户端或业务仓库控制。按可信登记源及当前 Leader 记录生成，设置短有效期并原子替换。尚未接入自动同步，过期后须重新核对，禁止直接延长期限。
 
+新建授权快照使用 `schema_version` 字符串 `1.0`。读取器兼容第一轮已有的无版本文件，沿用相同的角色和成员校验。显式未知版本、空值或数字版本均拒绝授权。迁移前备份原文件，核对身份映射、当前成员和有效期，添加版本后按 Schema 校验并原子替换。内容变化后须重新登录。回退到无版本读取器前，恢复与目标版本兼容且仍有效的已核准快照。仅支持 admin 和 leader 的旧服务不能使用含 worker 的文件，不要将 Worker 改成更高权限角色。
+
 以下是已过期的结构示例。issuer 必须匹配身份提供方，principals 的键对应稳定 subject，actor 是唯一内部标识，不能按可变显示名授权。
 
 ```json
 {
+  "schema_version":"1.0",
   "issuer":"https://identity.invalid",
   "expires":1700000000,
   "principals":{
     "subject-a":{"actor":"ops","role":"admin","enabled":true,"projects":["alpha"]},
-    "subject-b":{"actor":"lead","role":"leader","enabled":true,"projects":["alpha"]}
+    "subject-b":{"actor":"lead","role":"leader","enabled":true,"projects":["alpha"]},
+    "subject-c":{"actor":"dev","role":"worker","enabled":true,"projects":["alpha"]}
   },
-  "projects":{"alpha":{"name":"测试项目","enabled":true,"leader":"lead","members":["lead"]}}
+  "projects":{"alpha":{"name":"测试项目","enabled":true,"leader":"lead","members":["lead","dev"]}}
 }
 ```
 
@@ -77,7 +95,7 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 ## 账号管理页面 · #241
 
-使用上述两项配置启动独立服务，管理员登录后进入账号管理。Leader 和普通成员仅看到本人登录状态。已授权页面每 30 秒复查一次权限，服务端在每次读写时独立校验。撤权后已经显示的数据可能短暂可见。
+使用上述两项配置启动独立服务，管理员登录后进入账号管理。Leader 和 Worker 按下文的角色表显示只读入口。已授权页面每 30 秒复查一次权限，服务端在每次读写时独立校验。撤权后已经显示的数据可能短暂可见。
 
 1. 点击「登记账号」，填写独立测试 ID、显示名、平台标识和平台账号 ID。核对目标与影响后确认，取消不会写入。
 2. 搜索账号，选择「暂停」。确认后核对「暂停中」和「最近操作」中的版本、操作者及事件 ID。完成暂停与退役须按上节独立对账。暂停完成后可恢复或退役。
@@ -136,3 +154,26 @@ GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定�
 4. 重新预览核对事件 ID。GET /api/intake/项目ID 读取当前来源及对应记录，POST 使用同源 CSRF，提交 action、digest 和 ref。导入时 ref 为 null。源清单或该项目版本变化时，旧摘要不能继续确认，须重新预览和导入。历史[事件](../../schemas/event.schema.json)保留在 imports.jsonl，含[导入快照或确认记录](../../schemas/web-access/import-payload.schema.json)。页面依赖来源文件，历史快照仅供离线复核。
 
 本机 HTTPS 模拟身份源和示例文件的[桌面截图](import-1280.png)与[手机截图](import-390.png)。
+
+任务页的 `confirmed` 记录当前导入版本的演练回执，`available` 单独表示 Leader 现在是否可用。暂停后刷新任务页和项目预览，两处均保留已确认记录并提示 Leader 不可用。恢复后重新读取，无需重复确认。项目版本或来源变更后不展示旧确认。
+
+### 在工作台管理访问
+
+管理员打开「访问审计」，从当前策略中的其他 actor 选择目标，核对标识后确认撤销或恢复。页面回读最新状态和最近 100 条记录。撤销状态取自该目标最后一次决定，即使决定已滚出列表也有效。「未撤销」仅表示没有本地禁用，仍须通过身份源、策略、项目和账号检查。不能为未知 actor 预先写入决定。遇到冲突或结果不明确，先刷新对照目标和审计编号，再决定是否继续。
+
+### 核对业务仓库的 GitHub App 权限
+
+在私有试点目录（传给 --pilot-accounts 的目录）可选放置 [app-coverage.json](../../schemas/web-access/app-coverage.schema.json)。由管理员从可信来源核对每个业务仓库的实际授权后，原子替换此文件。仅记录观测时间（Unix 秒）与完整的有效权限，不放入任何密钥、令牌或身份信息。以下时间仅为格式示例，已过期。
+
+```json
+{
+  "observed": 1767225600,
+  "repositories": {
+    "example/atlas-api": {"metadata": "read", "contents": "read", "issues": "write"}
+  }
+}
+```
+
+在「项目」刷新并展开「GitHub App · 业务仓库授权核对」。管理员读取项目时，服务按[业务仓库权限矩阵](../GITHUB-APP-PERMISSIONS.md)逐项比对，缺少权限或多余授权均需复核。未列出的仓库无法确认。快照满一小时即过期，时间超前、超过 64 KiB、符号链接和大小写重复仓库均视为无效。读取失败不影响项目管理。页面显示读取时的结果。
+
+该快照仅供核对，不连接 GitHub，不授予访问权，不改变 Broker、真实安装、任务或租约。Project MADK 仓库权限须单独核实。真实安装、轮换和撤销仍需在授权环境验收。

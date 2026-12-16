@@ -1,0 +1,44 @@
+name: 设备与运维
+description: 说明设备角色、当前状况和期望结果。不要填写真实账号。
+labels:
+- type:ops
+- stage:triage
+body:
+- type: markdown
+  attributes:
+    value: 请先[查重](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue)。不要提交凭据、私有截图、真实会话数据或未脱敏日志。
+- type: textarea
+  id: goal
+  attributes:
+    label: 设备角色与验证目标
+    description: 说明设备角色、当前状况和期望结果。不要填写真实账号。
+  validations:
+    required: true
+- type: textarea
+  id: scope
+  attributes:
+    label: 系统、版本、已授权操作与禁止项
+    description: 只填写已知信息，未知可留空。
+  validations:
+    required: false
+- type: textarea
+  id: relations
+  attributes:
+    label: 父任务与依赖
+    description: 已知时填写编号或跨仓链接，说明谁阻塞谁。
+  validations:
+    required: false
+- type: textarea
+  id: acceptance
+  attributes:
+    label: 验收标准
+    description: 怎样区分设备在线、进程运行、最新心跳与操作成功？请附脱敏回执。
+  validations:
+    required: true
+- type: textarea
+  id: evidence
+  attributes:
+    label: 脱敏证据、风险和剩余问题
+    description: 可附环境、时间、版本、PR、CI 或脱敏截图，注明未验证项。
+  validations:
+    required: false

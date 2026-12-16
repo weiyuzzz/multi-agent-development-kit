@@ -1,5 +1,4 @@
-import { Usage } from "./Usage";
-import { AccountAdmin } from "./AccountAdmin";
+import { Workspace, type Access } from "./Workspace";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, LogOut, ShieldCheck, RefreshCw } from "lucide-react";
 import "./login.css";
@@ -24,8 +23,7 @@ function post(path: string, csrf?: string) {
 
 export function WebLogin() {
     const [user, setUser] = useState<Identity | null>(null);
-    const [leader, setLeader] = useState(false);
-    const [admin, setAdmin] = useState(false);
+    const [scope, setScope] = useState<Access>();
     const [busy, setBusy] = useState(true);
     const [message, setMessage] = useState("");
     const [retry, setRetry] = useState(0);
@@ -37,8 +35,7 @@ export function WebLogin() {
             setBusy(true);
             setOffline(false);
             setUser(null);
-            setAdmin(false);
-            setLeader(false);
+            setScope(undefined);
             setMessage("");
             const failed = new URLSearchParams(location.search).has("failed");
             if (failed) history.replaceState(null, "", location.pathname);
@@ -105,28 +102,33 @@ export function WebLogin() {
                     result.status === 401 ||
                     (granted && result.status === 403)
                 ) {
-                    setAdmin(false);
-                    setLeader(false);
+                    setScope(undefined);
                     setUser(null);
                     setMessage("会话已到期或授权已变化，请重新登录。");
                     return;
                 }
                 granted ||= result.ok;
                 const access = result.ok ? await result.json() : null;
-                if (!controller.signal.aborted)
-                    setLeader(
-                        access?.role === "leader" &&
-                            access.usageEnabled === true,
+                if (!controller.signal.aborted) {
+                    const allowed =
+                        (access?.role === "admin" &&
+                            access.accountAdmin === true) ||
+                        (access?.role === "leader" &&
+                            access.usageEnabled === true) ||
+                        (access?.role === "worker" &&
+                            access.workspaceEnabled === true);
+                    setScope(
+                        allowed
+                            ? {
+                                  role: access.role,
+                                  projects: access.projects ?? [],
+                              }
+                            : undefined,
                     );
-                if (!controller.signal.aborted)
-                    setAdmin(
-                        access?.role === "admin" &&
-                            access?.accountAdmin === true,
-                    );
+                }
             } catch {
                 if (!controller.signal.aborted) {
-                    setAdmin(false);
-                    setLeader(false);
+                    setScope(undefined);
                 }
             }
             if (!controller.signal.aborted)
@@ -169,28 +171,18 @@ export function WebLogin() {
             setBusy(false);
         }
     }
-    if (user && leader)
+    if (user && scope)
         return (
-            <div className="ac-page">
-                <div className="ac-wrap">
-                    <div className="ac-line">
-                        <b>{user.name} · 项目 Leader</b>
-                        <button disabled={busy} onClick={change}>
-                            退出 MADK
-                        </button>
-                    </div>
-                    {message && <p role="alert">{message}</p>}
-                    <Usage />
-                </div>
-            </div>
-        );
-    if (user && admin)
-        return (
-            <AccountAdmin
+            <Workspace
+                key={JSON.stringify([
+                    scope.role,
+                    scope.projects.map((p) => p.id),
+                ])}
+                access={scope}
                 name={user.name}
                 csrf={user.csrf}
-                logout={change}
                 leaving={busy}
+                logout={change}
                 error={message}
             />
         );

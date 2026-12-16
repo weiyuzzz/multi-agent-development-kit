@@ -14,6 +14,14 @@ without explicit user authorization, or approval/merge of your own PR.
 
 ## Start from changes
 
+Read the target project's Issue policy first. For MADK itself follow the
+[management guide](../../docs/ISSUE-MANAGEMENT.zh-CN.md). Check duplicates,
+parent, dependencies, acceptance, owner priority and assignment authority.
+Keep other projects' identifiers and policies separate. Use an independent
+branch, test and push a checkpoint, link the PR with `Refs #number`, report
+evidence and remaining work on the child, hand off and await human decisions.
+A board move cannot authorize work or release a lease.
+
 1. Identify the project and approved milestone. For MADK itself use #19 and
    #20–30 for V1. Keep #51 extensions separate unless the user changes scope.
    Never turn the extension score into a V1 percentage.

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 
-from .access import install_access, resolve
+from .access import effective_scope, install_access, resolve
 from .accounts import install_accounts
 from .audit import AccessLog, install_audit
 from .intake import install_intake
@@ -221,12 +221,12 @@ def create_app(
                 request.headers.get("X-MADK-CSRF", "").encode(), csrf(key).encode()
             ):
                 abort(403)
-            yield grant
+            yield effective_scope(grant, registry)
 
+    registry = Registry(journal.directory) if journal is not None else None
     install_access(app, authorize, journal is not None)
     if journal is not None:
         install_audit(app, authorize, log, sessions)
-        registry = Registry(journal.directory)
         install_accounts(app, authorize, journal, registry)
         install_registry(app, authorize, registry)
         install_intake(app, authorize, registry, journal.directory)

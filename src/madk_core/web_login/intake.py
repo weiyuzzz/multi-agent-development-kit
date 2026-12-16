@@ -74,9 +74,85 @@ def normalize(rows, repos):
     return sorted(issues.values(), key=lambda i: (i["priority"] or "Z", i["ref"]))
 
 
+def preview(source, p, history):
+    if source.is_symlink() or source.stat().st_size > 4000000:
+        raise ValueError
+    project = p["id"]
+    rows = json.loads(source.read_bytes(), object_pairs_hook=unique_keys)[project]
+    issues = normalize(rows, p["repos"])
+    revision = next(e["version"] for e in reversed(history) if e["project"] == project)
+    digest = hashlib.sha256(
+        json.dumps([project, revision, issues], sort_keys=True).encode()
+    ).hexdigest()
+    return rows, issues, revision, digest
+
+
+def read_events(ledger):
+    if ledger.path.is_symlink():
+        raise ValueError
+    return ledger.read_all()
+
+
+def current(events, project, digest):
+    latest = []
+    for e in events:
+        if e["project_id"] != project:
+            continue
+        if e["payload"]["action"] == "import":
+            latest = []
+        if e["payload"]["digest"] == digest:
+            latest.append(e)
+    return latest
+
+
+def task_view(source, project, history, events, active):
+    key = project["id"]
+    result = {
+        "id": key,
+        "name": project["name"],
+        "leader": project["leader"],
+        "available": project["members"].get(project["leader"]) in active,
+        "issues": [],
+        "confirmed": None,
+        "state": "empty",
+    }
+    if not any(e["project_id"] == key for e in events):
+        return result
+    try:
+        _, issues, _, digest = preview(source, project, history)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, MadkError):
+        return {**result, "state": "unavailable"}
+    matches = current(events, key, digest)
+    if not matches:
+        return {**result, "state": "stale"}
+    # A pause changes availability, not the receipt for this import.
+    confirmed = matches[-1]["payload"]["ref"]
+    return {**result, "state": "imported", "issues": issues, "confirmed": confirmed}
+
+
 def install_intake(app, authorize, registry, directory):
     source = directory / "issues.json"
     ledger = JsonlEventStore(directory / "imports.jsonl")
+
+    @app.get("/api/tasks")
+    def tasks():
+        with authorize() as grant:
+            if grant.role == "worker":
+                abort(403)
+            try:
+                projects, history = registry.load()
+                events = read_events(ledger)
+                active = registry.active_account_ids()
+                return jsonify(
+                    mode="isolated",
+                    projects=[
+                        task_view(source, p, history, events, active)
+                        for key, p in projects.items()
+                        if grant.role == "admin" or key in grant.projects
+                    ],
+                )
+            except (OSError, ValueError, KeyError, TypeError, RecursionError, MadkError):
+                return jsonify(error="unavailable"), 503
 
     @app.route("/api/intake/<project>", methods=["GET", "POST"])
     def intake(project):
@@ -86,28 +162,10 @@ def install_intake(app, authorize, registry, directory):
                 if project not in projects:
                     abort(404)
                 p = projects[project]
-                if (
-                    source.is_symlink()
-                    or ledger.path.is_symlink()
-                    or source.stat().st_size > 4000000
-                ):
-                    raise ValueError
-                rows = json.loads(source.read_bytes(), object_pairs_hook=unique_keys)[project]
-                issues = normalize(rows, p["repos"])
-                revision = next(e["version"] for e in reversed(history) if e["project"] == project)
-                digest = hashlib.sha256(
-                    json.dumps([project, revision, issues], sort_keys=True).encode()
-                ).hexdigest()
-                events = ledger.read_all()
-                matches = [
-                    e
-                    for e in events
-                    if e["project_id"] == project and e["payload"]["digest"] == digest
-                ]
-                active = any(
-                    a["status"] == "active" and a["account_id"] == p["members"].get(p["leader"])
-                    for a in registry.roster()
-                )
+                rows, issues, revision, digest = preview(source, p, history)
+                events = read_events(ledger)
+                matches = current(events, project, digest)
+                active = p["members"].get(p["leader"]) in registry.active_account_ids()
                 if request.method != "POST":
                     return jsonify(
                         mode="isolated",

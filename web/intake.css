@@ -1,11 +1,17 @@
 .intake {
     padding-bottom: 18px;
 }
-.issue-preview {
+.issue-list {
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+    column-gap: 12px;
+}
+.issue-preview {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: 12px;
+    row-gap: 12px;
     border-top: 1px solid var(--line);
     padding: 16px 0;
 }
@@ -13,7 +19,7 @@
     margin-bottom: 12px;
 }
 @media (max-width: 900px) {
-    .issue-preview {
+    .issue-list {
         grid-template-columns: minmax(0, 1fr);
     }
     .issue-preview button {

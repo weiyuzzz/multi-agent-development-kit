@@ -4,10 +4,12 @@ import hashlib
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from flask import abort, jsonify
+
+from ..errors import MadkError
 
 
 def unique_keys(pairs):
@@ -32,6 +34,7 @@ class Grant:
     actor: str
     role: str
     projects: dict
+    targets: tuple[str, ...] = ()
 
 
 class Policy:
@@ -43,9 +46,9 @@ class Policy:
     def resolve(self, subject):
         raw = self.path.read_bytes()
         data = json.loads(raw, object_pairs_hook=unique_keys)
-        _check(
-            isinstance(data, dict) and set(data) == {"issuer", "expires", "principals", "projects"}
-        )
+        # Unversioned pilot snapshots retain their original role checks.
+        _check(isinstance(data, dict) and data.get("schema_version", "1.0") == "1.0")
+        _check(set(data) - {"schema_version"} == {"issuer", "expires", "principals", "projects"})
         _check(
             data["issuer"] == self.issuer
             and type(data["expires"]) is int
@@ -63,7 +66,7 @@ class Policy:
             )
             _check(identifier(row["actor"]) and row["actor"] not in actors)
             actors.add(row["actor"])
-            _check(row["role"] in ("admin", "leader") and type(row["enabled"]) is bool)
+            _check(row["role"] in ("admin", "leader", "worker") and type(row["enabled"]) is bool)
             ids = row["projects"]
             _check(
                 isinstance(ids, list)
@@ -94,9 +97,18 @@ class Policy:
         visible = {}
         for pid in user["projects"]:
             p = projects[pid]
-            if p["enabled"] and (user["role"] == "admin" or user["actor"] == p["leader"]):
+            if p["enabled"] and (
+                user["role"] == "admin"
+                or (user["role"] == "leader" and user["actor"] == p["leader"])
+                or (
+                    user["role"] == "worker"
+                    and user["actor"] in p["members"]
+                    and user["actor"] != p["leader"]
+                )
+            ):
                 visible[pid] = {"id": pid, "name": p["name"], "memberCount": len(p["members"])}
-        return Grant(hashlib.sha256(raw).hexdigest(), user["actor"], user["role"], visible)
+        targets = tuple(sorted(actors - {user["actor"]})) if user["role"] == "admin" else ()
+        return Grant(hashlib.sha256(raw).hexdigest(), user["actor"], user["role"], visible, targets)
 
 
 def resolve(policy, subject):
@@ -108,6 +120,33 @@ def resolve(policy, subject):
         return None
 
 
+def effective_scope(grant, registry):
+    """The catalogue can narrow an explicit grant. It never grants a new role."""
+    if grant.role == "admin":
+        return grant
+    if registry is None:
+        return replace(grant, projects={}) if grant.role == "worker" else grant
+    try:
+        projects, _ = registry.load()
+        active = registry.active_account_ids()
+    except (MadkError, OSError, TypeError, KeyError, ValueError, RecursionError):
+        abort(503)
+    visible = {}
+    for key, summary in grant.projects.items():
+        p = projects.get(key)
+        if p is None:
+            # Legacy policy-only Leader projects retain their read-only reports.
+            if grant.role == "leader":
+                visible[key] = summary
+            continue
+        if p["members"].get(grant.actor) not in active:
+            continue
+        if (grant.actor == p["leader"]) != (grant.role == "leader"):
+            continue
+        visible[key] = {"id": key, "name": p["name"], "memberCount": len(p["members"])}
+    return replace(grant, projects=visible)
+
+
 def install_access(app, authorize, enabled):
     @app.get("/api/access")
     def access():
@@ -116,7 +155,8 @@ def install_access(app, authorize, enabled):
                 role=grant.role,
                 projects=list(grant.projects.values()),
                 accountAdmin=enabled and grant.role == "admin",
-                usageEnabled=enabled,
+                usageEnabled=enabled and grant.role != "worker",
+                workspaceEnabled=enabled,
             )
 
     @app.get("/api/projects/<project_id>")

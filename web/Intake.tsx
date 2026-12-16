@@ -25,11 +25,13 @@ type Preview = {
     }[];
 };
 export function Intake({
+    onWriting,
     project,
     csrf,
     locked,
 }: {
     project: string;
+    onWriting: (value: boolean) => void;
     csrf: string;
     locked: boolean;
 }) {
@@ -73,6 +75,7 @@ export function Intake({
     async function save() {
         if (!data || disabled) return;
         dialog.current?.close();
+        onWriting(true);
         setBusy(true);
         setMessage("");
         const action = target ? "confirm" : "import";
@@ -110,6 +113,7 @@ export function Intake({
             setData(undefined);
             setMessage("结果未确认，请重新预览并核对记录。");
         } finally {
+            onWriting(false);
             setBusy(false);
         }
     }
@@ -131,40 +135,43 @@ export function Intake({
                     <small>
                         项目 {project} · v{data.version} · {data.issues.length}{" "}
                         项 · Leader {data.leader ?? "未指定"}
+                        {data.leader && !data.active ? "（不可用）" : ""}
                     </small>
-                    {data.issues.map((i) => (
-                        <div key={i.ref} className="issue-preview">
-                            <div>
-                                <b>{i.title}</b>
-                                <small>{i.ref}</small>
-                                <small>
-                                    标签　{i.labels.join(" · ") || "无"}
-                                </small>
-                            </div>
-                            <div>
-                                点数　{i.points ?? "缺失"}
-                                <small>
-                                    所有者优先级　{i.priority ?? "未指定"}
-                                </small>
-                                {i.suggestion && (
+                    <div className="issue-list">
+                        {data.issues.map((i) => (
+                            <div key={i.ref} className="issue-preview">
+                                <div>
+                                    <b>{i.title}</b>
+                                    <small>{i.ref}</small>
                                     <small>
-                                        建议　{i.suggestion} ·{" "}
-                                        {i.suggestion === "P1"
-                                            ? "缺陷"
-                                            : "常规待分流"}
+                                        标签　{i.labels.join(" · ") || "无"}
                                     </small>
+                                </div>
+                                <div>
+                                    点数　{i.points ?? "缺失"}
+                                    <small>
+                                        所有者优先级　{i.priority ?? "未指定"}
+                                    </small>
+                                    {i.suggestion && (
+                                        <small>
+                                            建议　{i.suggestion} ·{" "}
+                                            {i.suggestion === "P1"
+                                                ? "缺陷"
+                                                : "常规待分流"}
+                                        </small>
+                                    )}
+                                </div>
+                                {data.records.length === 1 && i.priority && (
+                                    <button
+                                        disabled={disabled || !data.active}
+                                        onClick={() => review(i)}
+                                    >
+                                        核对首次派单
+                                    </button>
                                 )}
                             </div>
-                            {data.records.length === 1 && i.priority && (
-                                <button
-                                    disabled={disabled || !data.active}
-                                    onClick={() => review(i)}
-                                >
-                                    核对首次派单
-                                </button>
-                            )}
-                        </div>
-                    ))}
+                        ))}
+                    </div>
                     {!data.records.length ? (
                         <button
                             className="ac-primary"

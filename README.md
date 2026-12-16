@@ -2,6 +2,8 @@
 
 [参与开发与 Issue 管理](docs/ISSUE-MANAGEMENT.zh-CN.md) · [任务总览](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19)
 
+用 `python scripts/issue_project.py report --public` 只读查看开放任务、分类与视图预期。请从[六类表单](https://github.com/weiyuzzz/multi-agent-development-kit/issues/new/choose)提交独立成果，按[交付流程](docs/OUTCOME-WORKFLOW.md)核对授权与验收。
+
 [中文架构图解](docs/ARCHITECTURE.zh-CN.md) · [React 工作台操作指南](docs/overview/README.md)
 
 **MADK** is a GitHub-centered collaboration protocol and reference toolkit for coordinating multiple AI coding agents across projects, accounts, models, and platforms.
@@ -17,7 +19,7 @@ The reference engine now holds execution until confirmed delivery. See the
 
 ## Current status
 
-**Feature-complete supervised system.** Protocol, GitHub Adapter, resident auto-claim, session auto-launch (human confirmation gate), delivery notification, Leader auto-review, merge confirmation gate, quota registration/sync/scheduling with local usage estimation, fault-recovery advice, Web read API with loopback write ops, and a live Dashboard are implemented and merged; a real-environment drill (auto-claim → confirm → launch → heartbeat → notify) has passed. Known limits: no automatic platform quota collection (manual registration + local estimation), execution and merge keep human confirmation gates, GitHub App installation tokens and second-product Skill evidence are V2. The repository currently contains:
+**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The [two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is still outstanding. Protocol, GitHub Adapter, resident auto-claim, session auto-launch (human confirmation gate), delivery notification, Leader auto-review, merge confirmation gate, quota registration/sync/scheduling with local usage estimation, fault-recovery advice, Web read API with loopback write ops, and a live Dashboard are implemented and merged; a real-environment drill (auto-claim → confirm → launch → heartbeat → notify) has passed. Known limits: no automatic platform quota collection (manual registration + local estimation), execution and merge keep human confirmation gates, GitHub App installation tokens and second-product Skill evidence are V2. The repository currently contains:
 
 - the core state model and reference transition engine;
 - cross-project account usage rules and append-only ownership event model;
@@ -42,7 +44,7 @@ MADK is not a hosted coordinator or a GitHub App integration. GitHub App install
 8. PR delivery requires a report. In the supervised adapter the Leader confirms stoppage and releases execution separately from PR review.
 9. Handoffs require a pushed checkpoint Commit and a structured report.
 10. Project state is persisted in its Project MADK Repository; business Issues and PRs remain in their business repositories.
-11. Web is an administrative dashboard and global account manager, not the task dispatcher.
+11. The paired React workbench displays project evidence. Global account administration is planned for V2. Only the Leader authorizes assignments.
 
 ## Repository layout
 
