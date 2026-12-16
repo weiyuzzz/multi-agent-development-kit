@@ -1,14 +1,29 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderGit2, Plus, RefreshCw, History, GitBranch } from "lucide-react";
+import {
+    FolderGit2,
+    Plus,
+    RefreshCw,
+    History,
+    Users,
+    GitBranch,
+} from "lucide-react";
 import "./projects.css";
 
-type Project = { id: string; name: string; repos: string[] };
-type Command = {
-    action: "create" | "configure";
-    project: string;
+type Project = {
+    id: string;
     name: string;
     repos: string[];
+    members: Record<string, string>;
+    leader: string | null;
 };
+type Command =
+    | MemberCommand
+    | {
+          action: "create" | "configure";
+          project: string;
+          name: string;
+          repos: string[];
+      };
 type Change = {
     version: number;
     id: string;
@@ -19,8 +34,19 @@ type Change = {
     before: Project | null;
     after: Project;
 };
-type Snapshot = { projects: Project[]; audit: Change[]; version: number };
-const verbs = { create: "创建项目", configure: "修改配置" };
+type Snapshot = {
+    accounts: Account[];
+    projects: Project[];
+    audit: Change[];
+    version: number;
+};
+const verbs = {
+    add: "添加成员",
+    leader: "指定 Leader",
+    remove: "移除成员",
+    create: "创建项目",
+    configure: "修改配置",
+};
 const url = "/api/registry";
 
 async function read(signal?: AbortSignal): Promise<Snapshot> {
@@ -42,7 +68,229 @@ async function read(signal?: AbortSignal): Promise<Snapshot> {
 }
 
 function summary(p: Project | null) {
-    return p ? p.name + " · " + p.repos.join("、") : "未创建";
+    return p
+        ? p.name +
+              " · " +
+              p.repos.join("、") +
+              " · Leader " +
+              (p.leader ?? "未指定") +
+              " · 成员 " +
+              (Object.entries(p.members)
+                  .map(([id, a]) => id + " (" + a + ")")
+                  .join("、") || "无")
+        : "未创建";
+}
+
+type MemberCommand = { project: string; agent: string } & (
+    { action: "add"; account: string } | { action: "leader" | "remove" }
+);
+type Account = {
+    account_id: string;
+    username: string;
+    status: "active" | "suspending" | "suspended" | "removed";
+    credential: "unknown";
+};
+const states = {
+    active: "可用",
+    suspending: "暂停中",
+    suspended: "已暂停",
+    removed: "已退役",
+};
+
+function Members({
+    project: p,
+    accounts,
+    locked,
+    submit,
+}: {
+    project: Project;
+    accounts: Account[];
+    locked: boolean;
+    submit: (c: Command) => void;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [choice, setChoice] = useState<MemberCommand | null>();
+    const available = accounts.filter((a) => a.status === "active");
+    const members = Object.entries(p.members);
+    function open(next: MemberCommand | null) {
+        setChoice(next);
+        dialog.current?.showModal();
+    }
+    function close() {
+        dialog.current?.close();
+        setChoice(undefined);
+    }
+    return (
+        <div className="ac-panel">
+            <div className="ac-line">
+                <h2>
+                    <Users />
+                    项目成员 <small>{members.length}</small>
+                </h2>
+                <button
+                    disabled={locked || !available.length}
+                    onClick={() => open(null)}
+                >
+                    添加成员
+                </button>
+            </div>
+            {!available.length && <p>请先登记可用的隔离账号。</p>}
+            {!p.leader && (
+                <p>尚未指定 Leader。请先添加成员，再指定一位负责人。</p>
+            )}
+            {members.map(([agent, id]) => {
+                const a = accounts.find((x) => x.account_id === id);
+                const leader = p.leader === agent;
+                return (
+                    <div key={agent} className="pr-member">
+                        <div>
+                            <b>{agent}</b>
+                            <small>
+                                {a?.username} · {id}
+                            </small>
+                        </div>
+                        <div>
+                            <span
+                                className={
+                                    leader ? "ac-state active" : "ac-state"
+                                }
+                            >
+                                {leader ? "Leader" : "Worker"}
+                            </span>
+                            <small>
+                                {a ? states[a.status] : "状态未知"} · 凭据未核验
+                            </small>
+                        </div>
+                        {!leader ? (
+                            <div className="ac-tools">
+                                <button
+                                    disabled={locked || a?.status !== "active"}
+                                    onClick={() =>
+                                        open({
+                                            action: "leader",
+                                            agent,
+                                            project: p.id,
+                                        })
+                                    }
+                                >
+                                    {p.leader ? "交接 Leader" : "指定 Leader"}
+                                </button>
+                                <button
+                                    disabled={locked}
+                                    onClick={() =>
+                                        open({
+                                            action: "remove",
+                                            agent,
+                                            project: p.id,
+                                        })
+                                    }
+                                >
+                                    移除
+                                </button>
+                            </div>
+                        ) : (
+                            <small>移除前需先交接</small>
+                        )}
+                    </div>
+                );
+            })}
+            <dialog
+                ref={dialog}
+                onCancel={close}
+                aria-labelledby="member-title"
+            >
+                <h2 id="member-title">
+                    {choice ? "确认" + verbs[choice.action] : "添加成员"}
+                </h2>
+                <p>
+                    {p.name} · {p.id}
+                </p>
+                {choice ? (
+                    <>
+                        <p>成员　{choice.agent}</p>
+                        <p>
+                            账号　
+                            {choice.action === "add"
+                                ? choice.account
+                                : p.members[choice.agent]}
+                        </p>
+                        <p>
+                            {choice.action === "leader"
+                                ? (p.leader
+                                      ? p.leader + " 将转为 Worker，"
+                                      : "") +
+                                  choice.agent +
+                                  " 将成为唯一 Leader。"
+                                : choice.action === "remove"
+                                  ? "仅移除该项目中的成员关系，保留全局账号。"
+                                  : "以 Worker 身份加入项目，不授予执行权。"}
+                        </p>
+                    </>
+                ) : (
+                    <form
+                        id="member-add"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            const form = new FormData(e.currentTarget);
+                            setChoice({
+                                action: "add",
+                                project: p.id,
+                                agent: String(form.get("agent")),
+                                account: String(form.get("account")),
+                            });
+                        }}
+                    >
+                        <label>
+                            关联账号
+                            <select name="account" required>
+                                {available.map((a) => (
+                                    <option
+                                        key={a.account_id}
+                                        value={a.account_id}
+                                    >
+                                        {a.username} · {a.account_id}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label>
+                            成员 ID
+                            <input
+                                required
+                                name="agent"
+                                pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}"
+                                maxLength={64}
+                                placeholder="项目内唯一，如 cloud-01"
+                            />
+                        </label>
+                    </form>
+                )}
+                <div className="ac-tools">
+                    <button onClick={close}>取消</button>
+                    {choice ? (
+                        <button
+                            className="ac-primary"
+                            disabled={locked}
+                            onClick={() => {
+                                close();
+                                submit(choice);
+                            }}
+                        >
+                            确认变更
+                        </button>
+                    ) : (
+                        <button
+                            className="ac-primary"
+                            form="member-add"
+                            type="submit"
+                        >
+                            核对成员
+                        </button>
+                    )}
+                </div>
+            </dialog>
+        </div>
+    );
 }
 
 function Editor({
@@ -55,7 +303,7 @@ function Editor({
     submit: (c: Command) => void;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
-    const [draft, setDraft] = useState<Command>();
+    const [draft, setDraft] = useState<Exclude<Command, MemberCommand>>();
     const [error, setError] = useState("");
     useEffect(() => {
         ref.current?.showModal();
@@ -69,7 +317,11 @@ function Editor({
                 <>
                     <p>项目 ID　{draft.project}</p>
                     <small>变更前</small>
-                    <p>{summary(project ?? null)}</p>
+                    <p>
+                        {project
+                            ? project.name + " · " + project.repos.join("、")
+                            : "未创建"}
+                    </p>
                     <small>变更后</small>
                     <p>
                         {draft.name} · {draft.repos.join("、")}
@@ -323,6 +575,13 @@ export function ProjectAdmin({
                                     </div>
                                 ))}
                             </div>
+                            <Members
+                                key={current.id}
+                                project={current}
+                                accounts={data.accounts}
+                                locked={locked}
+                                submit={apply}
+                            />
                             <div className="ac-panel">
                                 <div className="ac-line">
                                     <h2>
