@@ -210,8 +210,9 @@ def create_app(
 
     install_access(app, authorize, journal is not None)
     if journal is not None:
-        install_accounts(app, authorize, journal)
-        install_registry(app, authorize, Registry(journal.directory))
+        registry = Registry(journal.directory)
+        install_accounts(app, authorize, journal, registry)
+        install_registry(app, authorize, registry)
 
     @app.get("/auth/session")
     def session():
