@@ -42,7 +42,15 @@ def _digest(value):
 
 
 def create_app(
-    origin, provider, accounts, dist: Path, clock=time.monotonic, *, policy=None, journal=None
+    origin,
+    provider,
+    accounts,
+    dist: Path,
+    clock=time.monotonic,
+    *,
+    policy=None,
+    journal=None,
+    github_reader=None,
 ):
     """Run behind a private HTTPS proxy preserving Host. Never trust identity headers."""
     url = urlsplit(https_url(origin))
@@ -94,7 +102,8 @@ def create_app(
             or request.content_type != "application/json"
             or request.args
             or (
-                request.endpoint not in ("accounts_api", "catalogue", "access_log", "intake")
+                request.endpoint
+                not in ("accounts_api", "catalogue", "github_import", "access_log", "intake")
                 and request.get_data() != b"{}"
             )
         ):
@@ -228,7 +237,11 @@ def create_app(
     if journal is not None:
         install_audit(app, authorize, log, sessions)
         install_accounts(app, authorize, journal, registry)
-        install_registry(app, authorize, registry)
+        install_registry(app, authorize, registry, github_reader)
+        if github_reader is not None:
+            from .github_app import install_reader
+
+            install_reader(app, authorize, registry, github_reader)
         install_intake(app, authorize, registry, journal.directory)
         install_usage(app, authorize, journal.directory / "sync")
 

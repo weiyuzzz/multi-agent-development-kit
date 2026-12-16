@@ -77,12 +77,18 @@ def normalize(rows, repos):
 def unpack(value, repos):
     if isinstance(value, list):
         return value, normalize(value, repos), None
-    from .github_public import VERSION
+    from .github_public import APP_VERSION, VERSION
+
+    extra = {}
+    if isinstance(value, dict) and value.get("schema_version") == APP_VERSION:
+        extra = {k: value.get(k) for k in ("repository_id", "installation_id")}
+        if any(type(i) is not int or i <= 0 for i in extra.values()):
+            raise ValueError
 
     if (
         not isinstance(value, dict)
-        or set(value) != {"schema_version", "repo", "observed", "issues", "pulls"}
-        or value["schema_version"] != VERSION
+        or set(value) != {"schema_version", "repo", "observed", "issues", "pulls", *extra}
+        or value["schema_version"] not in (VERSION, APP_VERSION)
         or [value["repo"]] != repos
         or type(value["observed"]) is not int
         or not 0 < value["observed"] <= 253402300799
@@ -98,7 +104,8 @@ def unpack(value, repos):
         value["issues"],
         issues,
         {
-            "schema_version": VERSION,
+            "schema_version": value["schema_version"],
+            **extra,
             "repo": value["repo"],
             "observed": value["observed"],
             "pulls": pulls,
@@ -116,6 +123,8 @@ def preview(source, p, history):
     content = [project, revision, issues]
     if github:
         content.extend([github["repo"], github["pulls"]])
+        if "installation_id" in github:
+            content.extend([github["installation_id"], github["repository_id"]])
     digest = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
     return rows, issues, revision, digest, github
 

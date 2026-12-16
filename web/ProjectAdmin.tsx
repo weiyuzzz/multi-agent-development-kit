@@ -36,6 +36,7 @@ type Change = {
     after: Project;
 };
 type Snapshot = {
+    githubSources?: Record<string, string>;
     githubApp?:
         | { state: "absent" | "invalid" | "stale" }
         | {
@@ -516,6 +517,56 @@ export function ProjectAdmin({
             });
         return () => controller.abort();
     }, [refresh]);
+    const [syncing, setSyncing] = useState("");
+    const [generation, setGeneration] = useState(0);
+    async function sync(project: string) {
+        if (!data || busy || leaving) return;
+        setBusy(true);
+        setSyncing(project);
+        onWriting(true);
+        setMessage("");
+        try {
+            const response = await fetch(
+                "/api/github-import/" + encodeURIComponent(project),
+                {
+                    method: "POST",
+                    redirect: "error",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-MADK-CSRF": csrf,
+                    },
+                    body: JSON.stringify(data.version),
+                },
+            );
+            const next = await read();
+            setData(next);
+            setGeneration((n) => n + 1);
+            if (response.status === 409) {
+                setMessage("项目已变更，请核对仓库绑定后重试。");
+                return;
+            }
+            if (!response.ok || !next.projects.some((p) => p.id === project))
+                throw Error();
+            const result = await response.json();
+            select(project);
+            setMessage(
+                project +
+                    " · 已读取 " +
+                    result.issues +
+                    " 条 Issue、" +
+                    result.pulls +
+                    " 条 PR。请在下方预览清单，确认变更后导入。",
+            );
+        } catch {
+            setMessage(
+                "读取未确认，请检查 GitHub App 安装授权、仓库绑定和网络。旧快照不代表最新数据。",
+            );
+        } finally {
+            setSyncing("");
+            setBusy(false);
+            onWriting(false);
+        }
+    }
     async function apply(c: Command) {
         if (!data || busy || leaving) return;
         setEdit(undefined);
@@ -589,8 +640,39 @@ export function ProjectAdmin({
                     </button>
                 </div>
             </div>
-            <p>仅修改隔离目录，不连接业务仓库或启动派单。</p>
-            <div role="status">{busy ? "正在核对记录…" : message}</div>
+            {data?.githubSources ? (
+                <section className="pr-sources" aria-label="GitHub App 仓库">
+                    <h2>从 GitHub 导入</h2>
+                    <p>
+                        每次读取时核验授权。仅保存到本机，不回写仓库，不启动派单。
+                    </p>
+                    {Object.entries(data.githubSources).map(([id, repo]) => (
+                        <div key={id} className="ac-line">
+                            <span>{repo}</span>
+                            <button
+                                disabled={locked}
+                                onClick={() => sync(id)}
+                                aria-label={"读取 " + repo}
+                            >
+                                {syncing === id
+                                    ? "读取中…"
+                                    : data.projects.some((p) => p.id === id)
+                                      ? "刷新清单"
+                                      : "创建项目并读取"}
+                            </button>
+                        </div>
+                    ))}
+                </section>
+            ) : (
+                <p>仅修改隔离目录，不连接业务仓库或启动派单。</p>
+            )}
+            <div role="status">
+                {busy
+                    ? syncing
+                        ? "正在核验 GitHub 授权并读取开放条目…"
+                        : "正在核对记录…"
+                    : message}
+            </div>
             {data && (
                 <div className="ac-grid pr-grid">
                     <div className="ac-panel">
@@ -637,14 +719,22 @@ export function ProjectAdmin({
                                     </div>
                                 ))}
                             </div>
-                            <AppCoverage
-                                key={"coverage:" + current.id}
-                                snapshot={data.githubApp}
-                                repos={current.repos}
-                            />
+                            {!data.githubSources?.[current.id] && (
+                                <AppCoverage
+                                    key={"coverage:" + current.id}
+                                    snapshot={data.githubApp}
+                                    repos={current.repos}
+                                />
+                            )}
                             <Intake
                                 onWriting={onWriting}
-                                key={current.id + "-" + data.version}
+                                key={
+                                    current.id +
+                                    "-" +
+                                    data.version +
+                                    "-" +
+                                    generation
+                                }
                                 project={current.id}
                                 locked={locked}
                                 csrf={csrf}

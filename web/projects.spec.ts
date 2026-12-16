@@ -288,3 +288,28 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
     }
     expect(writes).toEqual(["import", "confirm"]);
 });
+
+test("管理员读取指定 GitHub App 仓库后预览，无需手工登记", async ({ page }) => {
+    let reads = 0;
+    const repo = "example/private";
+    await page.route("**/api/registry", (r) =>
+        r.fulfill({
+            json: {
+                ...base,
+                githubSources: { demo: repo },
+                projects: reads ? [{ ...project, repos: [repo] }] : [],
+                version: reads,
+            },
+        }),
+    );
+    await page.route("**/api/github-import/demo", (r) => {
+        expect(r.request().postDataJSON()).toBe(0);
+        reads++;
+        return r.fulfill({ json: { issues: 0, pulls: 0, observed: 123 } });
+    });
+    await start(page);
+    await page.getByRole("button", { name: "读取 " + repo }).click();
+    await expect(page.getByRole("status")).toContainText("0 条 Issue");
+    await expect(page.getByRole("button", { name: "预览清单" })).toBeVisible();
+    expect(reads).toBe(1);
+});

@@ -21,7 +21,7 @@ def unique_accounts(pairs):
     return accounts
 
 
-def main():
+def main(*, github_reader=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=Path("web/dist/login"))
     parser.add_argument(
@@ -74,6 +74,7 @@ def main():
             args.dist.resolve(),
             journal=AccountJournal(args.pilot_accounts) if args.pilot_accounts else None,
             policy=policy,
+            github_reader=github_reader,
         )
         if args.check:
             if policy and not any(policy.resolve(sub) for sub in subjects):

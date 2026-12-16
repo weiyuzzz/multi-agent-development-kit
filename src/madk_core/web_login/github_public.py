@@ -14,6 +14,7 @@ from .coverage import REPO
 from .registry import Registry
 
 VERSION = "github-public/1.0"
+APP_VERSION = "github-app/1.0"
 
 
 def fetch(session, repo, page):
@@ -76,7 +77,11 @@ def collect(repo, read):
     raise ValueError("incomplete pagination")
 
 
-def refresh(directory, project, repo, read):
+def store_snapshot(directory, project, repo, snapshot):
+    return refresh(directory, project, repo, None, snapshot=snapshot)
+
+
+def refresh(directory, project, repo, read, *, snapshot=None):
     from .intake import unpack
 
     if not identifier(project):
@@ -92,15 +97,24 @@ def refresh(directory, project, repo, read):
     data = json.loads(before, object_pairs_hook=unique_keys) if before is not None else {}
     if not isinstance(data, dict):
         raise TypeError("invalid source")
+    source = APP_VERSION if snapshot is not None else VERSION
     if project in data:
         previous = data[project]
         if (
             not isinstance(previous, dict)
-            or previous.get("schema_version") != VERSION
+            or previous.get("schema_version") != source
+            or (
+                snapshot is not None
+                and any(
+                    previous.get(key) != snapshot[key]
+                    for key in ("repository_id", "installation_id")
+                )
+            )
             or previous.get("repo") != repo
         ):
             raise ValueError("refusing to replace a different source")
-    snapshot = collect(repo, read)
+    if snapshot is None:
+        snapshot = collect(repo, read)
     unpack(snapshot, [repo])
     data[project] = snapshot
     raw = json.dumps(data, ensure_ascii=False, indent=2).encode()

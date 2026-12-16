@@ -2,7 +2,7 @@
 
 这是独立的私网 Web 试点，默认仅显示本人登录状态。它与[本机配对工作台](../overview/README.md)使用不同进程和入口。现有启动命令不变。按需配置项目授权和隔离账号管理，均不接入真实派单。
 
-第二轮请参阅[组织身份接入准备与公开项目导入](ROUND2.md)。
+第二轮请参阅[组织身份接入准备、公开项目与 GitHub App 导入](ROUND2.md)。
 
 ## GitHub.com 人员登录（可选）
 
@@ -117,7 +117,7 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 ## 隔离项目登记 · #238
 
-开启 --pilot-accounts 也启用同目录的 projects.jsonl。仅全局管理员可管理这份独立的测试目录。它不修改 --policy 中的项目、登录授权或真实 GitHub 数据。每个目录仅供一个服务进程使用。
+开启 --pilot-accounts 也启用同目录的 projects.jsonl。仅全局管理员可管理这份独立的测试目录。它不修改 --policy 中的项目、登录授权或真实 GitHub 数据。可选的 GitHub App 读取入口见 [ROUND2.md](ROUND2.md)。每个目录仅供一个服务进程使用。
 
 GET /api/registry 返回项目、全局版本和最近 20 条前后对照。POST 使用与账号相同的同源和 CSRF 校验，按[项目命令](../../schemas/web-access/project-command.schema.json)提交 create 或 configure。每个项目绑定 1 至 4 个 owner/repo，忽略仓库名大小写并拒绝重复。请求上限 1024 字节。409 后重新读取再确认，503 时停写检查日志。成功事件按[事件格式](../../schemas/event.schema.json)保存，payload.command 保存原命令。
 

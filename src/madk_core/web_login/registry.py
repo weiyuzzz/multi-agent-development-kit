@@ -156,7 +156,7 @@ class Registry:
         return {"event": event, "version": version}
 
 
-def install_registry(app, authorize, registry):
+def install_registry(app, authorize, registry, reader=None):
     @app.route("/api/registry", methods=["GET", "POST"])
     @app.get("/api/registry/<project>/issues/<owner>/<repo>/<int:number>")
     def catalogue(project=None, owner=None, repo=None, number=None):
@@ -185,6 +185,11 @@ def install_registry(app, authorize, registry):
                 return jsonify(
                     mode="isolated",
                     accounts=registry.roster(),
+                    **(
+                        {"githubSources": {k: v[0] for k, v in reader.projects.items()}}
+                        if reader
+                        else {}
+                    ),
                     githubApp=coverage(registry.accounts.directory / "app-coverage.json", projects),
                     projects=list(projects.values()),
                     version=len(audit),

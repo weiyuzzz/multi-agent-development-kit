@@ -1,14 +1,21 @@
 export type PublicSnapshot = {
+    schema_version?: string;
     repo: string;
     observed: number;
     pulls: { ref: string; title: string; labels: string[] }[];
 };
 
 export function GitHubSource({ source }: { source: PublicSnapshot }) {
+    const label =
+        source.schema_version === "github-app/1.0"
+            ? "GitHub App 只读快照"
+            : "GitHub 公开快照";
     const time = new Date(source.observed * 1000);
     return (
-        <section className="github-source" aria-label="GitHub 公开仓库">
-            <b>GitHub 公开快照 · {source.repo}</b>
+        <section className="github-source" aria-label={label}>
+            <b>
+                {label} · {source.repo}
+            </b>
             <small>
                 读取于{" "}
                 <time dateTime={time.toISOString()}>
