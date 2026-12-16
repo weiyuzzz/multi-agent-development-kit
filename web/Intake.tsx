@@ -25,11 +25,13 @@ type Preview = {
     }[];
 };
 export function Intake({
+    onWriting,
     project,
     csrf,
     locked,
 }: {
     project: string;
+    onWriting: (value: boolean) => void;
     csrf: string;
     locked: boolean;
 }) {
@@ -73,6 +75,7 @@ export function Intake({
     async function save() {
         if (!data || disabled) return;
         dialog.current?.close();
+        onWriting(true);
         setBusy(true);
         setMessage("");
         const action = target ? "confirm" : "import";
@@ -110,6 +113,7 @@ export function Intake({
             setData(undefined);
             setMessage("结果未确认，请重新预览并核对记录。");
         } finally {
+            onWriting(false);
             setBusy(false);
         }
     }
