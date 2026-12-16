@@ -178,7 +178,9 @@ class RegistrySync:
         )
         return None
 
-    def report(self, project: str, *, generated_at: str | None = None) -> dict:
+    def report(
+        self, project: str, *, generated_at: str | None = None, local_quota: bool = False
+    ) -> dict:
         """Return members, usage and redacted account quotas for one project."""
         _require_project(project)
         now = utc_time(utc_now() if generated_at is None else generated_at)
@@ -208,7 +210,8 @@ class RegistrySync:
                     )
                 )
                 scoped_members, readings = replay_project(events)
-                observations.extend(readings)
+                if not local_quota or source_id == project:
+                    observations.extend(readings)
                 if source_id == project:
                     members, sync = scoped_members, source
             accounts = {account for account, _ in members.values()}

@@ -116,6 +116,7 @@ def install_access(app, authorize, enabled):
                 role=grant.role,
                 projects=list(grant.projects.values()),
                 accountAdmin=enabled and grant.role == "admin",
+                usageEnabled=enabled,
             )
 
     @app.get("/api/projects/<project_id>")

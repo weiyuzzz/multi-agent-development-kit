@@ -1,3 +1,4 @@
+import { Usage } from "./Usage";
 import { ProjectAdmin } from "./ProjectAdmin";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -183,7 +184,7 @@ function Editor({
 }
 
 export function AccountAdmin({ name, csrf, logout, leaving, error }: Props) {
-    const [projects, setProjects] = useState(false);
+    const [tab, setTab] = useState("accounts");
     const [data, setData] = useState<Snapshot>();
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(true);
@@ -327,10 +328,10 @@ export function AccountAdmin({ name, csrf, logout, leaving, error }: Props) {
                 <div role="navigation" aria-label="管理范围" className="pr-nav">
                     <button
                         disabled={busy || leaving}
-                        aria-pressed={!projects}
+                        aria-pressed={tab === "accounts"}
                         onClick={() => {
-                            if (projects) {
-                                setProjects(false);
+                            if (tab !== "accounts") {
+                                setTab("accounts");
                                 reload();
                             }
                         }}
@@ -339,17 +340,29 @@ export function AccountAdmin({ name, csrf, logout, leaving, error }: Props) {
                     </button>
                     <button
                         disabled={busy || leaving}
-                        aria-pressed={projects}
+                        aria-pressed={tab === "projects"}
                         onClick={() => {
                             setData(undefined);
-                            setProjects(true);
+                            setTab("projects");
                         }}
                     >
                         项目
                     </button>
+                    <button
+                        disabled={busy || leaving}
+                        aria-pressed={tab === "usage"}
+                        onClick={() => {
+                            setData(undefined);
+                            setTab("usage");
+                        }}
+                    >
+                        占用与额度
+                    </button>
                 </div>
                 {error && <p role="alert">{error}</p>}
-                {projects ? (
+                {tab === "usage" ? (
+                    <Usage />
+                ) : tab === "projects" ? (
                     <ProjectAdmin csrf={csrf} leaving={leaving} />
                 ) : (
                     <>
