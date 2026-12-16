@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object",
+  "propertyNames":{"pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+  "additionalProperties":{"type":"array","minItems":1,"maxItems":500,"items":{"$ref":"#/$defs/issue"}},
+  "$defs":{"issue":{
+    "type":"object",
+    "additionalProperties":false,
+    "required":["ref","title","labels","points","priority"],
+    "properties":{
+      "ref":{"type":"string","pattern":"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"},
+      "title":{"type":"string","minLength":1,"maxLength":200},
+      "labels":{"type":"array","maxItems":30,"items":{"type":"string","minLength":1,"maxLength":64}},
+      "points":{"enum":[null,1,2,3,5,8,13,21,34,55,89]},
+      "priority":{"enum":[null,"P0","P1","P2","P3"]}
+    }
+  }}
+}
