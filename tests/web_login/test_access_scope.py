@@ -78,3 +78,17 @@ def test_grant_change_revokes_session(tmp_path, case):
         path.rename(tmp_path / "moved")
     assert client.get("/api/access").status_code == 403
     assert client.get("/auth/session").status_code == 401
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0", None, 1])
+def test_policy_version(tmp_path, version):
+    client, path, data = setup(tmp_path)
+    assert client.get("/api/access").status_code == 200
+    path.write_text(json.dumps({**data, "schema_version": version}))
+    assert client.get("/api/access").status_code == 403
+    policy = Policy(path, Provider.issuer, lambda: 1)
+    if version == "1.0":
+        assert policy.resolve("subject").role == "leader"
+    else:
+        with pytest.raises(ValueError):
+            policy.resolve("subject")

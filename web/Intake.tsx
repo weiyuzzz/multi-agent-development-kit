@@ -135,6 +135,7 @@ export function Intake({
                     <small>
                         项目 {project} · v{data.version} · {data.issues.length}{" "}
                         项 · Leader {data.leader ?? "未指定"}
+                        {data.leader && !data.active ? "（不可用）" : ""}
                     </small>
                     {data.issues.map((i) => (
                         <div key={i.ref} className="issue-preview">

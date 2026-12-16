@@ -23,6 +23,7 @@ def team(tmp_path):
     path.write_text(
         json.dumps(
             {
+                "schema_version": "1.0",
                 "issuer": provider.issuer,
                 "expires": 100,
                 "principals": {
@@ -127,6 +128,28 @@ def test_current_import_only(team, tmp_path):
     submit("import", None)
     submit("confirm", "org/web#7")
     assert task()["confirmed"] == "org/web#7"
+    import time
+
+    records = admin.get(URL).json["records"]
+    for version, action in enumerate(["suspend", "finalize", "restore"], 2):
+        if action == "finalize":
+            report = {
+                "event": admin.get("/api/accounts").json["audit"][0]["id"],
+                "observed_at": int(time.time()),
+                "account_id": "sample",
+                "open_leases": [],
+                "all_projects_checked": True,
+            }
+            (tmp_path / "clearance.json").write_text(json.dumps(report))
+        response = admin.post("/api/accounts", json=command(action, version), headers=headers(admin))
+        assert response.status_code == 200
+        preview = admin.get(URL).json
+        item = next(p for p in admin.get("/api/tasks").json["projects"] if p["id"] == "alpha")
+        assert item["available"] is preview["active"] is (action == "restore")
+        assert preview["records"] == records
+        assert item["confirmed"] == records[-1]["ref"] == "org/web#7"
+        if action != "restore":
+            assert leader.get("/api/tasks").json["projects"] == []
     source = tmp_path / "issues.json"
     original = source.read_bytes()
     source.write_text(json.dumps({"alpha": [{**ROW, "title": "新标题"}]}))

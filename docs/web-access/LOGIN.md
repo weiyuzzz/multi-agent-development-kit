@@ -59,10 +59,13 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 独立身份只回答“谁已登录”。仅限隔离环境，由服务管理员在静态目录外维护[授权快照](../../schemas/web-access/policy.schema.json)，以 `--policy /private/web-policy.json` 指向它。文件不得由项目成员、客户端或业务仓库控制。按可信登记源及当前 Leader 记录生成，设置短有效期并原子替换。尚未接入自动同步，过期后须重新核对，禁止直接延长期限。
 
+新建授权快照使用 `schema_version` 字符串 `1.0`。读取器兼容第一轮已有的无版本文件，沿用相同的角色和成员校验。显式未知版本、空值或数字版本均拒绝授权。迁移前备份原文件，核对身份映射、当前成员和有效期，添加版本后按 Schema 校验并原子替换。内容变化后须重新登录。回退到无版本读取器前，恢复与目标版本兼容且仍有效的已核准快照。仅支持 admin 和 leader 的旧服务不能使用含 worker 的文件，不要将 Worker 改成更高权限角色。
+
 以下是已过期的结构示例。issuer 必须匹配身份提供方，principals 的键对应稳定 subject，actor 是唯一内部标识，不能按可变显示名授权。
 
 ```json
 {
+  "schema_version":"1.0",
   "issuer":"https://identity.invalid",
   "expires":1700000000,
   "principals":{
@@ -151,6 +154,8 @@ GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定�
 4. 重新预览核对事件 ID。GET /api/intake/项目ID 读取当前来源及对应记录，POST 使用同源 CSRF，提交 action、digest 和 ref。导入时 ref 为 null。源清单或该项目版本变化时，旧摘要不能继续确认，须重新预览和导入。历史[事件](../../schemas/event.schema.json)保留在 imports.jsonl，含[导入快照或确认记录](../../schemas/web-access/import-payload.schema.json)。页面依赖来源文件，历史快照仅供离线复核。
 
 本机 HTTPS 模拟身份源和示例文件的[桌面截图](import-1280.png)与[手机截图](import-390.png)。
+
+任务页的 `confirmed` 记录当前导入版本的演练回执，`available` 单独表示 Leader 现在是否可用。暂停后刷新任务页和项目预览，两处均保留已确认记录并提示 Leader 不可用。恢复后重新读取，无需重复确认。项目版本或来源变更后不展示旧确认。
 
 ### 在工作台管理访问
 

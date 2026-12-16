@@ -87,6 +87,9 @@ class Registry:
             for a in self.accounts.read()["accounts"]
         ]
 
+    def active_account_ids(self):
+        return {a["account_id"] for a in self.roster() if a["status"] == "active"}
+
     def load(self):
         projects, audit = {}, []
         for i, row in enumerate(self.store.read_all()):
@@ -129,9 +132,7 @@ class Registry:
         after = transition(projects.get(key), c)
         if c["action"] in ("add", "leader"):
             account = after["members"][c["agent"]]
-            if not any(
-                a["account_id"] == account and a["status"] == "active" for a in self.roster()
-            ):
+            if account not in self.active_account_ids():
                 raise ConflictError
         now = datetime.now(UTC).isoformat()
         event = uuid4().hex

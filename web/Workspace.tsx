@@ -134,7 +134,10 @@ function Tasks({
                 <h1>项目任务</h1>
                 {refresh}
             </div>
-            <p>只展示当前导入的隔离清单。演练不会创建派单、预留或租约。</p>
+            <p>
+                演练记录仅对应当前清单，暂停 Leader
+                不会删除记录。演练不会创建派单、预留或租约。
+            </p>
             {notice}
             {selected && rows && !p && (
                 <div className="ac-line">

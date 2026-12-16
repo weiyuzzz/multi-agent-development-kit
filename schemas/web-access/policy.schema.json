@@ -8,6 +8,7 @@
     "ids": {"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/id"}}
   },
   "properties": {
+    "schema_version":{"const":"1.0","description":"Omitted only for legacy pilot snapshots."},
     "issuer":{"type":"string","format":"uri"},
     "expires":{"type":"integer","minimum":1},
     "principals":{"type":"object","propertyNames":{"minLength":1},"additionalProperties":{

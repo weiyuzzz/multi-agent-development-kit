@@ -105,10 +105,6 @@ def current(events, project, digest):
     return latest
 
 
-def active_accounts(registry):
-    return {a["account_id"] for a in registry.roster() if a["status"] == "active"}
-
-
 def task_view(source, project, history, events, active):
     key = project["id"]
     result = {
@@ -129,7 +125,8 @@ def task_view(source, project, history, events, active):
     matches = current(events, key, digest)
     if not matches:
         return {**result, "state": "stale"}
-    confirmed = matches[-1]["payload"]["ref"] if result["available"] else None
+    # A pause changes availability, not the receipt for this import.
+    confirmed = matches[-1]["payload"]["ref"]
     return {**result, "state": "imported", "issues": issues, "confirmed": confirmed}
 
 
@@ -145,7 +142,7 @@ def install_intake(app, authorize, registry, directory):
             try:
                 projects, history = registry.load()
                 events = read_events(ledger)
-                active = active_accounts(registry)
+                active = registry.active_account_ids()
                 return jsonify(
                     mode="isolated",
                     projects=[
@@ -168,7 +165,7 @@ def install_intake(app, authorize, registry, directory):
                 rows, issues, revision, digest = preview(source, p, history)
                 events = read_events(ledger)
                 matches = current(events, project, digest)
-                active = p["members"].get(p["leader"]) in active_accounts(registry)
+                active = p["members"].get(p["leader"]) in registry.active_account_ids()
                 if request.method != "POST":
                     return jsonify(
                         mode="isolated",

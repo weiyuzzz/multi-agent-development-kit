@@ -46,9 +46,9 @@ class Policy:
     def resolve(self, subject):
         raw = self.path.read_bytes()
         data = json.loads(raw, object_pairs_hook=unique_keys)
-        _check(
-            isinstance(data, dict) and set(data) == {"issuer", "expires", "principals", "projects"}
-        )
+        # Unversioned pilot snapshots retain their original role checks.
+        _check(isinstance(data, dict) and data.get("schema_version", "1.0") == "1.0")
+        _check(set(data) - {"schema_version"} == {"issuer", "expires", "principals", "projects"})
         _check(
             data["issuer"] == self.issuer
             and type(data["expires"]) is int
@@ -128,7 +128,7 @@ def effective_scope(grant, registry):
         return replace(grant, projects={}) if grant.role == "worker" else grant
     try:
         projects, _ = registry.load()
-        active = {a["account_id"] for a in registry.roster() if a["status"] == "active"}
+        active = registry.active_account_ids()
     except (MadkError, OSError, TypeError, KeyError, ValueError, RecursionError):
         abort(503)
     visible = {}
