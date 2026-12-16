@@ -18,6 +18,7 @@ from .accounts import install_accounts
 from .audit import AccessLog, install_audit
 from .oidc import Flow, https_url
 from .registry import Registry, install_registry
+from .usage import install_usage
 
 SESSION = "__Host-madk-web"
 PENDING = "__Host-madk-login"
@@ -227,6 +228,7 @@ def create_app(
         registry = Registry(journal.directory)
         install_accounts(app, authorize, journal, registry)
         install_registry(app, authorize, registry)
+        install_usage(app, authorize, journal.directory / "sync")
 
     @app.get("/auth/session")
     def session():

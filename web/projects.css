@@ -1,4 +1,5 @@
 .pr-nav {
+    flex-wrap: wrap;
     display: flex;
     gap: 5px;
     padding-bottom: 20px;
