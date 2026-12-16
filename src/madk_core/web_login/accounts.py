@@ -11,6 +11,8 @@ from ..errors import ConflictError, MadkError
 from ..event_store import JsonlEventStore
 from ..models import Account
 from .access import identifier, unique_keys
+from .account_pool import AccountPool
+from .account_pool import validate as validate_pool
 
 FIELDS = {"account_id", "username", "platform", "platform_account_id"}
 ACTIONS = {
@@ -155,19 +157,27 @@ class AccountJournal:
 
 
 def install_accounts(app, authorize, journal, registry):
+    pool = AccountPool(journal.directory)
+
+    @app.post("/api/accounts/pool")
     @app.route("/api/accounts", methods=["GET", "POST"])
     def accounts_api():
         with authorize(admin=True) as grant:
             try:
                 if request.method != "POST":
-                    return jsonify(journal.read())
+                    return jsonify(**journal.read(), pool=pool.read(registry))
+                is_pool = request.path == "/api/accounts/pool"
                 try:
                     command = json.loads(request.get_data(), object_pairs_hook=unique_keys)
-                    validate(command)
+                    (validate_pool if is_pool else validate)(command)
                 except (ValueError, TypeError, RecursionError):
                     abort(400)
                 try:
+                    if is_pool:
+                        return jsonify(pool.change(command, grant.actor, journal.read()))
                     if command["action"] == "retire":
+                        if pool.load()[0].get(command["account_id"], {}).get("binding"):
+                            raise ReconciliationPending
                         projects, _ = registry.load()
                         if any(
                             command["account_id"] in p["members"].values()

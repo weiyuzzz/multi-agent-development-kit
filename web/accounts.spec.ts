@@ -141,3 +141,83 @@ test("已授权会话撤销后自动收起账号和身份", async ({ page }) => 
     await expect(page.getByText("测试账号")).toHaveCount(0);
     await expect(page.getByText("测试用户")).toHaveCount(0);
 });
+
+test("设备绑定需要核对，回读版本、角色和手工额度", async ({ page }) => {
+    await setup(page);
+    await page.setViewportSize({ width: 320, height: 800 });
+    let writes = 0;
+    await page.route("**/api/accounts", (r) =>
+        r.fulfill({
+            json: {
+                ...base,
+                pool: {
+                    version: writes,
+                    profiles: {
+                        demo: {
+                            binding: writes
+                                ? { location: "local", device: "pc-1" }
+                                : undefined,
+                            roles: [
+                                {
+                                    project: "alpha",
+                                    agent: "qa",
+                                    role: "Leader",
+                                },
+                            ],
+                            quota: {
+                                five_hour: 0,
+                                weekly: null,
+                                time: "2026-01-01T00:00:00Z",
+                                freshness: "stale",
+                            },
+                        },
+                    },
+                    audit: writes
+                        ? [
+                              {
+                                  id: "receipt",
+                                  action: "bind",
+                                  version: 1,
+                                  actor: "owner",
+                                  account_id: "demo",
+                                  time: "2026-01-01T00:00:00Z",
+                                  location: "local",
+                                  device: "pc-1",
+                              },
+                          ]
+                        : [],
+                },
+            },
+        }),
+    );
+    await page.route("**/api/accounts/pool", (r) => {
+        expect(r.request().postDataJSON()).toEqual({
+            version: 0,
+            accounts_version: 1,
+            action: "bind",
+            account_id: "demo",
+            device: "pc-1",
+            location: "local",
+        });
+        writes++;
+        return r.fulfill({ json: { version: 1, event: "receipt" } });
+    });
+    await page.goto("/login/");
+    const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+    await expect(page.locator(".ac-row")).toContainText(
+        "5 小时 0% · 每周 未知",
+    );
+    await expect(page.locator(".ac-row")).toContainText("已过期");
+    await expect(page.locator(".ac-row")).toContainText("alpha · Leader");
+    await button("设备与额度").click();
+    await page.locator("select[name=location]").selectOption("local");
+    await page.locator("[name=device]").fill("pc-1");
+    await button("绑定设备").click();
+    expect(writes).toBe(0);
+    await button("确认绑定设备").click();
+    await expect(page.getByRole("status")).toContainText("已核实绑定设备");
+    await button("本地 1").click();
+    await expect(page.locator(".ac-row")).toContainText("本地 · pc-1");
+    expect(writes).toBe(1);
+});

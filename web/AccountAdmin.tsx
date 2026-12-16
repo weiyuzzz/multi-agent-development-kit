@@ -8,6 +8,14 @@ import {
     X,
     ShieldCheck,
 } from "lucide-react";
+import {
+    PoolEditor,
+    ProfileInfo,
+    describe,
+    poolActions,
+    type Pool,
+    type Change,
+} from "./AccountPool";
 import "./accounts.css";
 
 const statusNames = {
@@ -47,6 +55,7 @@ type Audit = {
     actor: string;
 };
 type Snapshot = {
+    pool?: Pool;
     version: number;
     mode: "isolated";
     accounts: Account[];
@@ -121,7 +130,10 @@ function Editor({
                         });
                     }}
                 >
-                    <p>仅填写隔离测试标识，请勿输入密码或令牌。</p>
+                    <p>
+                        仅填写隔离测试标识，请勿输入密码或令牌。每个 Codex
+                        账号使用独立的平台账号 ID，无需填写共用的 GitHub 账号。
+                    </p>
                     {Object.entries({
                         account_id: "账号 ID",
                         username: "显示名",
@@ -136,7 +148,7 @@ function Editor({
                                     name={key}
                                     placeholder={
                                         key === "platform"
-                                            ? "例如 claude-code"
+                                            ? "例如 codex"
                                             : undefined
                                     }
                                     required
@@ -182,6 +194,8 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
     const [data, setData] = useState<Snapshot>();
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(true);
+    const [selected, setSelected] = useState<Account>();
+    const [filter, setFilter] = useState("all");
     const [search, setSearch] = useState("");
     const [edit, setEdit] = useState(false);
     const [choice, setChoice] = useState<Choice>();
@@ -260,7 +274,7 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
             if (response.status === 409) {
                 setMessage(
                     receipt.error === "reconciliation"
-                        ? "等待独立对账。请核对所有项目，并让运维人员确认记录。"
+                        ? "等待独立对账。请核对所有项目，退役前还需解除设备绑定。"
                         : "版本或账号状态冲突。已重新读取，请核对后再操作。",
                 );
                 return;
@@ -290,12 +304,79 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
             setBusy(false);
         }
     }
-    const rows = data?.accounts.filter((a) =>
-        [a.account_id, a.platform, a.username, a.platform_account_id]
+    async function updatePool(change: Change) {
+        if (!selected || !data?.pool || busy || leaving) return;
+        const id = selected.account_id;
+        setSelected(undefined);
+        onWriting(true);
+        setBusy(true);
+        setMessage("");
+        try {
+            const r = await fetch(endpoint + "/pool", {
+                method: "POST",
+                redirect: "error",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-MADK-CSRF": csrf,
+                },
+                body: JSON.stringify({
+                    ...change,
+                    account_id: id,
+                    version: data.pool.version,
+                    accounts_version: data.version,
+                }),
+            });
+            if (!r.ok && r.status !== 409) throw Error();
+            const receipt = await r.json();
+            const next = await read();
+            setData(next);
+            if (r.status === 409) {
+                setMessage(
+                    "账号、设备或版本发生冲突。已重新读取，请核对设备位置和当前绑定。",
+                );
+                return;
+            }
+            const verified =
+                receipt.version === data.pool.version + 1 &&
+                next.pool?.audit.some(
+                    (a) =>
+                        a.version === receipt.version &&
+                        a.id === receipt.event &&
+                        a.action === change.action &&
+                        a.account_id === id,
+                );
+            setMessage(
+                verified
+                    ? "已核实" + poolActions[change.action] + " · " + id
+                    : "尚未核实变更，请刷新核对设备与额度记录。",
+            );
+        } catch {
+            setData(undefined);
+            setMessage("结果未确认，请刷新核对记录后再操作。");
+        } finally {
+            setBusy(false);
+            onWriting(false);
+        }
+    }
+    const profiles = data?.pool?.profiles;
+    const rows = data?.accounts.filter((a) => {
+        const p = profiles?.[a.account_id];
+        if (filter !== "all" && filter !== (p?.binding?.location ?? "unbound"))
+            return false;
+        return [
+            a.account_id,
+            a.platform,
+            a.username,
+            a.platform_account_id,
+            p?.binding?.device,
+            ...(p?.roles ?? []).map(
+                (r) => r.project + " " + r.agent + " " + r.role,
+            ),
+        ]
             .join(" ")
             .toLowerCase()
-            .includes(search.trim().toLowerCase()),
-    );
+            .includes(search.trim().toLowerCase());
+    });
     return (
         <>
             <div className="ac-line">
@@ -336,12 +417,44 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
                                 <Search />
                                 <input
                                     aria-label="搜索账号"
-                                    placeholder="搜索名称、平台或 ID"
+                                    placeholder="搜索账号、设备或项目"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                 />
                             </label>
                         </div>
+                        {profiles && (
+                            <div
+                                className="pool-filters"
+                                role="group"
+                                aria-label="部署位置筛选"
+                            >
+                                {Object.entries({
+                                    all: "全部",
+                                    local: "本地",
+                                    cloud: "云端",
+                                    unbound: "未绑定",
+                                }).map(([key, label]) => (
+                                    <button
+                                        key={key}
+                                        aria-pressed={filter === key}
+                                        disabled={busy || leaving}
+                                        onClick={() => setFilter(key)}
+                                    >
+                                        {label}{" "}
+                                        {
+                                            data.accounts.filter(
+                                                (a) =>
+                                                    key === "all" ||
+                                                    (profiles[a.account_id]
+                                                        ?.binding?.location ??
+                                                        "unbound") === key,
+                                            ).length
+                                        }
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         {!rows?.length && (
                             <p className="ac-empty">
                                 {data.accounts.length
@@ -363,6 +476,14 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
                                     {statusNames[a.status]}
                                 </span>
                                 <div className="ac-tools">
+                                    {profiles && a.status !== "removed" && (
+                                        <button
+                                            disabled={busy || leaving}
+                                            onClick={() => setSelected(a)}
+                                        >
+                                            设备与额度
+                                        </button>
+                                    )}
                                     {actions[a.status].map((action) => (
                                         <button
                                             disabled={busy || leaving}
@@ -379,6 +500,11 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
                                         </button>
                                     ))}
                                 </div>
+                                {profiles && (
+                                    <ProfileInfo
+                                        profile={profiles[a.account_id]}
+                                    />
+                                )}
                             </div>
                         ))}
                     </div>
@@ -390,6 +516,28 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
                             </h2>
                             <small>版本 v{data.version}</small>
                         </div>
+                        {data.pool && data.pool.audit.length > 0 && (
+                            <>
+                                <h3>设备与额度 · v{data.pool.version}</h3>
+                                {data.pool.audit.map((a) => (
+                                    <details key={a.id}>
+                                        <summary>
+                                            {poolActions[a.action]} ·{" "}
+                                            {a.account_id}
+                                            <small>
+                                                v{a.version} · {a.actor} ·{" "}
+                                                {new Date(
+                                                    a.time,
+                                                ).toLocaleString("zh-CN")}
+                                            </small>
+                                        </summary>
+                                        <small>{describe(a)}</small>
+                                        <small>事件 ID　{a.id}</small>
+                                    </details>
+                                ))}
+                                <h3>账号生命周期</h3>
+                            </>
+                        )}
                         {!data.audit.length && (
                             <p className="ac-empty">暂无变更记录</p>
                         )}
@@ -409,6 +557,15 @@ export function AccountAdmin({ onWriting, csrf, leaving }: Props) {
                         ))}
                     </div>
                 </div>
+            )}
+            {selected && profiles && (
+                <PoolEditor
+                    id={selected.account_id}
+                    profile={profiles[selected.account_id]}
+                    active={selected.status === "active"}
+                    close={() => setSelected(undefined)}
+                    submit={updatePool}
+                />
             )}
             {edit && (
                 <Editor
