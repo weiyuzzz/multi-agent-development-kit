@@ -10,6 +10,7 @@ from waitress import serve
 from . import create_app
 from .access import Policy
 from .accounts import AccountJournal
+from .github_login import GitHubLogin
 from .oidc import Provider
 
 
@@ -32,7 +33,10 @@ def main():
     parser.add_argument("--port", type=int, default=9045)
     parser.add_argument("--require-mfa", action="store_true", help="Require signed amr mfa")
     parser.add_argument("--check", action="store_true", help="Check configuration without serving")
+    parser.add_argument("--github-login", action="store_true", help="Use GitHub.com OAuth")
     args = parser.parse_args()
+    if args.github_login and args.require_mfa:
+        parser.error("Signed MFA evidence requires OIDC")
     if not (args.dist / "index.html").is_file():
         parser.error("Build web/dist/login first")
     if args.policy and args.policy.resolve().is_relative_to(args.dist.resolve()):
@@ -48,13 +52,20 @@ def main():
         parser.error("Use a separate private pilot directory and --policy")
     env = os.environ
     try:
-        provider = Provider.discover(
-            env["MADK_WEB_ISSUER"],
-            env["MADK_WEB_CLIENT_ID"],
-            env["MADK_WEB_CLIENT_SECRET"],
-            require_mfa=args.require_mfa,
-        )
         subjects = json.loads(env["MADK_WEB_SUBJECTS"], object_pairs_hook=unique_accounts)
+        if args.github_login:
+            if not all(
+                key.isascii() and key.isdecimal() and not key.startswith("0") for key in subjects
+            ):
+                raise ValueError("Use numeric GitHub user IDs")
+            provider = GitHubLogin(env["MADK_GITHUB_CLIENT_ID"], env["MADK_GITHUB_CLIENT_SECRET"])
+        else:
+            provider = Provider.discover(
+                env["MADK_WEB_ISSUER"],
+                env["MADK_WEB_CLIENT_ID"],
+                env["MADK_WEB_CLIENT_SECRET"],
+                require_mfa=args.require_mfa,
+            )
         policy = Policy(args.policy, provider.issuer) if args.policy else None
         app = create_app(
             env["MADK_WEB_ORIGIN"],
@@ -67,10 +78,10 @@ def main():
         if args.check:
             if policy and not any(policy.resolve(sub) for sub in subjects):
                 raise ValueError("No enabled mapping")
-            print("Discovery and configuration OK. Login and MFA not tested.")
+            print("Configuration OK. Login and MFA not tested.")
             return
     except Exception:  # noqa: BLE001 - keep configuration and discovery errors private
-        parser.error("Check private Web configuration and OIDC availability")
+        parser.error("Check private Web configuration and provider availability")
     serve(app, host="127.0.0.1", port=args.port, max_request_body_size=1024)
 
 
