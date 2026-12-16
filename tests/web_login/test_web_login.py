@@ -22,7 +22,7 @@ def signing_key():
 
 
 @pytest.fixture
-def fixture(monkeypatch, signing_key, tmp_path):
+def fixture(monkeypatch, signing_key, tmp_path, request):
     config = {"now": 0, "claims": {}}
 
     def fetch(url, **kwargs):
@@ -59,7 +59,9 @@ def fixture(monkeypatch, signing_key, tmp_path):
         }
 
     monkeypatch.setattr(oidc, "_fetch", fetch)
-    provider = oidc.Provider.discover(ISSUER, "web", secrets.token_urlsafe())
+    provider = oidc.Provider.discover(
+        ISSUER, "web", secrets.token_urlsafe(), require_mfa=getattr(request, "param", False)
+    )
     app = create_app(
         ORIGIN, provider, {"member": "测试成员"}, tmp_path, clock=lambda: config["now"]
     )
@@ -203,3 +205,14 @@ def test_provider_unavailable(fixture, monkeypatch):
     assert response.location == "/login?failed=1"
     assert b"private provider detail" not in response.data
     assert client.get("/auth/session").status_code == 401
+
+
+@pytest.mark.parametrize("fixture", [True], indirect=True)
+@pytest.mark.parametrize("amr", [None, "mfa", ["pwd"], ["pwd", "mfa"], ["mfa", 1]])
+def test_mfa_claim(fixture, amr):
+    client, config = fixture
+    if amr is not None:
+        config["claims"] = {"amr": amr}
+    ok = amr == ["pwd", "mfa"]
+    assert client.get(begin(client, config)).location == ("/login" if ok else "/login?failed=1")
+    assert client.get("/auth/session").status_code == (200 if ok else 401)

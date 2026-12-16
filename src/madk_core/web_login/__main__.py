@@ -30,6 +30,8 @@ def main():
         "--pilot-accounts", type=Path, help="Private isolated account journal directory"
     )
     parser.add_argument("--port", type=int, default=9045)
+    parser.add_argument("--require-mfa", action="store_true", help="Require signed amr mfa")
+    parser.add_argument("--check", action="store_true", help="Check configuration without serving")
     args = parser.parse_args()
     if not (args.dist / "index.html").is_file():
         parser.error("Build web/dist/login first")
@@ -47,16 +49,26 @@ def main():
     env = os.environ
     try:
         provider = Provider.discover(
-            env["MADK_WEB_ISSUER"], env["MADK_WEB_CLIENT_ID"], env["MADK_WEB_CLIENT_SECRET"]
+            env["MADK_WEB_ISSUER"],
+            env["MADK_WEB_CLIENT_ID"],
+            env["MADK_WEB_CLIENT_SECRET"],
+            require_mfa=args.require_mfa,
         )
+        subjects = json.loads(env["MADK_WEB_SUBJECTS"], object_pairs_hook=unique_accounts)
+        policy = Policy(args.policy, provider.issuer) if args.policy else None
         app = create_app(
             env["MADK_WEB_ORIGIN"],
             provider,
-            json.loads(env["MADK_WEB_SUBJECTS"], object_pairs_hook=unique_accounts),
+            subjects,
             args.dist.resolve(),
             journal=AccountJournal(args.pilot_accounts) if args.pilot_accounts else None,
-            policy=Policy(args.policy, provider.issuer) if args.policy else None,
+            policy=policy,
         )
+        if args.check:
+            if policy and not any(policy.resolve(sub) for sub in subjects):
+                raise ValueError("No enabled mapping")
+            print("Discovery and configuration OK. Login and MFA not tested.")
+            return
     except Exception:  # noqa: BLE001 - keep configuration and discovery errors private
         parser.error("Check private Web configuration and OIDC availability")
     serve(app, host="127.0.0.1", port=args.port, max_request_body_size=1024)

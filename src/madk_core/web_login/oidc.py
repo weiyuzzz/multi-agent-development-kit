@@ -56,9 +56,10 @@ class Provider:
     authorization: str
     token: str
     jwks: str
+    require_mfa: bool = False
 
     @classmethod
-    def discover(cls, issuer, client_id, secret):
+    def discover(cls, issuer, client_id, secret, *, require_mfa=False):
         if not client_id or not secret:
             raise ValueError("Missing client configuration")
         doc = _fetch(https_url(issuer).rstrip("/") + "/.well-known/openid-configuration")
@@ -77,6 +78,7 @@ class Provider:
             https_url(doc["authorization_endpoint"]),
             https_url(doc["token_endpoint"]),
             https_url(doc["jwks_uri"]),
+            require_mfa,
         )
 
     def start(self, callback, flow):
@@ -133,4 +135,11 @@ class Provider:
             or not claims["sub"]
         ):
             raise ValueError("Invalid identity")
+        methods = claims.get("amr")
+        if self.require_mfa and not (
+            isinstance(methods, list)
+            and all(isinstance(m, str) for m in methods)
+            and "mfa" in methods
+        ):
+            raise ValueError("MFA evidence required")
         return claims["sub"]

@@ -1,3 +1,4 @@
+import { GitHubSource, type PublicSnapshot } from "./GitHubSource";
 import { useEffect, useState } from "react";
 import {
     LogOut,
@@ -20,6 +21,7 @@ export type Access = {
     projects: ProjectSummary[];
 };
 type TaskProject = {
+    github?: PublicSnapshot | null;
     id: string;
     name: string;
     leader: string | null;
@@ -190,6 +192,7 @@ function Tasks({
                                 ? " · " + p.issues.length + " 项"
                                 : ""}
                         </div>
+                        {p.github && <GitHubSource source={p.github} />}
                         {p.issues.map((i) => (
                             <div className="ws-row" key={i.ref}>
                                 <div>

@@ -26,3 +26,28 @@
         justify-self: start;
     }
 }
+
+.github-source {
+    overflow-wrap: anywhere;
+    margin: 12px 0;
+}
+.github-source small time {
+    display: inline;
+}
+.github-source details {
+    margin-top: 8px;
+    padding: 0;
+}
+.github-source summary {
+    cursor: pointer;
+    padding: 12px 0;
+    min-height: 44px;
+}
+.github-source details > div {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+.github-source a {
+    color: inherit;
+    text-underline-offset: 3px;
+}

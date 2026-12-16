@@ -74,17 +74,50 @@ def normalize(rows, repos):
     return sorted(issues.values(), key=lambda i: (i["priority"] or "Z", i["ref"]))
 
 
+def unpack(value, repos):
+    if isinstance(value, list):
+        return value, normalize(value, repos), None
+    from .github_public import VERSION
+
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"schema_version", "repo", "observed", "issues", "pulls"}
+        or value["schema_version"] != VERSION
+        or [value["repo"]] != repos
+        or type(value["observed"]) is not int
+        or not 0 < value["observed"] <= 253402300799
+    ):
+        raise ValueError
+    issues = normalize(value["issues"], repos) if value["issues"] != [] else []
+    pulls = normalize(value["pulls"], repos) if value["pulls"] != [] else []
+    for pull in pulls:
+        del pull["suggestion"]
+    if {i["ref"] for i in issues} & {p["ref"] for p in pulls}:
+        raise ValueError
+    return (
+        value["issues"],
+        issues,
+        {
+            "schema_version": VERSION,
+            "repo": value["repo"],
+            "observed": value["observed"],
+            "pulls": pulls,
+        },
+    )
+
+
 def preview(source, p, history):
     if source.is_symlink() or source.stat().st_size > 4000000:
         raise ValueError
     project = p["id"]
     rows = json.loads(source.read_bytes(), object_pairs_hook=unique_keys)[project]
-    issues = normalize(rows, p["repos"])
+    rows, issues, github = unpack(rows, p["repos"])
     revision = next(e["version"] for e in reversed(history) if e["project"] == project)
-    digest = hashlib.sha256(
-        json.dumps([project, revision, issues], sort_keys=True).encode()
-    ).hexdigest()
-    return rows, issues, revision, digest
+    content = [project, revision, issues]
+    if github:
+        content.extend([github["repo"], github["pulls"]])
+    digest = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+    return rows, issues, revision, digest, github
 
 
 def read_events(ledger):
@@ -119,12 +152,13 @@ def task_view(source, project, history, events, active):
     if not any(e["project_id"] == key for e in events):
         return result
     try:
-        _, issues, _, digest = preview(source, project, history)
+        _, issues, _, digest, github = preview(source, project, history)
     except (OSError, ValueError, KeyError, TypeError, RecursionError, MadkError):
         return {**result, "state": "unavailable"}
     matches = current(events, key, digest)
     if not matches:
         return {**result, "state": "stale"}
+    result["github"] = github
     # A pause changes availability, not the receipt for this import.
     confirmed = matches[-1]["payload"]["ref"]
     return {**result, "state": "imported", "issues": issues, "confirmed": confirmed}
@@ -162,7 +196,7 @@ def install_intake(app, authorize, registry, directory):
                 if project not in projects:
                     abort(404)
                 p = projects[project]
-                rows, issues, revision, digest = preview(source, p, history)
+                rows, issues, revision, digest, github = preview(source, p, history)
                 events = read_events(ledger)
                 matches = current(events, project, digest)
                 active = p["members"].get(p["leader"]) in registry.active_account_ids()
@@ -171,6 +205,7 @@ def install_intake(app, authorize, registry, directory):
                         mode="isolated",
                         version=revision,
                         issues=issues,
+                        github=github,
                         digest=digest,
                         leader=p["leader"],
                         active=active,
@@ -227,6 +262,7 @@ def install_intake(app, authorize, registry, directory):
                             "version": revision,
                             "leader": p["leader"],
                             "issues": rows if action == "import" else [],
+                            **({"github": github} if github and action == "import" else {}),
                         },
                     },
                     expected_revision=len(events),

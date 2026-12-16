@@ -1,3 +1,4 @@
+import { GitHubSource, type PublicSnapshot } from "./GitHubSource";
 import { useRef, useState } from "react";
 import { ClipboardList } from "lucide-react";
 import "./intake.css";
@@ -10,6 +11,7 @@ type Issue = {
     suggestion: string | null;
 };
 type Preview = {
+    github?: PublicSnapshot | null;
     mode: string;
     version: number;
     digest: string;
@@ -137,6 +139,7 @@ export function Intake({
                         项 · Leader {data.leader ?? "未指定"}
                         {data.leader && !data.active ? "（不可用）" : ""}
                     </small>
+                    {data.github && <GitHubSource source={data.github} />}
                     <div className="issue-list">
                         {data.issues.map((i) => (
                             <div key={i.ref} className="issue-preview">
@@ -212,6 +215,12 @@ export function Intake({
                     <p>
                         {project} · v{data.version} · {data.issues.length} 项
                     </p>
+                    {data.github && !target && (
+                        <p>
+                            {data.github.repo} · {data.github.pulls.length}{" "}
+                            条开放 PR
+                        </p>
+                    )}
                     {target && (
                         <>
                             <p>

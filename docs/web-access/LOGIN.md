@@ -2,6 +2,8 @@
 
 这是独立的私网 Web 试点，默认仅显示本人登录状态。它与[本机配对工作台](../overview/README.md)使用不同进程和入口。现有启动命令不变。按需配置项目授权和隔离账号管理，均不接入真实派单。
 
+第二轮请参阅[组织身份接入准备与公开项目导入](ROUND2.md)。
+
 ## 统一工作台 · #262
 
 在 /login 登录后，工作台根据 GET /api/access 的结果显示入口。下表适用于同时配置 --policy 和 --pilot-accounts 的隔离服务。查看[桌面端](workspace-1280.png)、[手机端](workspace-390.png)和[集成验证记录](INTEGRATION.md)。

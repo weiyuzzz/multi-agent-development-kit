@@ -196,6 +196,13 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
                 mode: "isolated",
                 version: 1,
                 digest: "sample",
+                github: {
+                    repo: "org/web",
+                    observed: 1767225600,
+                    pulls: [
+                        { ref: "org/web#8", title: "更新说明", labels: [] },
+                    ],
+                },
                 leader: "first",
                 active,
                 issues: [
@@ -224,6 +231,11 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
         panel.getByRole("button", { name, exact: true }).click();
     await click("预览清单");
     await expect(panel).toContainText("P3");
+    await panel.getByText("开放 PR（1）").click();
+    await expect(
+        panel.getByRole("link", { name: "#8 · 更新说明" }),
+    ).toHaveAttribute("href", "https://github.com/org/web/pull/8");
+    await expect(panel.locator(".issue-preview")).toHaveCount(2);
     await expect(panel).toContainText("P1");
     await click("导入清单");
     expect(writes).toEqual([]);
