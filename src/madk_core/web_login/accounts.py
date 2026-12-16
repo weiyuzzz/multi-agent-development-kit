@@ -79,6 +79,7 @@ def transition(engine, command, actor):
 
 class AccountJournal:
     def __init__(self, directory):
+        self.directory = directory
         self.store = JsonlEventStore(directory / "accounts.jsonl")
         self.clearance = directory / "clearance.json"
 
