@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from flask import jsonify
+from flask import abort, jsonify
 
 from ..registry_sync import PendingSyncError, RegistrySync
 
@@ -52,6 +52,8 @@ def install_usage(app, authorize, root):
     @app.get("/api/usage")
     def usage():
         with authorize() as grant:
+            if grant.role == "worker":
+                abort(403)
             try:
                 files = [root / "sync.sqlite3", root / "usage.sqlite3"]
                 if root.is_symlink() or any(p.is_symlink() for p in files):

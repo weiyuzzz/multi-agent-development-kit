@@ -12,7 +12,7 @@
     "expires":{"type":"integer","minimum":1},
     "principals":{"type":"object","propertyNames":{"minLength":1},"additionalProperties":{
       "type":"object","additionalProperties":false,"required":["actor","role","enabled","projects"],
-      "properties":{"actor":{"$ref":"#/$defs/id"},"role":{"enum":["admin","leader"]},"enabled":{"type":"boolean"},"projects":{"$ref":"#/$defs/ids"}}
+      "properties":{"actor":{"$ref":"#/$defs/id"},"role":{"enum":["admin","leader","worker"]},"enabled":{"type":"boolean"},"projects":{"$ref":"#/$defs/ids"}}
     }},
     "projects":{"type":"object","propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{
       "type":"object","additionalProperties":false,"required":["name","leader","members","enabled"],

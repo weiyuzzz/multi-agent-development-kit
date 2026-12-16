@@ -426,9 +426,15 @@ function Editor({
 }
 
 export function ProjectAdmin({
+    onWriting,
+    selected,
+    select,
     csrf,
     leaving,
 }: {
+    selected: string;
+    select: (id: string) => void;
+    onWriting: (value: boolean) => void;
     csrf: string;
     leaving: boolean;
 }) {
@@ -437,7 +443,7 @@ export function ProjectAdmin({
     const [refresh, setRefresh] = useState(0);
     const [busy, setBusy] = useState(true);
     const [edit, setEdit] = useState<Project | null>();
-    const [selected, select] = useState("");
+
     const current =
         data?.projects.find((p) => p.id === selected) ?? data?.projects[0];
     useEffect(() => {
@@ -461,6 +467,7 @@ export function ProjectAdmin({
     async function apply(c: Command) {
         if (!data || busy || leaving) return;
         setEdit(undefined);
+        onWriting(true);
         setBusy(true);
         setMessage("");
         try {
@@ -503,6 +510,7 @@ export function ProjectAdmin({
             setData(undefined);
             setMessage("结果未确认，请重新读取并核对审计，避免重复提交。");
         } finally {
+            onWriting(false);
             setBusy(false);
         }
     }
@@ -544,6 +552,7 @@ export function ProjectAdmin({
                         {data.projects.map((p) => (
                             <button
                                 className="pr-item"
+                                disabled={locked}
                                 key={p.id}
                                 aria-pressed={current?.id === p.id}
                                 onClick={() => select(p.id)}
@@ -577,6 +586,7 @@ export function ProjectAdmin({
                                 ))}
                             </div>
                             <Intake
+                                onWriting={onWriting}
                                 key={current.id + "-" + data.version}
                                 project={current.id}
                                 locked={locked}

@@ -2,6 +2,20 @@
 
 这是独立的私网 Web 试点，默认仅显示本人登录状态。它与[本机配对工作台](../overview/README.md)使用不同进程和入口。现有启动命令不变。按需配置项目授权和隔离账号管理，均不接入真实派单。
 
+## 统一工作台 · #262
+
+在 /login 登录后，工作台根据 GET /api/access 的结果显示入口。下表适用于同时配置 --policy 和 --pilot-accounts 的隔离服务。查看[桌面端](workspace-1280.png)、[手机端](workspace-390.png)和[集成验证记录](INTEGRATION.md)。
+
+| 登录角色 | 入口及数据范围 |
+| --- | --- |
+| admin | 账号、项目与成员、任务、占用与额度、访问审计。可管理全局隔离登记目录和导入记录。同步占用仍受策略中的项目列表限制。 |
+| leader | 在明确授权的项目核对摘要、已导入任务和占用。没有全局账号、项目变更、导入操作或审计入口。 |
+| worker | 仅查看所属项目的名称、项目 ID 和成员数。没有任务清单、租约、额度或管理权限。 |
+
+项目角色的策略 actor 须与该项目的成员 ID 一致，不能用显示名代替。已登记项目还要核对当前角色和关联账号是否可用。交接、暂停和成员移除会缩小访问范围。新 Leader 需运维更新独立策略并重新登录。尚未登记、仅在策略中配置的旧项目保留 Leader 原有的只读摘要和同步核查。Worker 必须有实际隔离登记记录。
+
+从「任务」查看 GET /api/tasks 的当前导入结果。管理员可点击「成员与导入」回到对应 ID 的项目。标签同名时核对仓库和编号。切换入口重新读取数据，页面每 30 秒复查访问范围，写入和回读期间暂停切换。最新导入和现有来源或项目版本不一致时，重新核对后再导入。访问审计只读，展示最近 100 条记录。撤权和恢复仍通过管理员接口操作。
+
 ## 启用前
 
 1. 先确认有获准的隔离身份源、测试用户及私网 HTTPS 入口。使用专用主机名，不与其他应用共享源。只允许 Tailscale 私网访问，禁止 Funnel 或公开预览。入口须保留原始 Host，丢弃外来身份头，限制每来源请求，关闭回调查询、请求体、Cookie 与响应头日志。
@@ -26,7 +40,7 @@ python -m pip install '.[web-login]'
 python -m madk_core.web_login --dist web/dist/login --port 9045
 ```
 
-服务只监听 127.0.0.1，使用单进程 Waitress。将私网 HTTPS 入口转发到该地址，保留 Host。不要直接通过 HTTP 使用。打开私网源的 /login，点击「使用组织账号登录」。身份源完成验证后页面仅显示服务端映射的名称。若失败，先核对发行方、客户端、回调地址、代理 Host、时钟、身份源可用性及映射，避免输出原始请求。错误统一显示，不能通过网络身份降级登录。
+服务只监听 127.0.0.1，使用单进程 Waitress。将私网 HTTPS 入口转发到该地址，保留 Host。不要直接通过 HTTP 使用。打开私网源的 /login，点击「使用组织账号登录」。身份源完成验证后，页面按服务端返回的角色与范围展示。若失败，先核对发行方、客户端、回调地址、代理 Host、时钟、身份源可用性及映射，避免输出原始请求。错误统一显示，不能通过网络身份降级登录。
 
 ## 会话与恢复
 
@@ -37,7 +51,7 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 ## 验收边界
 
-运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。未接入 #236 的角色和项目授权，不能据此开放管理接口。
+运行 `python -m pytest -q tests/web_login` 和在 web 目录运行 `npm test -- webLogin.spec.ts`。前者使用临时签名密钥与隔离发行方响应，后者模拟浏览器 API。实际验收需在获批私网完成登录、刷新、退出、过期、恢复和撤销，记录代码 SHA、时间、身份源类型及脱敏结果。身份验证本身不授予项目或管理权限。
 
 [390 像素宽登录页截图](login-390.png)来自隔离环境的本机 HTTPS 生产构建。仅展示未登录状态，未连接组织账号。
 
@@ -53,9 +67,10 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
   "expires":1700000000,
   "principals":{
     "subject-a":{"actor":"ops","role":"admin","enabled":true,"projects":["alpha"]},
-    "subject-b":{"actor":"lead","role":"leader","enabled":true,"projects":["alpha"]}
+    "subject-b":{"actor":"lead","role":"leader","enabled":true,"projects":["alpha"]},
+    "subject-c":{"actor":"dev","role":"worker","enabled":true,"projects":["alpha"]}
   },
-  "projects":{"alpha":{"name":"测试项目","enabled":true,"leader":"lead","members":["lead"]}}
+  "projects":{"alpha":{"name":"测试项目","enabled":true,"leader":"lead","members":["lead","dev"]}}
 }
 ```
 
@@ -77,7 +92,7 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 
 ## 账号管理页面 · #241
 
-使用上述两项配置启动独立服务，管理员登录后进入账号管理。Leader 和普通成员仅看到本人登录状态。已授权页面每 30 秒复查一次权限，服务端在每次读写时独立校验。撤权后已经显示的数据可能短暂可见。
+使用上述两项配置启动独立服务，管理员登录后进入账号管理。Leader 和 Worker 按下文的角色表显示只读入口。已授权页面每 30 秒复查一次权限，服务端在每次读写时独立校验。撤权后已经显示的数据可能短暂可见。
 
 1. 点击「登记账号」，填写独立测试 ID、显示名、平台标识和平台账号 ID。核对目标与影响后确认，取消不会写入。
 2. 搜索账号，选择「暂停」。确认后核对「暂停中」和「最近操作」中的版本、操作者及事件 ID。完成暂停与退役须按上节独立对账。暂停完成后可恢复或退役。
