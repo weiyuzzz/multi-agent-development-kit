@@ -1,3 +1,4 @@
+import { ProjectAdmin } from "./ProjectAdmin";
 import { useEffect, useRef, useState } from "react";
 import {
     Activity,
@@ -182,6 +183,7 @@ function Editor({
 }
 
 export function AccountAdmin({ name, csrf, logout, leaving, error }: Props) {
+    const [projects, setProjects] = useState(false);
     const [data, setData] = useState<Snapshot>();
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(true);
@@ -322,131 +324,184 @@ export function AccountAdmin({ name, csrf, logout, leaving, error }: Props) {
                 </div>
             </div>
             <div className="ac-wrap">
-                <div className="ac-line">
-                    <div>
-                        <div className="ac-caption">
-                            <ShieldCheck />
-                            全局管理员
-                        </div>
-                        <h1>账号管理</h1>
-                    </div>
-                    <div className="ac-tools">
-                        <button onClick={reload} disabled={busy || leaving}>
-                            <RefreshCw />
-                            刷新
-                        </button>
-                        <button
-                            className="ac-primary"
-                            disabled={busy || leaving || !data}
-                            onClick={() => setEdit(true)}
-                        >
-                            <Plus />
-                            登记账号
-                        </button>
-                    </div>
+                <div role="navigation" aria-label="管理范围" className="pr-nav">
+                    <button
+                        disabled={busy || leaving}
+                        aria-pressed={!projects}
+                        onClick={() => {
+                            if (projects) {
+                                setProjects(false);
+                                reload();
+                            }
+                        }}
+                    >
+                        账号
+                    </button>
+                    <button
+                        disabled={busy || leaving}
+                        aria-pressed={projects}
+                        onClick={() => {
+                            setData(undefined);
+                            setProjects(true);
+                        }}
+                    >
+                        项目
+                    </button>
                 </div>
-                <p>
-                    仅管理隔离账号。此处的操作不会改变真实 Worker、派单或租约。
-                </p>
                 {error && <p role="alert">{error}</p>}
-                <div role="status">{busy ? "正在核对记录…" : message}</div>
-                {data && (
-                    <div className="ac-grid">
-                        <div className="ac-panel">
-                            <div className="ac-line">
-                                <h2>
-                                    <Users />
-                                    账号列表{" "}
-                                    <small>{data.accounts.length}</small>
-                                </h2>
-                                <label className="ac-search">
-                                    <Search />
-                                    <input
-                                        aria-label="搜索账号"
-                                        placeholder="搜索名称、平台或 ID"
-                                        value={search}
-                                        onChange={(e) =>
-                                            setSearch(e.target.value)
-                                        }
-                                    />
-                                </label>
-                            </div>
-                            {!rows?.length && (
-                                <p className="ac-empty">
-                                    {data.accounts.length
-                                        ? "没有匹配的账号"
-                                        : "暂无账号，点击「登记账号」开始。"}
-                                </p>
-                            )}
-                            {rows?.map((a) => (
-                                <div className="ac-row" key={a.account_id}>
-                                    <div>
-                                        <b>{a.username}</b>
-                                        <small>{a.account_id}</small>
-                                    </div>
-                                    <div>
-                                        {a.platform}
-                                        <small>{a.platform_account_id}</small>
-                                    </div>
-                                    <span className={"ac-state " + a.status}>
-                                        {statusNames[a.status]}
-                                    </span>
-                                    <div className="ac-tools">
-                                        {actions[a.status].map((action) => (
-                                            <button
-                                                disabled={busy || leaving}
-                                                key={action}
-                                                onClick={() => {
-                                                    setChoice({
-                                                        action,
-                                                        row: a,
-                                                    });
-                                                    setEdit(true);
-                                                }}
-                                            >
-                                                {verbs[action]}
-                                            </button>
-                                        ))}
-                                    </div>
+                {projects ? (
+                    <ProjectAdmin csrf={csrf} leaving={leaving} />
+                ) : (
+                    <>
+                        <div className="ac-line">
+                            <div>
+                                <div className="ac-caption">
+                                    <ShieldCheck />
+                                    全局管理员
                                 </div>
-                            ))}
-                        </div>
-                        <div className="ac-panel">
-                            <div className="ac-line">
-                                <h2>
-                                    <Activity />
-                                    最近操作
-                                </h2>
-                                <small>版本 v{data.version}</small>
+                                <h1>账号管理</h1>
                             </div>
-                            {!data.audit.length && (
-                                <p className="ac-empty">暂无变更记录</p>
-                            )}
-                            {data.audit.map((a) => (
-                                <details key={a.id}>
-                                    <summary>
-                                        {verbs[a.action]} · {a.account_id}
-                                        <small>
-                                            v{a.version} · {a.actor} ·{" "}
-                                            {new Date(a.time).toLocaleString(
-                                                "zh-CN",
-                                            )}
-                                        </small>
-                                    </summary>
-                                    <small>事件 ID　{a.id}</small>
-                                </details>
-                            ))}
+                            <div className="ac-tools">
+                                <button
+                                    onClick={reload}
+                                    disabled={busy || leaving}
+                                >
+                                    <RefreshCw />
+                                    刷新
+                                </button>
+                                <button
+                                    className="ac-primary"
+                                    disabled={busy || leaving || !data}
+                                    onClick={() => setEdit(true)}
+                                >
+                                    <Plus />
+                                    登记账号
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                )}
-                {edit && (
-                    <Editor
-                        row={choice}
-                        close={close}
-                        stage={setChoice}
-                        submit={apply}
-                    />
-                )}
+                        <p>
+                            仅管理隔离账号。此处的操作不会改变真实
+                            Worker、派单或租约。
+                        </p>
+
+                        <div role="status">
+                            {busy ? "正在核对记录…" : message}
+                        </div>
+                        {data && (
+                            <div className="ac-grid">
+                                <div className="ac-panel">
+                                    <div className="ac-line">
+                                        <h2>
+                                            <Users />
+                                            账号列表{" "}
+                                            <small>
+                                                {data.accounts.length}
+                                            </small>
+                                        </h2>
+                                        <label className="ac-search">
+                                            <Search />
+                                            <input
+                                                aria-label="搜索账号"
+                                                placeholder="搜索名称、平台或 ID"
+                                                value={search}
+                                                onChange={(e) =>
+                                                    setSearch(e.target.value)
+                                                }
+                                            />
+                                        </label>
+                                    </div>
+                                    {!rows?.length && (
+                                        <p className="ac-empty">
+                                            {data.accounts.length
+                                                ? "没有匹配的账号"
+                                                : "暂无账号，点击「登记账号」开始。"}
+                                        </p>
+                                    )}
+                                    {rows?.map((a) => (
+                                        <div
+                                            className="ac-row"
+                                            key={a.account_id}
+                                        >
+                                            <div>
+                                                <b>{a.username}</b>
+                                                <small>{a.account_id}</small>
+                                            </div>
+                                            <div>
+                                                {a.platform}
+                                                <small>
+                                                    {a.platform_account_id}
+                                                </small>
+                                            </div>
+                                            <span
+                                                className={
+                                                    "ac-state " + a.status
+                                                }
+                                            >
+                                                {statusNames[a.status]}
+                                            </span>
+                                            <div className="ac-tools">
+                                                {actions[a.status].map(
+                                                    (action) => (
+                                                        <button
+                                                            disabled={
+                                                                busy || leaving
+                                                            }
+                                                            key={action}
+                                                            onClick={() => {
+                                                                setChoice({
+                                                                    action,
+                                                                    row: a,
+                                                                });
+                                                                setEdit(true);
+                                                            }}
+                                                        >
+                                                            {verbs[action]}
+                                                        </button>
+                                                    ),
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="ac-panel">
+                                    <div className="ac-line">
+                                        <h2>
+                                            <Activity />
+                                            最近操作
+                                        </h2>
+                                        <small>版本 v{data.version}</small>
+                                    </div>
+                                    {!data.audit.length && (
+                                        <p className="ac-empty">暂无变更记录</p>
+                                    )}
+                                    {data.audit.map((a) => (
+                                        <details key={a.id}>
+                                            <summary>
+                                                {verbs[a.action]} ·{" "}
+                                                {a.account_id}
+                                                <small>
+                                                    v{a.version} · {a.actor} ·{" "}
+                                                    {new Date(
+                                                        a.time,
+                                                    ).toLocaleString("zh-CN")}
+                                                </small>
+                                            </summary>
+                                            <small>事件 ID　{a.id}</small>
+                                        </details>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        {edit && (
+                            <Editor
+                                row={choice}
+                                close={close}
+                                stage={setChoice}
+                                submit={apply}
+                            />
+                        )}
+                    </>
+                )}{" "}
             </div>
         </div>
     );
