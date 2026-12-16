@@ -41,6 +41,7 @@ def main():
         or args.pilot_accounts.resolve().is_relative_to(args.dist.resolve())
         or args.policy.resolve().is_relative_to(args.pilot_accounts.resolve())
         or (args.pilot_accounts / "accounts.jsonl").is_symlink()
+        or (args.pilot_accounts / "projects.jsonl").is_symlink()
     ):
         parser.error("Use a separate private pilot directory and --policy")
     env = os.environ

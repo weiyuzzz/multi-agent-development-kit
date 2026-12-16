@@ -85,3 +85,11 @@ python -m madk_core.web_login --dist web/dist/login --port 9045
 4. 使用完毕退出 MADK。停用隔离账号目录参数并重启服务即可隐藏入口。
 
 [桌面 1280px](accounts-1280.png) · [手机 390px](accounts-390.png) 均来自本机 HTTPS、模拟身份源、临时目录和虚构测试账号。
+
+## 隔离项目登记 · #238
+
+开启 --pilot-accounts 也启用同目录的 projects.jsonl。仅全局管理员可管理这份独立的测试目录。它不修改 --policy 中的项目、登录授权或真实 GitHub 数据。每个目录仅供一个服务进程使用。
+
+GET /api/registry 返回项目、全局版本和最近 20 条前后对照。POST 使用与账号相同的同源和 CSRF 校验，按[项目命令](../../schemas/web-access/project-command.schema.json)提交 create 或 configure。每个项目绑定 1 至 4 个 owner/repo，忽略仓库名大小写并拒绝重复。请求上限 1024 字节。409 后重新读取再确认，503 时停写检查日志。成功事件按[事件格式](../../schemas/event.schema.json)保存，payload.command 保存原命令。
+
+GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定的引用，如 org/web#7 和 org/core#7。不会访问 GitHub 或验证 Issue 是否存在。

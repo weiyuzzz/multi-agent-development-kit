@@ -16,6 +16,7 @@ from flask import Flask, abort, jsonify, redirect, request, send_from_directory
 from .access import install_access, resolve
 from .accounts import install_accounts
 from .oidc import Flow, https_url
+from .registry import Registry, install_registry
 
 SESSION = "__Host-madk-web"
 PENDING = "__Host-madk-login"
@@ -87,7 +88,10 @@ def create_app(
             request.headers.get("Origin") != origin
             or request.content_type != "application/json"
             or request.args
-            or (request.endpoint != "accounts_api" and request.get_data() != b"{}")
+            or (
+                request.endpoint not in ("accounts_api", "catalogue")
+                and request.get_data() != b"{}"
+            )
         ):
             abort(403)
 
@@ -207,6 +211,7 @@ def create_app(
     install_access(app, authorize, journal is not None)
     if journal is not None:
         install_accounts(app, authorize, journal)
+        install_registry(app, authorize, Registry(journal.directory))
 
     @app.get("/auth/session")
     def session():
