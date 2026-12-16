@@ -165,3 +165,71 @@ test("Leader 交接确认和审计，撤权清除成员详情", async ({ page })
     await expect(page.locator(".pr-member, details")).toHaveCount(0);
     expect(writes).toBe(1);
 });
+
+test("已有 Issue 导入与首次派单演练分开确认，建议不升级为正式优先级", async ({
+    page,
+}) => {
+    const writes: string[] = [];
+    await page.route("**/api/registry", (r) => r.fulfill({ json: base }));
+    const issue = {
+        ref: "org/web#7",
+        labels: ["type:bug"],
+        points: 3,
+        title: "保留优先级",
+        priority: "P3",
+        suggestion: null,
+    };
+    await page.route("**/api/intake/demo", (r) => {
+        if (r.request().method() === "POST") {
+            const body = r.request().postDataJSON();
+            expect(body.digest).toBe("sample");
+            expect(body.ref).toBe(writes.length ? issue.ref : null);
+            writes.push(body.action);
+            return r.fulfill({ json: { event: body.action } });
+        }
+        return r.fulfill({
+            json: {
+                mode: "isolated",
+                version: 1,
+                digest: "sample",
+                leader: "first",
+                active: true,
+                issues: [
+                    issue,
+                    {
+                        ...issue,
+                        ref: "org/api#7",
+                        title: "缺少优先级",
+                        priority: null,
+                        suggestion: "P1",
+                    },
+                ],
+                records: writes.map((action) => ({
+                    event: action,
+                    action,
+                    actor: "owner",
+                    ref: action === "import" ? null : issue.ref,
+                    time: "2026-01-01T00:00:00Z",
+                })),
+            },
+        });
+    });
+    await start(page);
+    const panel = page.locator(".intake");
+    const click = (name: string) =>
+        panel.getByRole("button", { name, exact: true }).click();
+    await click("预览清单");
+    await expect(panel).toContainText("P3");
+    await expect(panel).toContainText("P1");
+    await click("导入清单");
+    expect(writes).toEqual([]);
+    await click("确认导入");
+    await click("核对首次派单");
+    await click("取消");
+    expect(writes).toEqual(["import"]);
+    await click("核对首次派单");
+    await click("确认演练");
+    await expect(panel).toContainText("已确认演练");
+    await expect(panel.getByText("核对首次派单")).toHaveCount(0);
+    expect(writes).toEqual(["import", "confirm"]);
+});

@@ -127,3 +127,12 @@ GET /api/registry/项目ID/issues/所有者/仓库名/编号 仅解析已绑定�
 按账号筛选后分别核对租约、来源、置信度、观测时间和同步时间。页面时间使用浏览器本地时区。点击刷新重新判断时效，试点以 15 分钟为阈值，未来时间、冲突和缺失单独显示。离线或过期仍保留已知租约。缺少记录不能推断空闲。存在待恢复批次时暂停展示，完成 recover 后刷新。只读取隔离同步结果，不查询平台或分配执行权。
 
 [两个项目的共享账号](usage.png) 来自本机 HTTPS 与 registry-sync 合成样例。
+
+## 已有 Issue 与首次派单演练 · #245
+
+1. 管理员在隔离目录登记项目并绑定仓库。由运维将[示例](issues.example.json)按[输入格式](../../schemas/web-access/issue-input.schema.json)保存到试点目录的 issues.json。示例项目 atlas 绑定 example/atlas-api 和 example/atlas-web。仅使用脱敏的开放 Issue 清单，每个项目最多 500 项，整个文件不超过 4 MB。
+2. 进入「项目」，选择目标并点击「预览清单」。核对标签、Fibonacci 点数和所有者优先级。priority 字段与 priority:P0 至 priority:P3 标签冲突时停止导入。缺少明确值时，type:bug 建议 P1，其他建议 P2。建议不参与正式排序。不同仓库同号独立，重复引用或未绑定仓库拒绝导入。
+3. 点击「导入清单」并确认。已指定可用 Leader 且优先级明确的 Issue 可单独点击「核对首次派单」。确认前可取消。确认只记录一次隔离演练，未连接执行器，任何阶段均不创建派单、预留或租约。
+4. 重新预览核对事件 ID。GET /api/intake/项目ID 读取当前来源及对应记录，POST 使用同源 CSRF，提交 action、digest 和 ref。导入时 ref 为 null。源清单或该项目版本变化时，旧摘要不能继续确认，须重新预览和导入。历史[事件](../../schemas/event.schema.json)保留在 imports.jsonl，含[导入快照或确认记录](../../schemas/web-access/import-payload.schema.json)。页面依赖来源文件，历史快照仅供离线复核。
+
+本机 HTTPS 模拟身份源和示例文件的[桌面截图](import-1280.png)与[手机截图](import-390.png)。

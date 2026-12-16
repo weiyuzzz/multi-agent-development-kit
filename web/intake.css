@@ -1,0 +1,22 @@
+.intake {
+    padding-bottom: 18px;
+}
+.issue-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    border-top: 1px solid var(--line);
+    padding: 16px 0;
+}
+.intake > small {
+    margin-bottom: 12px;
+}
+@media (max-width: 900px) {
+    .issue-preview {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .issue-preview button {
+        justify-self: start;
+    }
+}
