@@ -13,7 +13,8 @@ from .test_web_login import HEADERS, ORIGIN
 @pytest.mark.parametrize(
     "identity,scope,ok", [(42, "", True), (43, "", False), (42, "repo", False), (True, "", False)]
 )
-def test_github_identity(tmp_path, monkeypatch, identity, scope, ok):
+@pytest.mark.parametrize("issuer", ["https://github.com/login/oauth", "https://github.com"])
+def test_github_identity(tmp_path, monkeypatch, identity, scope, ok, issuer):
     provider = github_login.GitHubLogin("client", secrets.token_urlsafe())
     client = create_app(ORIGIN, provider, {"42": "Owner"}, tmp_path).test_client()
     start = client.post("/auth/login", headers=HEADERS, json={}).json["location"]
@@ -32,8 +33,12 @@ def test_github_identity(tmp_path, monkeypatch, identity, scope, ok):
 
     monkeypatch.setattr(github_login, "_fetch", fetch)
     callback = "/auth/callback?" + urlencode(
-        {"state": query["state"][0], "code": secrets.token_urlsafe()}
+        {"state": query["state"][0], "code": secrets.token_urlsafe(), "iss": issuer}
     )
+    if issuer == "https://github.com":
+        assert client.get(callback).location == "/login?failed=1"
+        assert calls == []
+        return
     assert client.get(callback).location == ("/login" if ok else "/login?failed=1")
     assert client.get("/auth/session").status_code == (200 if ok else 401)
     assert calls == ["https://github.com/login/oauth/access_token"] + (

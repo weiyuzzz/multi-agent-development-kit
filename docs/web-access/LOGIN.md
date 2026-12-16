@@ -9,7 +9,7 @@
 启动参数 `--github-login` 选择独立的 GitHub OAuth App。默认仍为 OIDC。两种方式不能同时生效。要求签名 MFA 声明的部署继续使用 OIDC，GitHub 登录与 `--require-mfa` 同时配置会停止启动。
 
 1. 在 GitHub 的 Developer settings → OAuth Apps 注册专用登录应用。Homepage URL 填工作台 HTTPS 来源，Authorization callback URL 为同一来源加 `/auth/callback`。本机示例为 `https://localhost:9643` 和 `https://localhost:9643/auth/callback`。先部署浏览器信任的本机 HTTPS 证书。
-2. 服务进程单独注入 `MADK_GITHUB_CLIENT_ID`、`MADK_GITHUB_CLIENT_SECRET`、`MADK_WEB_ORIGIN` 和 `MADK_WEB_SUBJECTS`。主体键使用十进制 GitHub 用户 ID 字符串。策略 issuer 为 `https://github.com`，管理员必须显式列入策略。不得根据用户名、仓库所有权或首次登录自动授权。
+2. 服务进程单独注入 `MADK_GITHUB_CLIENT_ID`、`MADK_GITHUB_CLIENT_SECRET`、`MADK_WEB_ORIGIN` 和 `MADK_WEB_SUBJECTS`。主体键使用十进制 GitHub 用户 ID 字符串。策略 issuer 为 `https://github.com/login/oauth`，管理员必须显式列入策略。不得根据用户名、仓库所有权或首次登录自动授权。
 3. 按下文准备独立策略与试点目录，运行 `python -m madk_core.web_login --github-login --check --policy "$PolicyFile" --pilot-accounts "$PilotDir"`。该模式仅核对本地配置，不联系 GitHub。去掉 `--check` 后，使用登录页的“使用组织账号登录”入口。回调校验 state 和 PKCE，通过用户接口读取数字 ID，拒绝额外 OAuth scope。服务不保存 GitHub 访问令牌。退出 MADK 只结束本地会话。仓库安装授权、撤销 OAuth 应用和停用 MADK 主体需要分别处理。
 4. 一人管理多个执行账号时，只需一个管理主体。按独立的执行账号标识登记账号，不能将共用的 GitHub ID 用作多个 Codex 账号的平台标识。设备或进程数量不代表账号数量。在每个项目分别添加成员，由管理员显式指定 Leader。某项目的 Leader 不自动成为另一项目的 Leader。项目成员登记不产生后台登录权限，也不启动执行服务。
 

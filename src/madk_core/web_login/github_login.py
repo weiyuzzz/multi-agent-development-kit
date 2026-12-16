@@ -12,7 +12,7 @@ from .oidc import _fetch
 class GitHubLogin:
     client_id: str
     secret: str = field(repr=False)
-    issuer = "https://github.com"
+    issuer = "https://github.com/login/oauth"
 
     def __post_init__(self):
         if not self.client_id.strip() or not self.secret.strip():
@@ -28,11 +28,11 @@ class GitHubLogin:
             "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
             "code_challenge_method": "S256",
         }
-        return self.issuer + "/login/oauth/authorize?" + urlencode(params)
+        return self.issuer + "/authorize?" + urlencode(params)
 
     def identify(self, callback, flow, code):
         result = _fetch(
-            self.issuer + "/login/oauth/access_token",
+            self.issuer + "/access_token",
             headers={"Accept": "application/json"},
             data={
                 "client_id": self.client_id,
