@@ -11,10 +11,11 @@ from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, jsonify, redirect, request, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 
 from .access import install_access, resolve
 from .accounts import install_accounts
+from .audit import AccessLog, install_audit
 from .oidc import Flow, https_url
 from .registry import Registry, install_registry
 
@@ -28,6 +29,7 @@ COOKIE = {"secure": True, "httponly": True, "samesite": "Lax", "path": "/"}
 class Identity:
     name: str
     subject: str
+    actor: str | None
     revision: str | None
     issued: float
     seen: float
@@ -59,6 +61,7 @@ def create_app(
     csrf_key = secrets.token_bytes(32)
     pending = {}
     sessions = {}
+    log = AccessLog(journal.directory) if journal is not None else None
     attempts = deque()
 
     def cookie(name):
@@ -89,7 +92,7 @@ def create_app(
             or request.content_type != "application/json"
             or request.args
             or (
-                request.endpoint not in ("accounts_api", "catalogue")
+                request.endpoint not in ("accounts_api", "catalogue", "access_log")
                 and request.get_data() != b"{}"
             )
         ):
@@ -176,8 +179,16 @@ def create_app(
             sessions.pop(cookie(SESSION), None)
             token = secrets.token_urlsafe(32)
             grant = resolve(policy, subject)
+            if grant and log and log.blocked(grant.actor):
+                log.record(grant.actor, "blocked_login", 403)
+                return failure
             sessions[_digest(token)] = Identity(
-                name, subject, grant.revision if grant else None, now, now
+                name,
+                subject,
+                grant.actor if grant else None,
+                grant.revision if grant else None,
+                now,
+                now,
             )
         response = redirect("/login", 303)
         response.delete_cookie(PENDING, **COOKIE)
@@ -194,10 +205,12 @@ def create_app(
             item = sessions.get(key)
             if not item:
                 abort(401)
+            g.actor = item.actor
             grant = resolve(policy, item.subject)
             if item.revision is None:
                 abort(403)
-            if not grant or grant.revision != item.revision:
+            if not grant or grant.revision != item.revision or (log and log.blocked(grant.actor)):
+                g.reason = "authorization_changed"
                 sessions.pop(key, None)
                 abort(403)
             if request.args or (admin and grant.role != "admin"):
@@ -210,6 +223,7 @@ def create_app(
 
     install_access(app, authorize, journal is not None)
     if journal is not None:
+        install_audit(app, authorize, log, sessions)
         registry = Registry(journal.directory)
         install_accounts(app, authorize, journal, registry)
         install_registry(app, authorize, registry)
