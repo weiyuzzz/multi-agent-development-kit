@@ -154,7 +154,7 @@ class AccountJournal:
         return {"version": version, "event": event["event_id"]}
 
 
-def install_accounts(app, authorize, journal):
+def install_accounts(app, authorize, journal, registry):
     @app.route("/api/accounts", methods=["GET", "POST"])
     def accounts_api():
         with authorize(admin=True) as grant:
@@ -167,6 +167,13 @@ def install_accounts(app, authorize, journal):
                 except (ValueError, TypeError, RecursionError):
                     abort(400)
                 try:
+                    if command["action"] == "retire":
+                        projects, _ = registry.load()
+                        if any(
+                            command["account_id"] in p["members"].values()
+                            for p in projects.values()
+                        ):
+                            raise ReconciliationPending
                     return jsonify(journal.change(command, grant.actor))
                 except ReconciliationPending:
                     return jsonify(error="reconciliation"), 409

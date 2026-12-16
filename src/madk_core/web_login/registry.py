@@ -10,9 +10,11 @@ from flask import abort, jsonify, request
 from ..errors import ConflictError, MadkError
 from ..event_store import JsonlEventStore
 from .access import identifier, unique_keys
+from .accounts import AccountJournal
 
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
-FIELDS = {"create": {"name", "repos"}, "configure": {"name", "repos"}}
+MEMBER = {"add": {"agent", "account"}, "remove": {"agent"}, "leader": {"agent"}}
+FIELDS = {**MEMBER, "create": {"name", "repos"}, "configure": {"name", "repos"}}
 
 
 def validate(c):
@@ -25,6 +27,10 @@ def validate(c):
         or not identifier(c["project"])
     ):
         raise ValueError
+    if c["action"] in MEMBER:
+        if not all(identifier(c[k]) for k in MEMBER[c["action"]]):
+            raise ValueError
+        return
     name, repos = c["name"], c["repos"]
     if (
         not isinstance(name, str)
@@ -42,8 +48,24 @@ def validate(c):
 def transition(before, c):
     if (before is None) != (c["action"] == "create"):
         raise ConflictError
+    action = c["action"]
+    if action in MEMBER:
+        members = dict(before["members"])
+        leader = before["leader"]
+        agent = c["agent"]
+        if action == "add":
+            if agent in members:
+                raise ConflictError
+            members[agent] = c["account"]
+        elif agent not in members or agent == leader:
+            raise ConflictError
+        elif action == "leader":
+            leader = agent
+        else:
+            del members[agent]
+        return {**before, "members": members, "leader": leader}
     return {
-        **(before or {}),
+        **(before or {"members": {}, "leader": None}),
         "id": c["project"],
         "name": c["name"],
         "repos": [r.lower() for r in c["repos"]],
@@ -52,7 +74,19 @@ def transition(before, c):
 
 class Registry:
     def __init__(self, directory):
+        self.accounts = AccountJournal(directory)
         self.store = JsonlEventStore(directory / "projects.jsonl")
+
+    def roster(self):
+        return [
+            {
+                "account_id": a["account_id"],
+                "username": a["username"],
+                "status": a["status"],
+                "credential": "unknown",
+            }
+            for a in self.accounts.read()["accounts"]
+        ]
 
     def load(self):
         projects, audit = {}, []
@@ -93,7 +127,13 @@ class Registry:
         if c["version"] != len(audit):
             raise ConflictError
         key = c["project"]
-        transition(projects.get(key), c)
+        after = transition(projects.get(key), c)
+        if c["action"] in ("add", "leader"):
+            account = after["members"][c["agent"]]
+            if not any(
+                a["account_id"] == account and a["status"] == "active" for a in self.roster()
+            ):
+                raise ConflictError
         now = datetime.now(UTC).isoformat()
         event = uuid4().hex
         version = self.store.append(
@@ -144,6 +184,7 @@ def install_registry(app, authorize, registry):
                     return jsonify(project=project, issue_ref=f"{slug}#{number}")
                 return jsonify(
                     mode="isolated",
+                    accounts=registry.roster(),
                     projects=list(projects.values()),
                     version=len(audit),
                     audit=audit[-20:][::-1],
