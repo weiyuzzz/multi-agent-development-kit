@@ -1,3 +1,4 @@
+import { Usage } from "./Usage";
 import { AccountAdmin } from "./AccountAdmin";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, LogOut, ShieldCheck, RefreshCw } from "lucide-react";
@@ -23,6 +24,7 @@ function post(path: string, csrf?: string) {
 
 export function WebLogin() {
     const [user, setUser] = useState<Identity | null>(null);
+    const [leader, setLeader] = useState(false);
     const [admin, setAdmin] = useState(false);
     const [busy, setBusy] = useState(true);
     const [message, setMessage] = useState("");
@@ -36,6 +38,7 @@ export function WebLogin() {
             setOffline(false);
             setUser(null);
             setAdmin(false);
+            setLeader(false);
             setMessage("");
             const failed = new URLSearchParams(location.search).has("failed");
             if (failed) history.replaceState(null, "", location.pathname);
@@ -103,6 +106,7 @@ export function WebLogin() {
                     (granted && result.status === 403)
                 ) {
                     setAdmin(false);
+                    setLeader(false);
                     setUser(null);
                     setMessage("会话已到期或授权已变化，请重新登录。");
                     return;
@@ -110,12 +114,20 @@ export function WebLogin() {
                 granted ||= result.ok;
                 const access = result.ok ? await result.json() : null;
                 if (!controller.signal.aborted)
+                    setLeader(
+                        access?.role === "leader" &&
+                            access.usageEnabled === true,
+                    );
+                if (!controller.signal.aborted)
                     setAdmin(
                         access?.role === "admin" &&
                             access?.accountAdmin === true,
                     );
             } catch {
-                if (!controller.signal.aborted) setAdmin(false);
+                if (!controller.signal.aborted) {
+                    setAdmin(false);
+                    setLeader(false);
+                }
             }
             if (!controller.signal.aborted)
                 timer = window.setTimeout(check, 30000);
@@ -157,6 +169,21 @@ export function WebLogin() {
             setBusy(false);
         }
     }
+    if (user && leader)
+        return (
+            <div className="ac-page">
+                <div className="ac-wrap">
+                    <div className="ac-line">
+                        <b>{user.name} · 项目 Leader</b>
+                        <button disabled={busy} onClick={change}>
+                            退出 MADK
+                        </button>
+                    </div>
+                    {message && <p role="alert">{message}</p>}
+                    <Usage />
+                </div>
+            </div>
+        );
     if (user && admin)
         return (
             <AccountAdmin
