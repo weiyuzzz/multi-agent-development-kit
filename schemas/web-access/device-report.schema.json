@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data", "signature"],
+  "properties": {
+    "data": {"$ref":"local-status.schema.json","not":{"required":["sender"]}},
+    "signature": {"type":"string","pattern":"^[0-9a-f]{128}$"}
+  }
+}

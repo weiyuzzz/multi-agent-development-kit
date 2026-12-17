@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object",
+  "required":["id","time","actor","operation","status","target"],
+  "additionalProperties":false,
+  "properties":{
+    "id":{"type":"integer","minimum":1},
+    "time":{"type":"string","description":"UTC, YYYY-MM-DD HH:MM:SS"},
+    "actor":{"type":["string","null"]},
+    "operation":{"type":"string"},
+    "status":{"type":"integer","minimum":100,"maximum":599},
+    "target":{"type":["string","null"]}
+  }
+}

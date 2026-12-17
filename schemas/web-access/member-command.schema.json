@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "project",
+    "action",
+    "agent"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+    },
+    "action": {
+      "enum": [
+        "add",
+        "remove",
+        "leader"
+      ]
+    },
+    "agent": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+    },
+    "account": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+    }
+  },
+  "if": {
+    "properties": {
+      "action": {
+        "const": "add"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "account"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "account"
+      ]
+    }
+  }
+}

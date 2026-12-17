@@ -1,0 +1,31 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["action","digest","ref","leader","version","issues"],
+  "properties":{
+    "github":{
+      "if":{"properties":{"schema_version":{"const":"github-app/1.0"}}},
+      "then":{"required":["repository_id","installation_id"]},
+      "else":{"properties":{"repository_id":false,"installation_id":false}},
+      "type":"object","additionalProperties":false,
+      "required":["schema_version","repo","observed","pulls"],
+      "properties":{
+        "schema_version":{"enum":["github-public/1.0","github-app/1.0"]},
+        "installation_id":{"type":"integer","minimum":1},
+        "repository_id":{"type":"integer","minimum":1},
+        "repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$"},
+        "observed":{"type":"integer","minimum":1,"maximum":253402300799},
+        "pulls":{"type":"array","maxItems":500,"items":{"$ref":"issue-input.schema.json#/$defs/issue"}}
+      }
+    },
+    "action":{"enum":["import","confirm"]},
+    "digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "ref":{"type":["string","null"]},
+    "leader":{"type":["string","null"]},
+    "version":{"type":"integer","minimum":1},
+    "issues":{"type":"array","items":{"$ref":"issue-input.schema.json#/$defs/issue"}}
+  },
+  "if":{"properties":{"action":{"const":"confirm"}}},
+  "then":{"not":{"required":["github"]},"properties":{"issues":{"maxItems":0},"ref":{"type":"string"},"leader":{"type":"string"}}},
+  "else":{"if":{"not":{"required":["github"]}},"then":{"properties":{"issues":{"minItems":1}}},"properties":{"issues":{"maxItems":500},"ref":{"type":"null"}}}
+}
