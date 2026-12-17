@@ -50,31 +50,143 @@ type Project = {
 function stamp(s: string | null) {
     return s ? new Date(s).toLocaleString("zh-CN", { hour12: false }) : "缺失";
 }
+type Device = {
+    status: "online" | "lost" | "unconnected" | "unknown";
+    heartbeat: number | null;
+    execution: "active" | "completed" | "aborted" | "unknown";
+    checked: number | null;
+    windows: Record<string, { remaining: number; reset: number }>;
+    unconnected: string[];
+};
+function localTime(seconds: number | null) {
+    return seconds
+        ? new Date(seconds * 1000).toLocaleString("zh-CN", {
+              month: "numeric",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: false,
+          })
+        : "暂无";
+}
+function LocalDevice({ device: d }: { device: Device }) {
+    const status = {
+        online: "在线",
+        lost: "心跳中断",
+        unconnected: "未接入",
+        unknown: "未知",
+    };
+    const activity = {
+        active: "任务进行中",
+        completed: "上次任务已完成",
+        aborted: "上次任务已中止",
+        unknown: "未知",
+    };
+    return (
+        <section className="local-device" aria-label="设备与 Codex">
+            <h2>设备与 Codex</h2>
+            <div className="local-stats">
+                <div>
+                    本机<strong>{status[d.status]}</strong>
+                    <small>心跳 {localTime(d.heartbeat)}</small>
+                </div>
+                <div>
+                    观测会话<strong>{activity[d.execution]}</strong>
+                    <small>仅当前接入的会话</small>
+                </div>
+                {["300", "10080"].map((k) => {
+                    const q = d.windows[k];
+                    return (
+                        <div key={k}>
+                            {k === "300" ? "5 小时" : "每周"}剩余
+                            <strong>{q ? q.remaining + "%" : "未知"}</strong>
+                            <small>
+                                {q
+                                    ? "重置 " + localTime(q.reset)
+                                    : "暂无有效读数"}
+                            </small>
+                        </div>
+                    );
+                })}
+            </div>
+            <p>
+                本机 Codex CLI · 最近读取 {localTime(d.checked)} · 每 3
+                分钟更新额度。未关联账号池，不参与派单。
+            </p>
+            <p>
+                其他设备
+                {d.unconnected.length
+                    ? "（" + d.unconnected.join("、") + "）"
+                    : ""}{" "}
+                · 未接入
+            </p>
+        </section>
+    );
+}
 export function Usage() {
+    const [device, setDevice] = useState<Device>();
     const [projects, setProjects] = useState<Project[]>();
     const [filter, setFilter] = useState("");
     const [refresh, reload] = useState(0);
     const [error, setError] = useState(false);
     useEffect(() => {
         const controller = new AbortController();
-        setProjects(undefined);
-        setError(false);
-        fetch("/api/usage", {
-            signal: controller.signal,
-            cache: "no-store",
-            redirect: "error",
-        })
-            .then(async (r) => {
-                if (!r.ok) throw Error();
-                const data = await r.json();
-                if (data.mode !== "isolated" || !Array.isArray(data.projects))
-                    throw Error();
-                if (!controller.signal.aborted) setProjects(data.projects);
+        let timer: number;
+        let disposed = false;
+        const resume = () => {
+            if (!document.hidden) reload((v) => v + 1);
+            else {
+                setDevice(undefined);
+                controller.abort();
+            }
+        };
+        document.addEventListener("visibilitychange", resume);
+        const read = () => {
+            if (document.hidden) return;
+            const timeout = window.setTimeout(() => controller.abort(), 10000);
+            fetch("/api/usage", {
+                signal: controller.signal,
+                cache: "no-store",
+                redirect: "error",
             })
-            .catch(() => {
-                if (!controller.signal.aborted) setError(true);
-            });
-        return () => controller.abort();
+                .then(async (r) => {
+                    if (!r.ok) throw Error();
+                    const data = await r.json();
+                    if (
+                        data.mode !== "isolated" ||
+                        !Array.isArray(data.projects)
+                    )
+                        throw Error();
+                    if (!controller.signal.aborted) {
+                        setDevice(data.devices);
+                        setProjects(data.projects);
+                        setError(false);
+                    }
+                })
+                .catch(() => {
+                    if (!disposed) {
+                        setDevice(undefined);
+                        setProjects(undefined);
+                        setError(true);
+                    }
+                })
+                .finally(() => {
+                    window.clearTimeout(timeout);
+                    if (!disposed)
+                        timer = window.setTimeout(
+                            () => reload((v) => v + 1),
+                            15000,
+                        );
+                });
+        };
+        read();
+        return () => {
+            disposed = true;
+            document.removeEventListener("visibilitychange", resume);
+            window.clearTimeout(timer);
+            controller.abort();
+        };
     }, [refresh]);
     const ids = Array.from(
         new Set(projects?.flatMap((p) => p.accounts.map((a) => a.id))),
@@ -89,6 +201,7 @@ export function Usage() {
                     刷新记录
                 </button>
             </div>
+            {device && <LocalDevice device={device} />}
             <p>
                 仅显示授权项目的隔离记录。超过 15
                 分钟标为过期，缺少记录不能证明租约已释放。共享额度请勿相加。

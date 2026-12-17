@@ -49,6 +49,8 @@ def view(sync, project, now):
 
 
 def install_usage(app, authorize, root):
+    from .local_status import devices
+
     @app.get("/api/usage")
     def usage():
         with authorize() as grant:
@@ -63,7 +65,13 @@ def install_usage(app, authorize, root):
                 sync = RegistrySync(root) if files[0].is_file() and grant.projects else None
                 now = datetime.now(UTC)
                 return jsonify(
-                    mode="isolated", projects=[view(sync, p, now) for p in grant.projects]
+                    mode="isolated",
+                    projects=[view(sync, p, now) for p in grant.projects],
+                    **(
+                        {"devices": devices(root.parent, now.timestamp())}
+                        if grant.role == "admin"
+                        else {}
+                    ),
                 )
             except (OSError, ValueError, TypeError, KeyError, PendingSyncError):
                 return jsonify(error="unavailable"), 503

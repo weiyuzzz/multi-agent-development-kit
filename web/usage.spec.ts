@@ -70,3 +70,58 @@ test("Leader 按账号核对隔离租约，过期零值及撤权", async ({ page
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page.getByText(/lease-one/)).toHaveCount(0);
 });
+
+test("本机额度为零、未接入设备与心跳中断", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.route("**/auth/session", (r) =>
+        r.fulfill({
+            json: {
+                authenticated: true,
+                name: "甲",
+                csrf: "fixture",
+                expiresIn: 600,
+            },
+        }),
+    );
+    await page.route("**/api/access", (r) =>
+        r.fulfill({
+            json: {
+                role: "admin",
+                usageEnabled: true,
+                workspaceEnabled: true,
+                accountAdmin: true,
+                projects: [],
+            },
+        }),
+    );
+
+    let lost = false;
+    await page.route("**/api/usage", (r) =>
+        r.fulfill({
+            json: {
+                mode: "isolated",
+                projects: [],
+                devices: {
+                    heartbeat: 1234567890,
+                    status: lost ? "lost" : "online",
+                    execution: lost ? "unknown" : "active",
+                    checked: null,
+                    windows: lost
+                        ? {}
+                        : { "300": { remaining: 0, reset: 1888888888 } },
+                    unconnected: ["cloud-01"],
+                },
+            },
+        }),
+    );
+    await page.goto("/login/");
+    await page.getByRole("button", { name: "占用与额度" }).click();
+    const view = page.locator(".local-device");
+    await expect(view).toContainText("任务进行中");
+    await expect(view).toContainText("0%");
+    await expect(view).toContainText("cloud-01");
+    lost = true;
+    await page.getByText("刷新记录").click();
+    await expect(view).toContainText("心跳中断");
+    await expect(view).not.toContainText("0%");
+});
