@@ -1,8 +1,11 @@
 """Admin-only local observation, independent of dispatch and account records."""
 
 import json
+import re
 
+from ..windows_monitor.relay import valid
 from .account_pool import AccountPool
+from .accounts import AccountJournal
 
 
 def observation(root, now):
@@ -38,6 +41,9 @@ def observation(root, now):
             and isinstance(data.get("windows"), dict)
         ):
             result["checked"] = checked
+            tag = data.get("identity")
+            if isinstance(tag, str) and re.fullmatch("[0-9a-f]{24}", tag):
+                result["identity"] = tag
             for key in ("300", "10080"):
                 window = data["windows"].get(key)
                 if not isinstance(window, dict):
@@ -56,10 +62,38 @@ def observation(root, now):
         return empty
 
 
+def sources(root, now):
+    rows = {"local": observation(root, now)}
+    base = root / "devices"
+    if base.is_dir() and not base.is_symlink():
+        for path in sorted(base.iterdir()):
+            if valid(path.name) and path.is_dir() and not path.is_symlink():
+                rows[path.name] = observation(path, now)
+    return rows
+
+
 def devices(root, now):
-    result = observation(root, now)
+    rows = sources(root, now)
     profiles, _ = AccountPool(root).load()
-    result["unconnected"] = sorted(
-        {p["binding"]["device"] for p in profiles.values() if "binding" in p}
-    )
+    active = {
+        a["account_id"] for a in AccountJournal(root).read()["accounts"] if a["status"] == "active"
+    }
+    unconnected = set()
+    for account, profile in profiles.items():
+        binding = profile.get("binding")
+        if not binding or account not in active:
+            continue
+        name = binding["device"]
+        if name not in rows:
+            unconnected.add(name)
+            continue
+        row = rows[name]
+        if binding.get("identity"):
+            if row.get("identity") == binding["identity"]:
+                row["account"] = account
+            elif row.get("identity"):
+                row.setdefault("otherAccounts", []).append(account)
+    result = rows.pop("local")
+    result["unconnected"] = sorted(unconnected)
+    result["remote"] = [{"device": name, **row} for name, row in rows.items()]
     return result

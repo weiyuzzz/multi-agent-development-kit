@@ -9,6 +9,8 @@
     "windows"
   ],
   "properties": {
+    "identity": {"type":["string","null"],"pattern":"^[0-9a-f]{24}$"},
+    "sender": {"type":"string","pattern":"^[0-9a-f]{64}$"},
     "heartbeat": {
       "type": "integer",
       "minimum": 1

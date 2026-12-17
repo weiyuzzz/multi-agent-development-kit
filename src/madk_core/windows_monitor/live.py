@@ -1,6 +1,7 @@
 """Local observation only. No Worker, prompts, network listener or assignments."""
 
 import argparse
+import hmac
 import json
 import os
 import re
@@ -9,10 +10,10 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from threading import Timer
 
 from ..local_usage import _session_file
+from .relay import atomic, seed, signed, valid
 
 EVENT = re.compile(
     rb'^\{"timestamp":"([^"]+)",(?:"ordinal":\d+,)?"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted|item_completed|token_count)"'
@@ -78,10 +79,20 @@ def windows(result):
     return out
 
 
-def limits():
+def identity(result, key):
+    account = result.get("account") or {}
+    email = account.get("email")
+    if account.get("type") != "chatgpt" or not isinstance(email, str) or not email.strip():
+        return None
+    return hmac.digest(key, b"madk-login-v1\0" + email.strip().casefold().encode(), "sha256").hex()[
+        :24
+    ]
+
+
+def limits(key):
     exe = shutil.which("codex")
     if not exe:
-        return {}
+        return None, {}
     allowed = {
         "USERPROFILE",
         "HOME",
@@ -107,10 +118,21 @@ def limits():
         timer = Timer(20, proc.kill)
         timer.start()
         try:
-            for i, method in enumerate(("initialize", "initialized", "account/rateLimits/read")):
+            before = None
+            for i, method in enumerate(
+                (
+                    "initialize",
+                    "initialized",
+                    "account/read",
+                    "account/rateLimits/read",
+                    "account/read",
+                )
+            ):
                 req = {"method": method}
                 if i == 0:
                     req["params"] = {"clientInfo": {"name": "madk_observer", "version": "1.0"}}
+                if method == "account/read":
+                    req["params"] = {"refreshToken": False}
                 if i != 1:
                     req["id"] = i
                 proc.stdin.write(json.dumps(req).encode() + b"\n")
@@ -121,12 +143,17 @@ def limits():
                     reply = json.loads(raw)
                     if reply.get("id") == i:
                         if "error" in reply:
-                            return {}
+                            return None, {}
                         if i == 2:
-                            return windows(reply["result"])
+                            before = identity(reply["result"], key)
+                        elif i == 3:
+                            quota = windows(reply["result"])
+                        elif i == 4:
+                            after = identity(reply["result"], key)
+                            return (after, quota) if after == before else (None, {})
                         break
                 else:
-                    return {}
+                    return None, {}
         finally:
             try:
                 proc.stdin.close()
@@ -135,16 +162,11 @@ def limits():
                 proc.kill()
             finally:
                 timer.cancel()
-    return {}
+    return None, {}
 
 
 def publish(root, data):
-    with NamedTemporaryFile(dir=root, delete=False) as tmp:
-        tmp.write(json.dumps(data).encode())
-    try:
-        os.replace(tmp.name, root / "local-status.json")
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)
+    atomic(root / "local-status.json", data)
 
 
 def main():
@@ -152,8 +174,21 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--until", type=int, help="Stop at this Unix timestamp")
+    parser.add_argument("--device")
+    parser.add_argument("--export", type=Path, help="Approved private sync directory")
     args = parser.parse_args()
+    if (args.export or args.device) and not (
+        args.export
+        and args.device
+        and valid(args.device)
+        and args.export.is_dir()
+        and not args.export.resolve().is_relative_to(args.directory.resolve())
+        and not args.directory.resolve().is_relative_to(args.export.resolve())
+    ):
+        parser.error("Supply a separate export directory and device alias")
     root = args.directory
+    key = seed(root)
+    tag = None
     path = selected()
     quota = {}
     checked = 0
@@ -162,7 +197,7 @@ def main():
     ):
         if not checked or not 0 <= time.time() - checked < 180:
             try:
-                quota = limits()
+                tag, quota = limits(key)
             except (
                 OSError,
                 ValueError,
@@ -171,21 +206,25 @@ def main():
                 KeyError,
                 subprocess.SubprocessError,
             ):
-                quota = {}
+                tag, quota = None, {}
             checked = int(time.time())
         try:
             state = execution(path, time.time())
         except (OSError, ValueError, OverflowError):
             state = "unknown"
-        publish(
-            root,
-            {
-                "heartbeat": int(time.time()),
-                "execution": state,
-                "checked": checked,
-                "windows": quota,
-            },
-        )
+        data = {
+            "heartbeat": int(time.time()),
+            "execution": state,
+            "checked": checked,
+            "windows": quota,
+            "identity": tag,
+        }
+        publish(root, data)
+        if args.export:
+            try:
+                atomic(args.export / (args.device + ".json"), signed(args.device, data, key))
+            except OSError:
+                print("Export unavailable", flush=True)
         if args.once:
             break
         time.sleep(15)

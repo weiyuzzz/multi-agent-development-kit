@@ -110,6 +110,19 @@ test("本机额度为零、未接入设备与心跳中断", async ({ page }) => 
                         ? {}
                         : { "300": { remaining: 0, reset: 1888888888 } },
                     unconnected: ["cloud-01"],
+                    remote: [
+                        {
+                            device: "pc-02",
+                            status: "online",
+                            execution: "completed",
+                            checked: null,
+                            heartbeat: 1234567890,
+                            windows: {},
+                            identity: "a".repeat(24),
+                            account: "plus-2",
+                            otherAccounts: ["plus-1"],
+                        },
+                    ],
                 },
             },
         }),
@@ -120,6 +133,9 @@ test("本机额度为零、未接入设备与心跳中断", async ({ page }) => 
     await expect(view).toContainText("任务进行中");
     await expect(view).toContainText("0%");
     await expect(view).toContainText("cloud-01");
+    await expect(view).toContainText("pc-02");
+    await expect(view).toContainText("账号 plus-2");
+    await expect(view).toContainText("当前登录与 plus-1 不同");
     lost = true;
     await page.getByText("刷新记录").click();
     await expect(view).toContainText("心跳中断");

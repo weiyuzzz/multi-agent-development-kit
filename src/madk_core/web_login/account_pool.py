@@ -1,5 +1,6 @@
 """Manual account inventory. Never creates device credentials or execution authority."""
 
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -19,7 +20,10 @@ def validate(command):
     if (
         not isinstance(action, str)
         or action not in FIELDS
-        or set(command) != COMMON | FIELDS[action]
+        or set(command)
+        != COMMON
+        | FIELDS[action]
+        | ({"identity"} if action == "bind" and "identity" in command else set())
         or not identifier(command["account_id"])
         or any(
             type(command[k]) is not int or command[k] < 0 for k in ("version", "accounts_version")
@@ -28,6 +32,11 @@ def validate(command):
         raise ValueError
     if action == "bind" and (
         command["location"] not in ("local", "cloud") or not identifier(command["device"])
+    ):
+        raise ValueError
+    if "identity" in command and (
+        not isinstance(command["identity"], str)
+        or not re.fullmatch("[0-9a-f]{24}", command["identity"])
     ):
         raise ValueError
     if action == "quota":
@@ -48,6 +57,14 @@ def update(profiles, command, stamp):
             raise ConflictError("Not bound")
         del row["binding"]
     else:
+        if "identity" in command:
+            values["identity"] = command["identity"]
+            if any(
+                k != command["account_id"]
+                and p.get("binding", {}).get("identity") == values["identity"]
+                for k, p in profiles.items()
+            ):
+                raise ConflictError("Login already bound")
         if row.get("binding") == values:
             raise ConflictError("Already bound")
         if any(
@@ -62,6 +79,7 @@ def update(profiles, command, stamp):
 
 class AccountPool:
     def __init__(self, directory):
+        self.directory = directory
         self.store = JsonlEventStore(directory / "account-pool.jsonl")
 
     def load(self):
@@ -127,6 +145,14 @@ class AccountPool:
             or (command["action"] == "bind" and statuses[key] != "active")
         ):
             raise ConflictError("Account state changed")
+        if "identity" in command:
+            from .local_status import sources
+
+            observed = sources(self.directory, datetime.now(UTC).timestamp())
+            if observed.get(command["device"], {}).get("identity") != command["identity"] or (
+                command["device"] == "local" and command["location"] != "local"
+            ):
+                raise ConflictError("Refresh the device observation")
         stamp = datetime.now(UTC).isoformat()
         update(profiles, command, stamp)
         event = uuid4().hex

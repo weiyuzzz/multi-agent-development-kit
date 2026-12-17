@@ -56,7 +56,12 @@ type Device = {
     execution: "active" | "completed" | "aborted" | "unknown";
     checked: number | null;
     windows: Record<string, { remaining: number; reset: number }>;
-    unconnected: string[];
+    device?: string;
+    identity?: string;
+    account?: string;
+    otherAccounts?: string[];
+    remote?: Device[];
+    unconnected?: string[];
 };
 function localTime(seconds: number | null) {
     return seconds
@@ -84,11 +89,29 @@ function LocalDevice({ device: d }: { device: Device }) {
         unknown: "未知",
     };
     return (
-        <section className="local-device" aria-label="设备与 Codex">
-            <h2>设备与 Codex</h2>
+        <div className="device-row">
+            <h3>
+                {d.device ?? "本机 · local"} ·{" "}
+                {d.account
+                    ? "账号 " + d.account
+                    : d.identity
+                      ? "待关联账号"
+                      : "未识别账号"}
+            </h3>
+            {d.identity && (
+                <small>
+                    登录标识 {d.identity} · {d.device ? "签名上报" : "本机实测"}
+                </small>
+            )}
+            {d.otherAccounts?.length ? (
+                <p>
+                    当前登录与 {d.otherAccounts.join("、")}{" "}
+                    不同，这些账号的额度未知。
+                </p>
+            ) : null}
             <div className="local-stats">
                 <div>
-                    本机<strong>{status[d.status]}</strong>
+                    设备<strong>{status[d.status]}</strong>
                     <small>心跳 {localTime(d.heartbeat)}</small>
                 </div>
                 <div>
@@ -111,16 +134,32 @@ function LocalDevice({ device: d }: { device: Device }) {
                 })}
             </div>
             <p>
-                本机 Codex CLI · 最近读取 {localTime(d.checked)} · 每 3
-                分钟更新额度。未关联账号池，不参与派单。
+                Codex CLI · 最近读取 {localTime(d.checked)} · 约每 3
+                分钟更新额度。
+                {d.identity && !d.account
+                    ? "请在账号页的“设备与额度”中确认关联。"
+                    : ""}
             </p>
+        </div>
+    );
+}
+function Fleet({ device }: { device: Device }) {
+    return (
+        <section className="local-device" aria-label="设备与 Codex">
+            <h2>设备与 Codex</h2>
             <p>
-                其他设备
-                {d.unconnected.length
-                    ? "（" + d.unconnected.join("、") + "）"
-                    : ""}{" "}
-                · 未接入
+                登录标识按采集实例区分。会话状态与 CLI
+                额度独立采集，不参与派单。
             </p>
+            <LocalDevice device={device} />
+            {device.remote?.map((row) => (
+                <LocalDevice key={row.device} device={row} />
+            ))}
+            {device.unconnected?.length ? (
+                <p>其他设备（{device.unconnected.join("、")}） · 未接入</p>
+            ) : !device.remote?.length ? (
+                <p>其他设备 · 未接入</p>
+            ) : null}
         </section>
     );
 }
@@ -201,7 +240,7 @@ export function Usage() {
                     刷新记录
                 </button>
             </div>
-            {device && <LocalDevice device={device} />}
+            {device && <Fleet device={device} />}
             <p>
                 仅显示授权项目的隔离记录。超过 15
                 分钟标为过期，缺少记录不能证明租约已释放。共享额度请勿相加。

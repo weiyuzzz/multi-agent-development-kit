@@ -54,3 +54,16 @@
         text-wrap: balance;
     }
 }
+
+.device-row {
+    padding: 16px 0 8px;
+    border-top: 1px solid var(--line);
+    margin-top: 12px;
+}
+.device-row h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+}
+.pool-dialog select {
+    max-width: 100%;
+}

@@ -14,7 +14,7 @@
   },
   "required":["account_id","version","accounts_version","action"],
   "oneOf":[
-    {"properties":{"action":{"const":"bind"},"device":{"$ref":"#/$defs/id"},"location":{"enum":["local","cloud"]}},"required":["device","location"]},
+    {"properties":{"action":{"const":"bind"},"device":{"$ref":"#/$defs/id"},"identity":{"type":"string","pattern":"^[0-9a-f]{24}$"},"location":{"enum":["local","cloud"]}},"required":["device","location"]},
     {"properties":{"action":{"const":"unbind"}}},
     {"properties":{"action":{"const":"quota"},"five_hour":{"$ref":"#/$defs/remaining"},"weekly":{"$ref":"#/$defs/remaining"}},"required":["five_hour","weekly"]}
   ],

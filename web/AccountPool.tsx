@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 type Location = "local" | "cloud";
-type Binding = { location: Location; device: string };
+type Binding = { location: Location; device: string; identity?: string };
 type Remaining = { five_hour: number | null; weekly: number | null };
 export type Profile = {
     binding?: Binding;
@@ -35,7 +35,13 @@ export const poolActions = {
 };
 export function describe(c: Change) {
     if (c.action === "unbind") return "解除设备绑定";
-    if (c.action === "bind") return locations[c.location] + " · " + c.device;
+    if (c.action === "bind")
+        return (
+            locations[c.location] +
+            " · " +
+            c.device +
+            (c.identity ? " · " + c.identity : "")
+        );
     return "5 小时 " + amount(c.five_hour) + " · 每周 " + amount(c.weekly);
 }
 export function ProfileInfo({ profile: p }: { profile?: Profile }) {
@@ -93,6 +99,42 @@ export function PoolEditor({
     const ref = useRef<HTMLDialogElement>(null);
     const [draft, setDraft] = useState<Change>();
     const binding = profile?.binding;
+    const [sources, setSources] = useState<
+        { device: string; identity: string; account?: string }[]
+    >([]);
+    const [alias, setAlias] = useState(binding?.device ?? "");
+    const [tag, setTag] = useState(binding?.identity ?? "");
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        if (!active) return;
+        const c = new AbortController();
+        fetch("/api/usage", {
+            signal: c.signal,
+            cache: "no-store",
+            redirect: "error",
+        })
+            .then(async (r) => {
+                if (!r.ok) throw Error();
+                const { devices } = await r.json();
+                if (!devices) return;
+                const rows = [
+                    { ...devices, device: "local" },
+                    ...(devices.remote ?? []),
+                ];
+                if (!c.signal.aborted)
+                    setSources(
+                        rows.filter(
+                            (row) =>
+                                row.identity &&
+                                (!row.account || row.account === id),
+                        ),
+                    );
+            })
+            .catch(() => {
+                if (!c.signal.aborted) setFailed(true);
+            });
+        return () => c.abort();
+    }, [active, id]);
     useEffect(() => {
         ref.current?.showModal();
     }, []);
@@ -135,6 +177,7 @@ export function PoolEditor({
                             const f = new FormData(e.currentTarget);
                             setDraft({
                                 action: "bind",
+                                ...(tag ? { identity: tag } : {}),
                                 device: String(f.get("device")),
                                 location: f.get("location") as Location,
                             });
@@ -162,10 +205,53 @@ export function PoolEditor({
                                 autoComplete="off"
                                 maxLength={64}
                                 pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}"
-                                defaultValue={binding?.device}
+                                value={alias}
+                                onChange={(e) => {
+                                    setAlias(e.target.value);
+                                    setTag("");
+                                }}
                                 placeholder="如 pc-01 或 cloud-01"
                             />
                         </label>
+                        <label>
+                            关联 Codex 登录（可选）
+                            <select
+                                value={tag}
+                                onChange={(e) => {
+                                    const next = e.target.value;
+                                    setTag(next);
+                                    const source = sources.find(
+                                        (row) => row.identity === next,
+                                    );
+                                    if (source) setAlias(source.device);
+                                }}
+                            >
+                                <option value="">
+                                    只登记设备，不关联实测额度
+                                </option>
+                                {tag &&
+                                    !sources.some(
+                                        (row) => row.identity === tag,
+                                    ) && (
+                                        <option value={tag}>
+                                            原标识 · {tag}（需重新核对）
+                                        </option>
+                                    )}
+                                {sources.map((row) => (
+                                    <option
+                                        key={row.device}
+                                        value={row.identity}
+                                    >
+                                        {row.device} ·{" "}
+                                        {row.identity.slice(0, 6)}…
+                                        {row.identity.slice(-6)}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        {failed && (
+                            <small>无法读取登录标识，请重新打开核对。</small>
+                        )}
                         <small>
                             同一设备可登记多个账号。使用代号，不填密码或令牌。
                         </small>
