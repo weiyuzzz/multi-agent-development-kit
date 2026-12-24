@@ -1,0 +1,53 @@
+.intake {
+    padding-bottom: 18px;
+}
+.issue-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+    column-gap: 12px;
+}
+.issue-preview {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: 12px;
+    border-top: 1px solid var(--line);
+    padding: 16px 0;
+}
+.intake > small {
+    margin-bottom: 12px;
+}
+@media (max-width: 900px) {
+    .issue-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .issue-preview button {
+        justify-self: start;
+    }
+}
+
+.github-source {
+    overflow-wrap: anywhere;
+    margin: 12px 0;
+}
+.github-source small time {
+    display: inline;
+}
+.github-source details {
+    margin-top: 8px;
+    padding: 0;
+}
+.github-source summary {
+    cursor: pointer;
+    padding: 12px 0;
+    min-height: 44px;
+}
+.github-source details > div {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+.github-source a {
+    color: inherit;
+    text-underline-offset: 3px;
+}

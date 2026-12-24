@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MADK private Web access snapshot",
+  "type": "object", "additionalProperties": false,
+  "required": ["issuer", "expires", "principals", "projects"],
+  "$defs": {
+    "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+    "ids": {"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/id"}}
+  },
+  "properties": {
+    "schema_version":{"const":"1.0","description":"Omitted only for legacy pilot snapshots."},
+    "issuer":{"type":"string","format":"uri"},
+    "expires":{"type":"integer","minimum":1},
+    "principals":{"type":"object","propertyNames":{"minLength":1},"additionalProperties":{
+      "type":"object","additionalProperties":false,"required":["actor","role","enabled","projects"],
+      "properties":{"actor":{"$ref":"#/$defs/id"},"role":{"enum":["admin","leader","worker"]},"enabled":{"type":"boolean"},"projects":{"$ref":"#/$defs/ids"}}
+    }},
+    "projects":{"type":"object","propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{
+      "type":"object","additionalProperties":false,"required":["name","leader","members","enabled"],
+      "properties":{"name":{"type":"string","minLength":1,"maxLength":100},"leader":{"$ref":"#/$defs/id"},"members":{"$ref":"#/$defs/ids"},"enabled":{"type":"boolean"}}
+    }}
+  }
+}

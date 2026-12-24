@@ -229,6 +229,18 @@ class _Handler(BaseHTTPRequestHandler):
                 self._reply(400, _FORBIDDEN)
                 return
             allowed.add("content-type")
+
+        def reject(status):
+            self._reply(status, _FORBIDDEN)
+            if proposal:
+                # Windows can reset the connection with unread POST bytes. Drain
+                # only the bounded proposal body after replying, without parsing it.
+                try:
+                    self.connection.settimeout(0.1)
+                    self.rfile.read1(int(length))
+                except OSError:
+                    pass
+
         if logout or proposal:
             allowed.add(HEADER.lower())
         origin = f"http://127.0.0.1:{demo.port}"
@@ -243,7 +255,7 @@ class _Handler(BaseHTTPRequestHandler):
             or self.headers.get("Sec-Fetch-Site") != "same-origin"
             or not same_origin(self.headers, demo.port)
         ):
-            self._reply(400, _FORBIDDEN)
+            reject(400)
             return
         if proposal:
             key = self.headers.get(HEADER, "")
@@ -251,7 +263,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return pairing.authorized(key, workbench=True)
 
             if not authorized() or demo.project_source.failed:
-                self._reply(403, _FORBIDDEN)
+                reject(403)
                 return
             body = parse_body(self.rfile.read(int(length)))
             result = proposal.propose(demo.project_source.previous, body, authorized)

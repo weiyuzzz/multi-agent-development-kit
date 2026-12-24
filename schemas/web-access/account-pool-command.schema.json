@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Isolated manual account inventory event payload.command",
+  "type": "object",
+  "$defs": {
+    "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+    "remaining": {"type":["integer","null"],"minimum":0,"maximum":100}
+  },
+  "properties": {
+    "account_id":{"$ref":"#/$defs/id"},
+    "version":{"type":"integer","minimum":0},
+    "accounts_version":{"type":"integer","minimum":0},
+    "action":{"enum":["bind","unbind","quota"]}
+  },
+  "required":["account_id","version","accounts_version","action"],
+  "oneOf":[
+    {"properties":{"action":{"const":"bind"},"device":{"$ref":"#/$defs/id"},"identity":{"type":"string","pattern":"^[0-9a-f]{24}$"},"location":{"enum":["local","cloud"]}},"required":["device","location"]},
+    {"properties":{"action":{"const":"unbind"}}},
+    {"properties":{"action":{"const":"quota"},"five_hour":{"$ref":"#/$defs/remaining"},"weekly":{"$ref":"#/$defs/remaining"}},"required":["five_hour","weekly"]}
+  ],
+  "unevaluatedProperties":false
+}

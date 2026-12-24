@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "heartbeat",
+    "execution",
+    "checked",
+    "windows"
+  ],
+  "properties": {
+    "identity": {"type":["string","null"],"pattern":"^[0-9a-f]{24}$"},
+    "sender": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "heartbeat": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "execution": {
+      "enum": [
+        "unknown",
+        "active",
+        "completed",
+        "aborted"
+      ]
+    },
+    "checked": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "windows": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "300": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "remaining",
+            "reset"
+          ],
+          "properties": {
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "reset": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "10080": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "remaining",
+            "reset"
+          ],
+          "properties": {
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "reset": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

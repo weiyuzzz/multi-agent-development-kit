@@ -1,0 +1,40 @@
+.ws-nav {
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 26px;
+    padding-bottom: 14px;
+}
+.ws-nav button {
+    padding: 0 14px;
+    gap: 8px;
+}
+.ws-info {
+    background: var(--soft);
+    padding: 10px 14px;
+    border-radius: 7px;
+    margin-bottom: 16px;
+    color: var(--sub);
+    font-size: 13px;
+}
+.ws-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr) auto;
+    gap: 16px;
+    align-items: center;
+    padding: 18px 0;
+    border-top: 1px solid var(--line);
+}
+.ws-row:first-child {
+    border: 0;
+}
+@media (max-width: 660px) {
+    .ws-nav button {
+        padding: 0 9px;
+        gap: 5px;
+    }
+    .ws-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .ws-row > div:first-child {
+        grid-column: 1/-1;
+    }
+}

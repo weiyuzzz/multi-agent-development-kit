@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Isolated operator reconciliation record",
+  "type":"object",
+  "required":["event","account_id","observed_at","all_projects_checked","open_leases"],
+  "properties":{
+    "event":{"type":"string","minLength":1},
+    "account_id":{"type":"string","minLength":1},
+    "observed_at":{"type":"integer","minimum":0},
+    "all_projects_checked":{"type":"boolean"},
+    "open_leases":{"type":"array","items":{"type":"string"}},
+    "memberships":{"type":"array","items":{"type":"string"}}
+  }
+}
