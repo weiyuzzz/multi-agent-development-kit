@@ -175,3 +175,72 @@ def test_unittest_profile(tmp_path, empty):
             "import unittest\nclass T(unittest.TestCase):\n def test_one(self): pass\n"
         )
         assert runner.verify(root, ["unittest"], 30)[0][1] == "1 passed"
+
+
+@pytest.mark.parametrize(
+    "status,retry", [(0, True), (502, True), (401, False), (403, False), (429, False), (200, False)]
+)
+def test_preflight_recovery(pilot, monkeypatch, status, retry):
+    api, approvals, run = pilot
+    original = s._snapshot
+    calls = []
+
+    def fail_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise s.GitHubApiError(
+                "private-body",
+                status_code=status,
+                method="GET",
+                path="/repos/private-owner/private-repo/contents/.madk/events/manifest.json?ref=private",
+            )
+        return original(*args)
+
+    assert run("run", "--claim")[0] == 0
+    monkeypatch.setattr(s, "_snapshot", fail_once)
+    monkeypatch.setattr(s.time, "sleep", lambda _: None)
+    code, rows, err = run("execute")
+    assert (code == 0) == retry
+    assert len(calls) == (3 if retry else 1)
+    assert "GitHub GET events" in err and "private" not in err
+    assert not approvals and not api.pulls
+    if retry:
+        assert rows[0]["action"] == "execute"
+
+
+def test_interactive_failure_preserves_slot(pilot, monkeypatch):
+    api, approvals, run = pilot
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise s.GitHubApiError("sensitive", status_code=503, method="GET", path="/repos/a/b")
+
+    with monkeypatch.context() as m:
+        m.setattr(s, "_business", fail)
+        m.setattr(s.time, "sleep", lambda _: None)
+        code, rows, err = run("run", "--interactive")
+    assert code == 2 and rows[0]["status"] == "awaiting_confirmation"
+    assert len(calls) == 3 and not approvals and "HTTP 503" in err and "sensitive" not in err
+    assert run("run", "--claim")[1][0]["status"] == "already_claimed"
+    assert run("execute")[0] == 0
+    assert not api.pulls
+
+
+def test_never_replay_start(pilot, monkeypatch):
+    api, approvals, run = pilot
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise s.GitHubApiError(
+            "secret",
+            status_code=502,
+            method="PUT",
+            path="/repos/a/b/contents/.madk/sessions/secret",
+        )
+
+    monkeypatch.setattr(worker, "_start", fail)
+    code, _, err = run("run", "--interactive")
+    assert code == 2 and len(calls) == 1 and approvals == ["execute"]
+    assert "PUT sessions" in err and "secret" not in err and not api.pulls

@@ -26,6 +26,7 @@ class GhClient(GitHubClient):
     def request_json(self, method, path, *, params=None, payload=None):
         if not path.startswith("/") or path.startswith("//"):
             raise PolicyViolation("Expected a GitHub API path")
+        endpoint = path.partition("?")[0]
         if params:
             path += "?" + urlencode(params)
         command = ["gh", "api", "--hostname", "github.com", "--include", "--method", method, path]
@@ -37,7 +38,13 @@ class GhClient(GitHubClient):
             result = subprocess.run(
                 command, input=data, capture_output=True, timeout=self.timeout, check=False
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired:
+            if method == "GET":
+                raise GitHubApiError(
+                    "gh read timed out", status_code=0, method=method, path=endpoint
+                ) from None
+            raise PolicyViolation("gh timed out. Verify remote state before retrying.") from None
+        except OSError:
             raise PolicyViolation(
                 "Cannot run gh api. Check gh installation and connectivity."
             ) from None
@@ -54,12 +61,17 @@ class GhClient(GitHubClient):
             raise GitHubConflictError("GitHub rejected update", status_code=status, path=path)
         if result.returncode or not 200 <= status < 300:
             raise GitHubApiError(
-                f"gh api failed (HTTP {status}). Check gh auth status and repository access."
+                f"gh api failed (HTTP {status}). Check gh auth status and repository access.",
+                status_code=status,
+                method=method,
+                path=endpoint,
             )
         try:
             return json.loads(body) if body else None
         except ValueError:
-            raise GitHubApiError("Invalid response from gh api") from None
+            raise GitHubApiError(
+                "Invalid response from gh api", status_code=status, method=method, path=endpoint
+            ) from None
 
 
 def native_store():

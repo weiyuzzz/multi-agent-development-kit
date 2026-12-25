@@ -17,9 +17,10 @@ from .. import worker
 from ..codex_session.launch import _verify_claim
 from ..delivery import _business
 from ..dispatch_watch import _digest
+from ..github_client import GitHubApiError
 from ..workspace import _check_tip, _git
 from .claim import _head, _snapshot
-from .runner import develop, profile, require, verify
+from .runner import Blocked, develop, profile, require, verify
 from .store import StateStore
 
 
@@ -166,14 +167,86 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck):
     return result
 
 
+def _preflight(adapter, credential, args, *, store=None, expected=None):
+    """Retry only a fresh, read-only snapshot before the terminal challenge."""
+    for attempt in range(3):
+        try:
+            revision, key, status, packet, events = _snapshot(adapter, credential, args.device)
+            require(
+                status == "would_claim" and packet["assignment_id"] == args.assignment_id,
+                "No matching active assignment",
+            )
+            repo, base = _business(adapter, packet)
+            binding = key, packet, repo, base
+            if store is not None:
+                require(binding == expected, "Claim or project changed")
+                _verify_claim(store, key, packet, events)
+                require(_head(adapter) == revision, "Project changed during preview")
+            return binding
+        except GitHubApiError as exc:
+            if (
+                exc.method != "GET"
+                or exc.status_code not in (0, 408, 500, 502, 503, 504)
+                or attempt == 2
+            ):
+                raise Blocked(f"Before confirmation: {api_failure(exc)}. Keep the claim.") from None
+            print(
+                f"{api_failure(exc)}. Restarting read-only preview ({attempt + 2}/3).",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(2**attempt)
+
+
+def api_failure(exc):
+    """Report only known operations and a numeric HTTP status, never upstream data."""
+    path = (exc.path or "").partition("?")[0].split("/")
+    category = "other"
+    if path == ["", "user"]:
+        category = "identity"
+    elif len(path) >= 4 and path[1] == "repos":
+        category = "repository"
+        if len(path) > 4 and path[4] in (
+            "contents",
+            "commits",
+            "issues",
+            "pulls",
+            "branches",
+            "compare",
+        ):
+            category = path[4]
+            if category == "issues" and path[-1] == "comments":
+                category = "comments"
+            if category == "contents" and len(path) > 6 and path[5] == ".madk":
+                section = path[6].split(".")[0]
+                if section in (
+                    "events",
+                    "assignments",
+                    "project",
+                    "agents",
+                    "sessions",
+                    "deliveries",
+                ):
+                    category = section
+    method = exc.method if exc.method in ("GET", "POST", "PUT", "PATCH", "DELETE") else "API"
+    status = exc.status_code
+    reason = "invalid response"
+    if status == 0:
+        reason = "no HTTP response"
+    elif type(status) is int and 100 <= status <= 599:
+        reason = f"HTTP {status}"
+        if status in (403, 429):
+            reason += " (check access and rate limits)"
+        elif status == 401:
+            reason += " (check gh login)"
+        elif 200 <= status < 300:
+            reason += " (invalid response)"
+    return f"GitHub {method} {category}: {reason}"
+
+
 def stage(adapter, credential, args):
     store = StateStore(args.state_dir, read_only=True)
-    _, key, status, packet, _ = _snapshot(adapter, credential, args.device)
-    require(
-        status == "would_claim" and packet["assignment_id"] == args.assignment_id,
-        "No matching active assignment",
-    )
-    repo, base = _business(adapter, packet)
+    key, packet, repo, base = _preflight(adapter, credential, args)
     tests = profile(packet, base)
     for name in packet["scope"]:
         _safe(name)
@@ -215,7 +288,7 @@ def stage(adapter, credential, args):
             _check_tip(root, head, "refs/heads/" + branch)
 
     with store.host_lock(*key), _no_hooks():
-        check_claim()
+        _preflight(adapter, credential, args, store=store, expected=(key, packet, repo, base))
         preview = {
             "action": args.action,
             "session": session,

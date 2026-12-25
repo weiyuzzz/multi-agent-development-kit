@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .. import dispatch_watch, leader_auto_review, worker
 from ..errors import PolicyViolation
+from ..github_client import GitHubApiError
 from . import claim
 
 
@@ -86,7 +87,7 @@ def _leader(adapter, credential, args):
 
 
 def run(args):
-    from .supervised import stage
+    from .supervised import api_failure, stage
 
     if args.action in ("watch", "run") and not (
         0 <= args.rounds <= 30 and 60 <= args.interval <= 3600
@@ -115,6 +116,10 @@ def run(args):
     except KeyboardInterrupt:
         print("Interrupted. Inspect session and remote state before retry.", file=sys.stderr)
         return 130
+    except GitHubApiError as exc:
+        raise PolicyViolation(
+            f"Supervised {args.action} stopped. {api_failure(exc)}. Inspect local and remote state."
+        ) from None
     except Exception as exc:
         from .runner import Blocked
 

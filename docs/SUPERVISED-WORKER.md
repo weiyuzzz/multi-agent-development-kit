@@ -37,3 +37,11 @@ watch 在前台输出带 UTC 时间的 JSON 通知。首次包含历史交付和
 - 支持 `python -m unittest`、`python -m unittest -v`、`python -B -m unittest -v`、`pytest -q` 和 `python -m pytest -q`。允许附加 `git diff --check origin/<默认分支>...HEAD`。宿主以固定参数运行测试，禁写字节码和 pytest 缓存，要求有通过用例，unittest 需无跳过。始终针对实际起点检查 Git 差异。其他项目使用手动流程。
 - 只使用可信设备、工具配置、仓库与依赖。Codex 使用 workspace-write 并禁用 hooks。测试由宿主执行，有当前用户权限，环境变量过滤不能隔离本机文件或网络。不要批准未知测试。不要上传 ~/.madk/runs 下的原始日志、凭据或 SQLite。
 - 中断、校验失败或远端响应丢失时保留状态并停工。核对 Session、context.json、execution.json、Git HEAD、远程分支、PR 和管理仓库交付记录。未运行交付时可从已审核的执行回执继续。已有测试日志、提交或部分发布时，人工与 Leader 对账后走原生恢复流程。不要删除认领、重复启动模型、强推或直接重发。运行期间不得有其他进程修改工作目录。
+
+## 已认领，但尚未看到 RUN
+
+当终端已显示 awaiting_confirmation，随后在 RUN 提示之前因 GitHub 读取错误退出，保留同一设备、管理仓库和本机状态目录。先核对活动账号、任务分支和派单摘要，确认没有注册 Session、没有本地运行目录、没有其他执行进程。若发现任何执行痕迹，停止并与 Leader 对账。
+
+使用原认领中的 ID，先运行 `madk worker execute @workerArgs --assignment-id ID`。预览成功后核对文件范围、分支、设备和 packet_sha256。只有与原派单完全一致，才可在交互终端追加 --confirm。开发完成并审核后另行执行 worker deliver。再次运行 worker run 只会得到 already_claimed。
+
+执行和交付的初始只读预检各自检查派单及加锁后的绑定。每次检查遇到 GET 无 HTTP 响应、408、500、502、503 或 504 时，最多重新读取两次，每次从新快照开始。401、403、429 等直接停止。检查 gh 登录状态、仓库权限及 API 配额后再决定下一步。诊断只输出操作类别和状态，不输出实际路径、响应正文或凭据。此机制不重试确认后的操作、注册、模型调用或发布。
