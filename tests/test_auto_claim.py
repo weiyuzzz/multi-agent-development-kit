@@ -269,3 +269,52 @@ def test_restart_cannot_replace_unresolved_claim(tmp_path):
         claim._record(store, KEY, dict(first, branch="other"), events)
     events.append(dict(events[0], event_type="assignment.cancelled", actor_id="leader-a"))
     assert claim._record(store, KEY, other, events) == "awaiting_confirmation"
+
+
+@pytest.mark.parametrize("gap", ["revision", "packet", "comment"])
+def test_publication_race_rechecks_before_claim(adapter, monkeypatch, tmp_path, capsys, gap):
+    publish(adapter)
+    client = adapter.client
+    if gap == "revision":
+        heads = iter(["a" * 40, "b" * 40, "b" * 40, "b" * 40])
+        monkeypatch.setattr(claim, "_head", lambda _: next(heads))
+    elif gap == "packet":
+        key = PROJECT_REPOSITORY, ".madk/assignments/" + assignment_packet()["assignment_id"] + ".json"
+        packet = client.files.pop(key)
+    else:
+        comment = client.comments.pop()
+
+    def complete(seconds):
+        assert seconds == 60
+        assert not list(tmp_path.rglob("*.sqlite*")) or gap == "revision"
+        if gap == "packet":
+            client.files[key] = packet
+        elif gap == "comment":
+            client.comments.append(comment)
+
+    monkeypatch.setattr(claim.time, "sleep", complete)
+    args = [*ARGS, "--claim", "--state-dir", str(tmp_path), "--interval", "60", "--rounds", "2"]
+    assert main(args) == 0
+    out, err = capsys.readouterr()
+    assert "retry" in err
+    assert json.loads(out)["status"] == "awaiting_confirmation"
+
+
+def test_persistent_gap_stops_without_claim(adapter, monkeypatch, tmp_path, capsys):
+    publish(adapter)
+    adapter.client.comments.clear()
+    waits = []
+    monkeypatch.setattr(claim.time, "sleep", waits.append)
+    assert main([*ARGS, "--claim", "--state-dir", str(tmp_path), "--rounds", "30"]) == 2
+    out, err = capsys.readouterr()
+    assert not out and "comment" in err and waits == [120, 120]
+    assert not list(tmp_path.iterdir())
+
+
+def test_duplicate_comment_does_not_retry(adapter, monkeypatch, run):
+    publish(adapter)
+    adapter.client.comments.append(dict(adapter.client.comments[0], id=999))
+    waits = []
+    monkeypatch.setattr(claim.time, "sleep", waits.append)
+    run("--claim", "--rounds", "3", error=True)
+    assert waits == []

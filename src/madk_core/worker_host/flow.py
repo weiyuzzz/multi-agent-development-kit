@@ -1,0 +1,126 @@
+"""Device-only supervised CLI. The old github, start and submit commands stay available."""
+
+import json
+import sys
+import time
+from datetime import UTC, datetime
+from itertools import count
+from pathlib import Path
+
+from .. import dispatch_watch, leader_auto_review, worker
+from ..errors import PolicyViolation
+from . import claim
+
+
+def add_commands(sub):
+    for role, actions in (
+        ("worker", ("run", "execute", "deliver")),
+        ("leader", ("watch", "review")),
+    ):
+        commands = sub.add_parser(role, help=f"Supervised {role} workflow").add_subparsers(
+            dest="action", required=True
+        )
+        for action in actions:
+            parser = commands.add_parser(action, allow_abbrev=False)
+            parser.add_argument("--project-repository", required=True)
+            parser.add_argument("--device", required=True)
+            parser.add_argument(
+                "--state-dir",
+                type=Path,
+                required=True,
+                help="Private persistent directory outside checkouts",
+            )
+            if action in ("run", "watch"):
+                parser.add_argument(
+                    "--rounds", type=int, default=0, help="0 for continuous polling, or 1–30"
+                )
+                parser.add_argument("--interval", type=int, default=120, help="60–3600 seconds")
+            if role == "worker":
+                parser.add_argument(
+                    "--timeout", type=int, default=900, help="Seconds per local model/test process"
+                )
+            if action == "run":
+                mode = parser.add_mutually_exclusive_group()
+                mode.add_argument("--claim", action="store_true", help="Claim locally then stop")
+                mode.add_argument(
+                    "--interactive",
+                    action="store_true",
+                    help="Claim, then prompt separately for execution and publication",
+                )
+                mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+            if action in ("execute", "deliver"):
+                parser.add_argument("--assignment-id", required=True)
+                parser.add_argument(
+                    "--confirm",
+                    action="store_true",
+                    help="Request interactive confirmation; otherwise preview",
+                )
+            if action == "review":
+                parser.add_argument("--limit", type=int, default=50)
+
+
+def _leader(adapter, credential, args):
+    if not adapter.check_identity(credential, args.device)["is_leader"]:
+        raise PolicyViolation("Leader required")
+    if args.action == "review":
+        args.cache_dir = args.state_dir / "reviews"
+        return leader_auto_review.auto_review(adapter, credential, args)
+
+    def emit(result):
+        if result["role"] != "leader" or result["truncated"]:
+            raise PolicyViolation("Wrong role or incomplete notification batch")
+        print(json.dumps(dict(result, received_utc=datetime.now(UTC).isoformat())), flush=True)
+
+    for i in range(args.rounds) if args.rounds else count():
+        if i:
+            time.sleep(args.interval)
+        dispatch_watch.poll_once(
+            adapter,
+            credential,
+            args.state_dir / "notifications",
+            emit,
+            device=args.device,
+            limit=50,
+        )
+    return 0
+
+
+def run(args):
+    from .supervised import stage
+
+    if args.action in ("watch", "run") and not (
+        0 <= args.rounds <= 30 and 60 <= args.interval <= 3600
+    ):
+        raise PolicyViolation("Use 0–30 rounds and 60–3600 seconds")
+    if args.command == "worker" and not 1 <= args.timeout <= 7200:
+        raise PolicyViolation("Use a timeout of 1–7200 seconds")
+    try:
+        adapter = worker.GitHubProjectAdapter(worker.GhClient(), args.project_repository)
+        credential = worker.device_secret(adapter, args.device)
+        if args.command == "leader":
+            return _leader(adapter, credential, args)
+        if args.action != "run":
+            return stage(adapter, credential, args)
+
+        def on_claim(receipt):
+            if args.interactive and receipt["status"] == "awaiting_confirmation":
+                args.assignment_id = receipt["assignment_id"]
+                args.confirm = True
+                for action in ("execute", "deliver"):
+                    args.action = action
+                    stage(adapter, credential, args)
+
+        args.claim = args.claim or args.interactive
+        return claim.watch(adapter, credential, args, on_claim=on_claim)
+    except KeyboardInterrupt:
+        print("Interrupted. Inspect session and remote state before retry.", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        from .runner import Blocked
+
+        if isinstance(exc, Blocked):
+            raise
+        raise PolicyViolation(
+            f"Supervised {args.action} stopped ({type(exc).__name__}). Check identity, claim, "
+            "workspace and remote receipts before retrying."
+        ) from None

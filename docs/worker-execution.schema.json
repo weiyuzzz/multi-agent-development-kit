@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local supervised Worker execution receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "session", "packet_sha256", "checkpoint", "changes"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "session": {"type": "string", "pattern": "^auto-[a-f0-9]{32}$"},
+    "packet_sha256": {"$ref": "#/$defs/digest"},
+    "checkpoint": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "changes": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/digest"}
+    }
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+}

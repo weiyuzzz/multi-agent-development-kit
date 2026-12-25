@@ -1,0 +1,39 @@
+# 受监督的 Worker 和 Leader 监听（实验性）
+
+适用于已登记设备、可信的小型 Python 仓库和一张全新派单。需要 Git、已登录的 gh、Python 3.11+ 及 MADK 安装选项 `.[device,dev]`。执行端另需已登录的 Codex CLI，支持 exec、JSON 事件、禁用 hooks 和 workspace-write。沿用[现有设备配置与认领目录](WORKER-HOST-PILOT.md)，不要同时运行旧轮询器。下列示例的 OWNER/PROJECT 是管理仓库，设备名和目录请换成本机值。目录仅允许当前用户访问，放在仓库和同步盘以外。
+
+## Windows Worker（PowerShell）
+
+```powershell
+$workerArgs = @('--project-repository','OWNER/PROJECT','--device','WORKER','--state-dir',"$env:LOCALAPPDATA\MADK\worker")
+madk worker run @workerArgs --dry-run --rounds 1
+madk worker run @workerArgs --interactive --interval 120
+```
+
+默认只预览。轮询次数 0 表示前台持续等待，或指定 1 到 30 轮，每次间隔 60 到 3600 秒。只对发布期间的版本变化、派单文件或评论暂缺进行有限重试，连续三次或轮次用尽就退出。发现非 idle 状态后结束轮询。需要下一单时重新启动。没有安装后台服务。
+
+- `--claim` 只写本机认领记录。只有 `--interactive` 收到全新的 awaiting_confirmation 回执才继续提示。已有记录返回 already_claimed，不能借此重复启动。
+- 操作员先核对项目、目标、分支和文件，再于真实终端手动输入随机 RUN 确认串。每次确认限时 300 秒，超时输入无效。注册 Session 后校验派单分支与默认分支同起点。独立 Codex 在不含 .git 的 work 副本执行一轮。日志留在本机，成功后写入[执行回执](worker-execution.schema.json)。
+- 对照同级 repo 审查 work 内的全部修改，确认可以在本机执行其测试、提交并公开到目标仓库后，再输入 DELIVER 确认串。可按 Ctrl+C 留待稍后审核。测试和 Codex 各自默认超时 900 秒，使用 `--timeout` 调整。通过后只提交核准文件，复核提交内容，调用原生 submit 推送、开 PR 并登记交付。确认 delivery_persisted 为 true 且 lease_released 为 false。
+- 如果分步处理，使用下列命令。去掉 --confirm 即可预览。ID 必须来自本机认领回执。
+
+```powershell
+madk worker execute @workerArgs --assignment-id ID --confirm
+madk worker deliver @workerArgs --assignment-id ID --confirm
+```
+
+## Mac Leader
+
+```sh
+madk leader watch --project-repository OWNER/PROJECT --device LEADER --state-dir "$HOME/.madk/leader" --interval 120
+madk leader review --project-repository OWNER/PROJECT --device LEADER --state-dir "$HOME/.madk/leader"
+```
+
+watch 在前台输出带 UTC 时间的 JSON 通知。首次包含历史交付和交接，重启沿用 notifications 游标。超过 50 条的批次停止，需人工核对历史。review 单独使用 reviews 游标生成评审摘要。请检查截断标记，逐项独立核实报告、PR HEAD、测试及停工情况。两个命令均不释放执行权或合并 PR。
+
+## 支持范围和恢复
+
+- 只接受单一活跃任务，无前序交接及依赖。scope 使用精确相对文件名，支持新增或修改。路径分段限 ASCII 字母、数字、下划线开头，可含短横线和点。拒绝链接、模型配置目录、删除和范围外文件。整个副本逐文件校验，包括测试产生的文件。
+- 支持 `python -m unittest`、`python -m unittest -v`、`python -B -m unittest -v`、`pytest -q` 和 `python -m pytest -q`。允许附加 `git diff --check origin/<默认分支>...HEAD`。宿主以固定参数运行测试，禁写字节码和 pytest 缓存，要求有通过用例，unittest 需无跳过。始终针对实际起点检查 Git 差异。其他项目使用手动流程。
+- 只使用可信设备、工具配置、仓库与依赖。Codex 使用 workspace-write 并禁用 hooks。测试由宿主执行，有当前用户权限，环境变量过滤不能隔离本机文件或网络。不要批准未知测试。不要上传 ~/.madk/runs 下的原始日志、凭据或 SQLite。
+- 中断、校验失败或远端响应丢失时保留状态并停工。核对 Session、context.json、execution.json、Git HEAD、远程分支、PR 和管理仓库交付记录。未运行交付时可从已审核的执行回执继续。已有测试日志、提交或部分发布时，人工与 Leader 对账后走原生恢复流程。不要删除认领、重复启动模型、强推或直接重发。运行期间不得有其他进程修改工作目录。
