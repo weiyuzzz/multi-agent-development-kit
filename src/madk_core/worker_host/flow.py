@@ -15,7 +15,7 @@ from . import claim
 
 def add_commands(sub):
     for role, actions in (
-        ("worker", ("run", "execute", "deliver")),
+        ("worker", ("run", "execute", "recover", "deliver")),
         ("leader", ("watch", "review")),
     ):
         commands = sub.add_parser(role, help=f"Supervised {role} workflow").add_subparsers(
@@ -49,7 +49,15 @@ def add_commands(sub):
                     help="Claim, then prompt separately for execution and publication",
                 )
                 mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
-            if action in ("execute", "deliver"):
+            if action == "recover":
+                parser.add_argument(
+                    "--expect",
+                    action="append",
+                    nargs=2,
+                    metavar=("FILE", "SHA256"),
+                    help="Independent pre-repair hash per changed file, required for confirmation",
+                )
+            if action in ("execute", "recover", "deliver"):
                 parser.add_argument("--assignment-id", required=True)
                 parser.add_argument(
                     "--confirm",

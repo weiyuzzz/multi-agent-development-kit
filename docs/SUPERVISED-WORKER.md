@@ -45,3 +45,19 @@ watch 在前台输出带 UTC 时间的 JSON 通知。首次包含历史交付和
 使用原认领中的 ID，先运行 `madk worker execute @workerArgs --assignment-id ID`。预览成功后核对文件范围、分支、设备和 packet_sha256。只有与原派单完全一致，才可在交互终端追加 --confirm。开发完成并审核后另行执行 worker deliver。再次运行 worker run 只会得到 already_claimed。
 
 执行和交付的初始只读预检各自检查派单及加锁后的绑定。每次检查遇到 GET 无 HTTP 响应、408、500、502、503 或 504 时，最多重新读取两次，每次从新快照开始。401、403、429 等直接停止。检查 gh 登录状态、仓库权限及 API 配额后再决定下一步。诊断只输出操作类别和状态，不输出实际路径、响应正文或凭据。此机制不重试确认后的操作、注册、模型调用或发布。
+
+## 模型完成后缺失 execution.json
+
+仅适用于原进程已停止、模型事件完整、尚未开始测试或发布的可信本机工作区。先独立核对原始文件和事前保存的 SHA-256。若没有独立摘要、执行结果不明或已有交付痕迹，保留现场交由 Leader 核查。不要手写回执、清空认领或重新运行模型。
+
+在原 Worker、原状态目录下使用相同的管理仓库和派单 ID。以下示例沿用上文 PowerShell 变量。每个变更文件分别提供一次 --expect，摘要来自独立审计记录。
+
+```powershell
+madk worker recover @workerArgs --assignment-id ID
+madk worker recover @workerArgs --assignment-id ID --expect src/file.py $savedHash --confirm
+madk worker deliver @workerArgs --assignment-id ID
+```
+
+先核对预览中的 Session、派单摘要、起点、文件和摘要，再由本人输入 RECOVER 确认串。工具核对远端 Session 归属、派单、分支、工作区、模型事件顺序和 PR 历史，拒绝额外文件、重复恢复及变更漂移。只新建本机 execution.json，不改权限、不运行模型和测试、不发布。版本 1.1 标记 recovery 为 operator_verified 并绑定本地事件文件摘要。原日志不能独立证明退出码，也不能替代操作员对文件来源的核查。
+
+交付预览会复核恢复标记、事件摘要和文件。审核通过后单独使用 worker deliver --confirm，按终端提示输入 DELIVER。版本 1.0 的正常执行回执仍可使用。原始模型日志和本机权限审计材料留在本机。

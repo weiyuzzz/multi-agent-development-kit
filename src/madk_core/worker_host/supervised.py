@@ -20,7 +20,7 @@ from ..dispatch_watch import _digest
 from ..github_client import GitHubApiError
 from ..workspace import _check_tip, _git
 from .claim import _head, _snapshot
-from .runner import Blocked, develop, profile, require, verify
+from .runner import Blocked, develop, profile, require, validate_turn, verify
 from .store import StateStore
 
 
@@ -46,7 +46,11 @@ def _no_hooks():
 
 def _approve(action):
     require(sys.stdin.isatty() and sys.stderr.isatty(), "Interactive terminal required")
-    challenge = ("RUN" if action == "execute" else "DELIVER") + " " + secrets.token_hex(8)
+    challenge = (
+        {"execute": "RUN", "recover": "RECOVER", "deliver": "DELIVER"}[action]
+        + " "
+        + secrets.token_hex(8)
+    )
     start = time.monotonic()
     print(f"Type {challenge} within 300 seconds to approve this step", file=sys.stderr, flush=True)
     require(
@@ -244,6 +248,46 @@ def api_failure(exc):
     return f"GitHub {method} {category}: {reason}"
 
 
+def _recovery_evidence(folder, packet, adapter, credential, device, session, repo):
+    """Only accept an interrupted turn before any testing or publication."""
+    require(
+        {p.name for p in folder.iterdir()}
+        == {"context.json", "packet.json", "events.jsonl", "events.stderr", "repo", "work"},
+        "Unexpected session files or existing receipt. Inspect the session.",
+    )
+    for path in (folder, *folder.iterdir()):
+        info = path.lstat()
+        require(
+            not path.is_symlink()
+            and not (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            and (
+                path.is_dir()
+                if path in (folder, folder / "repo", folder / "work")
+                else path.is_file() and info.st_nlink == 1
+            ),
+            "Unsafe session evidence",
+        )
+    require(
+        _read(folder / "packet.json") == packet
+        and _read(folder / "context.json")["schema_version"] == "1.0",
+        "Session packet mismatch",
+    )
+    actor, _ = adapter._authenticate_actor(credential, device)
+    adapter._load_session_for_actor(session, project_id=packet["project_id"], actor=actor)
+    require(
+        not worker._pulls(adapter, repo, packet["branch"]), "Existing PR. Inspect before recovery."
+    )
+    return _turn_digest(folder)
+
+
+def _turn_digest(folder):
+    events = folder / "events.jsonl"
+    digest = hashlib.sha256(events.read_bytes()).hexdigest()
+    validate_turn(events)
+    require(hashlib.sha256(events.read_bytes()).hexdigest() == digest, "Model evidence changed")
+    return digest
+
+
 def stage(adapter, credential, args):
     store = StateStore(args.state_dir, read_only=True)
     key, packet, repo, base = _preflight(adapter, credential, args)
@@ -256,6 +300,7 @@ def stage(adapter, credential, args):
     work = folder / "work"
     receipt = folder / "execution.json"
     execute = args.action == "execute"
+    recover = args.action == "recover"
 
     def check_claim():
         rev, current, state, bound, events = _snapshot(adapter, credential, args.device)
@@ -308,17 +353,37 @@ def stage(adapter, credential, args):
             head = _read(folder / "context.json")["checkpoint"]
             recheck()
             changes = _changes(root, work, packet)
-            require(
-                _read(receipt)
-                == {
-                    "schema_version": "1.0",
-                    "session": session,
-                    "packet_sha256": _digest(packet),
-                    "checkpoint": head,
-                    "changes": changes,
-                },
-                "Execution receipt mismatch",
-            )
+            expected = {
+                "schema_version": "1.0",
+                "session": session,
+                "packet_sha256": _digest(packet),
+                "checkpoint": head,
+                "changes": changes,
+            }
+            if recover:
+                digest = _recovery_evidence(
+                    folder, packet, adapter, credential, args.device, session, repo
+                )
+                if args.confirm or args.expect:
+                    require(
+                        len(args.expect or []) == len(changes)
+                        and {name: value.lower() for name, value in args.expect or []} == changes,
+                        "Supply independent --expect FILE SHA256 for every changed file",
+                    )
+                expected.update(
+                    schema_version="1.1", recovery="operator_verified", events_sha256=digest
+                )
+                preview.update(events_sha256=digest)
+            else:
+                saved = _read(receipt)
+                if saved.get("schema_version") == "1.1":
+                    expected.update(
+                        schema_version="1.1",
+                        recovery="operator_verified",
+                        events_sha256=_turn_digest(folder),
+                    )
+                    preview.update(recovery="operator_verified")
+                require(saved == expected, "Execution receipt mismatch")
             preview.update(changes=changes, checkpoint=head)
         print(json.dumps(preview), flush=True)
         if not args.confirm:
@@ -356,6 +421,26 @@ def stage(adapter, credential, args):
         else:
             recheck()
             require(changes == _changes(root, work, packet), "Files changed during approval")
-            result = _publish(folder, packet, session, head, changes, tests, args.timeout, recheck)
+            if recover:
+                require(
+                    _recovery_evidence(
+                        folder, packet, adapter, credential, args.device, session, repo
+                    )
+                    == digest,
+                    "Execution evidence changed during approval",
+                )
+                require(changes == _changes(root, work, packet), "Files changed during recovery")
+                with receipt.open("x", encoding="utf-8") as out:
+                    json.dump(expected, out, indent=2)
+                result = dict(expected, status="execution_receipt_recovered", published=False)
+            else:
+                require(_read(receipt) == expected, "Receipt changed during approval")
+                if "events_sha256" in expected:
+                    require(
+                        _turn_digest(folder) == expected["events_sha256"], "Model evidence changed"
+                    )
+                result = _publish(
+                    folder, packet, session, head, changes, tests, args.timeout, recheck
+                )
         print(json.dumps(result), flush=True)
         return 0

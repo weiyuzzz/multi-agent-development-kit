@@ -51,7 +51,7 @@ def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
             str(tmp_path / "state"),
             *options,
         ]
-        if action in ("execute", "deliver"):
+        if action in ("execute", "recover", "deliver"):
             args += ["--assignment-id", assignment_packet()["assignment_id"]]
         code = main(args)
         out, err = capsys.readouterr()
@@ -244,3 +244,89 @@ def test_never_replay_start(pilot, monkeypatch):
     code, _, err = run("run", "--interactive")
     assert code == 2 and len(calls) == 1 and approvals == ["execute"]
     assert "PUT sessions" in err and "secret" not in err and not api.pulls
+
+
+@pytest.fixture
+def interrupted(pilot, monkeypatch):
+    api, approvals, run = pilot
+    assert run("run", "--claim")[0] == 0
+    work = Path(run("execute")[1][0]["workspace"])
+
+    def interrupted_model(root, *args):
+        assert root == work
+        (work / "tests").mkdir()
+        (work / "tests/test_api.py").write_text("def test_ok(): assert True\n")
+        (work.parent / "events.stderr").touch()
+        (work.parent / "events.jsonl").write_text(
+            "".join(
+                json.dumps({"type": kind}) + "\n"
+                for kind in ("thread.started", "turn.started", "turn.completed")
+            )
+        )
+        raise PermissionError("interrupted before receipt")
+
+    monkeypatch.setattr(s, "develop", interrupted_model)
+    assert run("execute", "--confirm")[0] == 2
+    assert not (work.parent / "execution.json").exists()
+    path = "tests/test_api.py"
+    import hashlib
+
+    digest = hashlib.sha256((work / path).read_bytes()).hexdigest()
+    return api, approvals, run, work, ("--expect", path, digest)
+
+
+def test_recover_and_deliver(interrupted):
+    api, approvals, run, work, opts = interrupted
+    code, rows, err = run("recover")
+    assert code == 0, err
+    assert rows[0]["changes"] == {opts[1]: opts[2]}
+    receipt = work.parent / "execution.json"
+    assert not receipt.exists()
+    assert run("recover", "--confirm")[0] == 2
+    assert run("recover", "--confirm", *opts[:-1], "0" * 64)[0] == 2
+    assert run("recover", "--confirm", *opts)[0] == 0
+    saved = json.loads(receipt.read_text())
+    schema = Path(__file__).parents[1] / "docs/worker-execution.schema.json"
+    jsonschema.validate(saved, json.loads(schema.read_text()))
+    assert saved["recovery"] == "operator_verified"
+    assert not api.pulls and not (work.parent / "pytest.log").exists()
+    assert run("recover", "--confirm", *opts)[0] == 2
+    assert run("deliver")[1][0]["recovery"] == "operator_verified"
+    assert run("deliver", "--confirm")[0] == 0
+    assert approvals == ["execute", "recover", "deliver"] and len(api.pulls) == 1
+
+
+@pytest.mark.parametrize(
+    "fault", ["event", "tests", "pr", "session", "packet", "extra", "drift", "after"]
+)
+def test_recovery_refuses_conflicts(interrupted, monkeypatch, fault):
+    api, _approvals, run, work, opts = interrupted
+    folder = work.parent
+    events = folder / "events.jsonl"
+    if fault == "event":
+        events.write_text('{"type":"turn.failed"}\n')
+    elif fault == "tests":
+        (folder / "unittest.log").touch()
+    elif fault == "pr":
+        api.pulls.append({})
+    elif fault == "session":
+        del api.files[
+            PROJECT_REPOSITORY,
+            ".madk/sessions/"
+            + json.loads((folder / "context.json").read_text())["session"]
+            + ".json",
+        ]
+    elif fault == "packet":
+        (folder / "packet.json").write_text("{}")
+    elif fault == "extra":
+        (work / "oops").touch()
+    elif fault == "drift":
+        monkeypatch.setattr(s, "_approve", lambda action: (work / opts[1]).write_text("different"))
+    else:
+        assert run("recover", "--confirm", *opts)[0] == 0
+        events.write_text(events.read_text() + '{"type":"item.completed"}\n')
+        assert run("deliver", "--confirm")[0] == 2
+        assert not api.pulls
+        return
+    assert run("recover", "--confirm", *opts)[0] == 2
+    assert not (folder / "execution.json").exists()

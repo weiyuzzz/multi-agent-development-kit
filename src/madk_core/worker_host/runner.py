@@ -99,6 +99,10 @@ def develop(root, packet, timeout):
         timeout,
         prompt.encode(),
     )
+    validate_turn(output)
+
+
+def validate_turn(output):
     sequence = []
     with output.open(encoding="utf-8") as stream:
         for line in stream:
