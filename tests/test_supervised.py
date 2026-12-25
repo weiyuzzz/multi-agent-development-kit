@@ -144,6 +144,8 @@ def test_unsupported_test():
 
 @pytest.mark.parametrize("end", ["turn.completed", "turn.failed", "error", "turn.started"])
 def test_model_events(tmp_path, monkeypatch, end):
+    monkeypatch.setattr(runner, "HOST_WRITES", False)
+
     def process(argv, root, out, timeout, prompt):
         assert argv[1:6] == ["exec", "--disable", "hooks", "--sandbox", "workspace-write"]
         assert b"Implement a small API endpoint" in prompt and b"Push a branch" not in prompt

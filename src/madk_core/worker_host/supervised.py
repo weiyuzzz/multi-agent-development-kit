@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from .. import worker
 from ..codex_session.launch import _verify_claim
 from ..delivery import _business
+from ..device import ReadExhausted, transient_read
 from ..dispatch_watch import _digest
 from ..github_client import GitHubApiError
 from ..workspace import _check_tip, _git
@@ -104,6 +105,51 @@ def _tree(root, *, checkout=False):
     return files
 
 
+def _host_write(work, initial, scope, files):
+    """Validate the entire response before touching the private work copy."""
+    require(_tree(work) == initial, "Read-only workspace changed")
+    planned = {}
+    known = {}
+    for name in [*initial, *scope]:
+        parts = name.split("/")
+        for i in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            require(known.setdefault(prefix.casefold(), prefix) == prefix, "Ambiguous case in path")
+    for item in files:
+        require(
+            isinstance(item, dict) and set(item) == {"path", "content"}, "Invalid file response"
+        )
+        name, text = item["path"], item["content"]
+        require(
+            isinstance(name, str) and name in scope and name not in planned,
+            "Duplicate or out-of-scope output",
+        )
+        _safe(name)
+        require(isinstance(text, str) and text and "\0" not in text, "Expected nonempty text")
+        data = text.encode("utf-8")
+        require(len(data) <= 512 * 1024, "File too large")
+        dest = work / name
+        require(not dest.is_dir() and (not dest.exists() or name in initial), "Conflicting file")
+        planned[name] = data
+    for name in planned:
+        require(
+            not any(
+                parent.as_posix() in planned or parent.as_posix() in initial
+                for parent in Path(name).parents
+            ),
+            "Conflicting file paths",
+        )
+    for name, data in planned.items():
+        dest = work / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("wb" if name in initial else "xb") as out:
+            out.write(data)
+    require(
+        _tree(work) == initial | {n: hashlib.sha256(d).hexdigest() for n, d in planned.items()},
+        "Host file verification failed",
+    )
+
+
 def _changes(root, work, packet):
     before = _tree(root, checkout=True)
     after = _tree(work)
@@ -188,11 +234,7 @@ def _preflight(adapter, credential, args, *, store=None, expected=None):
                 require(_head(adapter) == revision, "Project changed during preview")
             return binding
         except GitHubApiError as exc:
-            if (
-                exc.method != "GET"
-                or exc.status_code not in (0, 408, 500, 502, 503, 504)
-                or attempt == 2
-            ):
+            if isinstance(exc, ReadExhausted) or not transient_read(exc) or attempt == 2:
                 raise Blocked(f"Before confirmation: {api_failure(exc)}. Keep the claim.") from None
             print(
                 f"{api_failure(exc)}. Restarting read-only preview ({attempt + 2}/3).",
@@ -406,7 +448,13 @@ def stage(adapter, credential, args):
             initial = _tree(root, checkout=True)
             shutil.copytree(root, work, symlinks=True, ignore=shutil.ignore_patterns(".git"))
             require(_tree(work) == initial, "Copy mismatch")
-            develop(work, packet, args.timeout)
+            proposed = develop(work, packet, args.timeout)
+            if proposed is not None:
+                _host_write(work, initial, packet["scope"], proposed)
+                print(
+                    json.dumps({"status": "host_files_verified", "count": len(proposed)}),
+                    flush=True,
+                )
             recheck()
             changes = _changes(root, work, packet)
             result = {

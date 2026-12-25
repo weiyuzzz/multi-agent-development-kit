@@ -4,6 +4,9 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlencode
 
 from .errors import PolicyViolation
@@ -17,6 +20,30 @@ from .identity import (
 REGISTRY = ".madk/agents.json"
 
 
+_RETRY = ContextVar("madk_retry_reads", default=False)
+
+
+@contextmanager
+def resilient_reads():
+    token = _RETRY.set(True)
+    try:
+        yield
+    finally:
+        _RETRY.reset(token)
+
+
+def retry_reads_enabled():
+    return _RETRY.get()
+
+
+def transient_read(exc):
+    return exc.method == "GET" and exc.status_code in (0, 408, 500, 502, 503, 504)
+
+
+class ReadExhausted(GitHubApiError):
+    """The supervised transport exhausted the retry budget for this GET."""
+
+
 class GhClient(GitHubClient):
     """Keep authentication inside gh. Never extract a token or log a response body."""
 
@@ -24,6 +51,32 @@ class GhClient(GitHubClient):
         self.timeout = timeout
 
     def request_json(self, method, path, *, params=None, payload=None):
+        if not _RETRY.get() or method != "GET" or payload is not None:
+            return self._request(method, path, params=params, payload=payload)
+        for attempt in range(3):
+            try:
+                result = self._request(method, path, params=params)
+                if attempt:
+                    print("GitHub read recovered.", file=sys.stderr, flush=True)
+                return result
+            except GitHubApiError as exc:
+                if not transient_read(exc):
+                    raise
+                if attempt == 2:
+                    raise ReadExhausted(
+                        "GitHub read unavailable",
+                        method=method,
+                        path=exc.path,
+                        status_code=exc.status_code,
+                    ) from None
+                print(
+                    f"Temporary GitHub read failure. Retry {attempt + 1}/2.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(2**attempt)
+
+    def _request(self, method, path, *, params=None, payload=None):
         if not path.startswith("/") or path.startswith("//"):
             raise PolicyViolation("Expected a GitHub API path")
         endpoint = path.partition("?")[0]

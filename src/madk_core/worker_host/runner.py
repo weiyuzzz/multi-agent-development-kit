@@ -7,6 +7,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 from ..errors import PolicyViolation
 
@@ -82,36 +84,88 @@ def develop(root, packet, timeout):
         + json.dumps({k: packet[k] for k in fields})
     )
     output = root.parent / "events.jsonl"
-    _process(
-        [
-            runner,
-            "exec",
-            "--disable",
-            "hooks",
-            "--sandbox",
-            "workspace-write",
-            "--skip-git-repo-check",
-            "--json",
-            "-",
-        ],
-        root,
-        output,
-        timeout,
-        prompt.encode(),
+    argv = [runner, "exec", "--disable", "hooks", "--sandbox"]
+    end = ["--skip-git-repo-check", "--json", "-"]
+    if not HOST_WRITES:
+        _process([*argv, "workspace-write", *end], root, output, timeout, prompt.encode())
+        validate_turn(output)
+        return None
+
+    # The host owns the stdout pipe and the files. No sandbox-created ACL is needed.
+    prompt = (
+        "Return complete changed text files as JSON. Do not write any files. "
+        "Use exact relative paths from scope, no Markdown. " + prompt
     )
-    validate_turn(output)
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+        schema = Path(tmp) / "output.json"
+        schema.write_text(json.dumps(FILE_SCHEMA), encoding="utf-8")
+        _process(
+            [*argv, "read-only", "--output-schema", str(schema), *end],
+            root,
+            output,
+            timeout,
+            prompt.encode(),
+        )
+    message = validate_turn(output)
+    require(
+        isinstance(message, str) and len(message) <= 2_000_000, "Expected bounded file response"
+    )
+    try:
+        response = json.loads(message, object_pairs_hook=_unique)
+    except ValueError:
+        raise Blocked("Invalid structured Codex response") from None
+    require(
+        isinstance(response, dict)
+        and set(response) == {"files"}
+        and isinstance(response["files"], list)
+        and response["files"],
+        "No file changes returned",
+    )
+    return response["files"]
+
+
+HOST_WRITES = sys.platform == "win32"
+FILE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["files"],
+    "properties": {
+        "files": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["path", "content"],
+                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            },
+        }
+    },
+}
+
+
+def _unique(pairs):
+    require(len(dict(pairs)) == len(pairs), "Duplicate JSON key")
+    return dict(pairs)
 
 
 def validate_turn(output):
     sequence = []
+    message = None
     with output.open(encoding="utf-8") as stream:
         for line in stream:
-            kind = json.loads(line)["type"]
+            event = json.loads(line)
+            kind = event["type"]
             if kind.startswith(("thread.", "turn.")) or kind == "error":
                 sequence.append(kind)
+            if kind == "item.completed" and event["item"]["type"] == "agent_message":
+                require(
+                    sequence == ["thread.started", "turn.started"], "Unexpected message position"
+                )
+                message = event["item"]["text"]
     require(
         sequence == ["thread.started", "turn.started", "turn.completed"], "Incomplete Codex turn"
     )
+    return message
 
 
 def profile(packet, base):

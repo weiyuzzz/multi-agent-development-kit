@@ -8,6 +8,7 @@ from itertools import count
 from pathlib import Path
 
 from .. import dispatch_watch, leader_auto_review, worker
+from ..device import ReadExhausted, resilient_reads
 from ..errors import PolicyViolation
 from ..github_client import GitHubApiError
 from . import claim
@@ -41,6 +42,12 @@ def add_commands(sub):
                     "--timeout", type=int, default=900, help="Seconds per local model/test process"
                 )
             if action == "run":
+                parser.add_argument(
+                    "--tasks",
+                    type=int,
+                    default=1,
+                    help="Up to 10 sequential interactive deliveries with separate confirmations",
+                )
                 mode = parser.add_mutually_exclusive_group()
                 mode.add_argument("--claim", action="store_true", help="Claim locally then stop")
                 mode.add_argument(
@@ -69,8 +76,6 @@ def add_commands(sub):
 
 
 def _leader(adapter, credential, args):
-    if not adapter.check_identity(credential, args.device)["is_leader"]:
-        raise PolicyViolation("Leader required")
     if args.action == "review":
         args.cache_dir = args.state_dir / "reviews"
         return leader_auto_review.auto_review(adapter, credential, args)
@@ -83,17 +88,23 @@ def _leader(adapter, credential, args):
     for i in range(args.rounds) if args.rounds else count():
         if i:
             time.sleep(args.interval)
-        dispatch_watch.poll_once(
-            adapter,
-            credential,
-            args.state_dir / "notifications",
-            emit,
-            device=args.device,
-            limit=50,
-        )
+        try:
+            dispatch_watch.poll_once(
+                adapter,
+                credential,
+                args.state_dir / "notifications",
+                emit,
+                device=args.device,
+                limit=50,
+            )
+        except ReadExhausted:
+            if i + 1 == args.rounds:
+                raise
+            print("Leader offline. Retrying next poll.", file=sys.stderr, flush=True)
     return 0
 
 
+@resilient_reads()
 def run(args):
     from .supervised import api_failure, stage
 
@@ -103,24 +114,64 @@ def run(args):
         raise PolicyViolation("Use 0–30 rounds and 60–3600 seconds")
     if args.command == "worker" and not 1 <= args.timeout <= 7200:
         raise PolicyViolation("Use a timeout of 1–7200 seconds")
+    if args.action == "run" and (
+        not 1 <= args.tasks <= 10 or (args.tasks > 1 and not args.interactive)
+    ):
+        raise PolicyViolation("Use 1–10 tasks. Multiple tasks require --interactive")
     try:
         adapter = worker.GitHubProjectAdapter(worker.GhClient(), args.project_repository)
-        credential = worker.device_secret(adapter, args.device)
+        while True:
+            try:
+                credential = worker.device_secret(adapter, args.device)
+                if (
+                    args.command == "leader"
+                    and not adapter.check_identity(credential, args.device)["is_leader"]
+                ):
+                    raise PolicyViolation("Leader required")
+                break
+            except ReadExhausted:
+                if args.action not in ("run", "watch") or args.rounds == 1:
+                    raise
+                if args.rounds:
+                    args.rounds -= 1
+                print("Startup offline. Retrying identity next poll.", file=sys.stderr, flush=True)
+                time.sleep(args.interval)
         if args.command == "leader":
             return _leader(adapter, credential, args)
         if args.action != "run":
             return stage(adapter, credential, args)
 
+        completed = 0
+
         def on_claim(receipt):
+            nonlocal completed
             if args.interactive and receipt["status"] == "awaiting_confirmation":
                 args.assignment_id = receipt["assignment_id"]
                 args.confirm = True
                 for action in ("execute", "deliver"):
                     args.action = action
                     stage(adapter, credential, args)
+                completed += 1
+                args.action = "run"
+                if completed < args.tasks:
+                    print(
+                        json.dumps(
+                            {
+                                "status": "waiting_for_next_assignment",
+                                "completed": completed,
+                                "assignment_id": receipt["assignment_id"],
+                            }
+                        ),
+                        flush=True,
+                    )
+                    return True
+            return False
 
         args.claim = args.claim or args.interactive
-        return claim.watch(adapter, credential, args, on_claim=on_claim)
+        result = claim.watch(adapter, credential, args, on_claim=on_claim)
+        if args.tasks > 1 and completed < args.tasks:
+            raise PolicyViolation("Stopped before all requested deliveries. Inspect receipts.")
+        return result
     except KeyboardInterrupt:
         print("Interrupted. Inspect session and remote state before retry.", file=sys.stderr)
         return 130

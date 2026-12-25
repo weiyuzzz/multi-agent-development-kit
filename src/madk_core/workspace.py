@@ -6,10 +6,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from .device import retry_reads_enabled
 from .errors import PolicyViolation
 from .github_adapter import _validate_assignment_packet, _validate_handoff_report, _validate_id
 
@@ -46,17 +48,31 @@ def add_workspace_commands(commands):
 
 
 def _git(root, *args):
-    try:
-        proc = subprocess.run(
-            ["git", "--no-optional-locks", *args],
-            cwd=root,
-            check=False,
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=35,
-        )
-    except subprocess.TimeoutExpired:
-        raise PolicyViolation(f"Git {args[0]} timed out") from None
+    attempts = 3 if args[0] == "ls-remote" and retry_reads_enabled() else 1
+    for attempt in range(attempts):
+        if attempt:
+            print("Retrying Git remote read.", file=sys.stderr, flush=True)
+            time.sleep(2 ** (attempt - 1))
+        try:
+            proc = subprocess.run(
+                ["git", "--no-optional-locks", *args],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=35,
+            )
+        except subprocess.TimeoutExpired:
+            if attempt + 1 < attempts:
+                continue
+            raise PolicyViolation(f"Git {args[0]} timed out") from None
+        if not proc.returncode or attempts == 1 or not any(
+            marker in proc.stderr.lower()
+            for marker in (b"connection reset", b"could not resolve host", b"failed to connect",
+                           b"timed out", b"ssl_error_syscall", b"early eof", b"error: 502",
+                           b"error: 503", b"error: 504")
+        ):
+            break
     if proc.returncode:
         # Remote URLs and credential helper errors can contain sensitive information.
         raise PolicyViolation(f"Git {args[0]} failed. Check checkout, network and Git access.")

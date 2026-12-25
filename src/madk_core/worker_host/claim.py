@@ -6,6 +6,7 @@ import sys
 import time
 from itertools import count
 
+from ..device import ReadExhausted
 from ..dispatch_watch import _digest, _notifications
 from ..errors import AssignmentCommentMissing, AssignmentPacketMissing, PolicyViolation
 from ..github_adapter import GitHubProjectAdapter, _validate_id
@@ -206,17 +207,24 @@ def watch(adapter, credential, args, *, on_claim=None):
     if args.claim and not args.state_dir:
         raise PolicyViolation("Local claim requires the shared --state-dir")
     consecutive_gaps = 0
-    for index in (count() if continuous else range(args.rounds)):
+    for index in count() if continuous else range(args.rounds):
         if index:
             time.sleep(args.interval)
         try:
             receipt = inspect_once(adapter, credential, args)
+        except ReadExhausted:
+            if on_claim is None or index + 1 == args.rounds:
+                raise
+            print("Worker offline. Retrying next poll.", file=sys.stderr, flush=True)
+            continue
         except tuple(_TRANSIENT) as exc:
             # Discard the snapshot. Never reuse partial evidence or bypass local checks.
             consecutive_gaps += 1
             reason = _TRANSIENT[type(exc)]
             if consecutive_gaps >= 3 or index + 1 == args.rounds:
-                raise PolicyViolation(f"Claim check failed: {reason}. Verify publication.") from None
+                raise PolicyViolation(
+                    f"Claim check failed: {reason}. Verify publication."
+                ) from None
             print(f"Claim deferred: {reason}. Will retry next round.", file=sys.stderr, flush=True)
             continue
         except HostAlreadyRunning:
@@ -228,7 +236,7 @@ def watch(adapter, credential, args, *, on_claim=None):
         consecutive_gaps = 0
         print(json.dumps(receipt, sort_keys=True), flush=True)
         if receipt["status"] != "idle":
-            if on_claim is not None:
-                on_claim(receipt)
+            if on_claim is not None and on_claim(receipt):
+                continue
             break
     return 0
