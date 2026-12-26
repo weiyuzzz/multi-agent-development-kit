@@ -1,5 +1,7 @@
 # 受监督的 Worker 和 Leader 监听（实验性）
 
+[登录后常驻、状态检查及卸载](RESIDENT.md)
+
 适用于已登记设备、可信的小型 Python 仓库和逐单确认的全新派单。需要 Git、已登录的 gh、Python 3.11+ 及 MADK 安装选项 `.[device,dev]`。执行端另需已登录的 Codex CLI，支持 exec、JSON 事件、禁用 hooks 和 workspace-write。沿用[现有设备配置与认领目录](WORKER-HOST-PILOT.md)，不要同时运行旧轮询器。下列示例的 OWNER/PROJECT 是管理仓库，设备名和目录请换成本机值。目录仅允许当前用户访问，放在仓库和同步盘以外。
 
 ## Windows Worker（PowerShell）

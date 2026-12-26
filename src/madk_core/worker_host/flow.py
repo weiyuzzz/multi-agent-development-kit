@@ -22,7 +22,7 @@ def add_commands(sub):
         commands = sub.add_parser(role, help=f"Supervised {role} workflow").add_subparsers(
             dest="action", required=True
         )
-        for action in actions:
+        for action in (*actions, "resident"):
             parser = commands.add_parser(action, allow_abbrev=False)
             parser.add_argument("--project-repository", required=True)
             parser.add_argument("--device", required=True)
@@ -37,6 +37,21 @@ def add_commands(sub):
                     "--rounds", type=int, default=0, help="0 for continuous polling, or 1–30"
                 )
                 parser.add_argument("--interval", type=int, default=120, help="60–3600 seconds")
+            if action == "resident":
+                parser.add_argument("--interval", type=int, default=180)
+                mode = parser.add_mutually_exclusive_group()
+                mode.add_argument("--status", action="store_true", help="Read local service status")
+                mode.add_argument(
+                    "--once",
+                    action="store_true",
+                    help="One real poll, including local Worker claim",
+                )
+                mode.add_argument(
+                    "--probe",
+                    action="store_true",
+                    help="Isolated offline and online reads, no claim",
+                )
+                continue
             if role == "worker":
                 parser.add_argument(
                     "--timeout", type=int, default=900, help="Seconds per local model/test process"
@@ -106,6 +121,10 @@ def _leader(adapter, credential, args):
 
 @resilient_reads()
 def run(args):
+    if args.action == "resident":
+        from . import resident
+
+        return resident.run(args)
     from .supervised import api_failure, stage
 
     if args.action in ("watch", "run") and not (
