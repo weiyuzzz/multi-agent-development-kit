@@ -6,7 +6,7 @@ import plistlib
 import runpy
 import sqlite3
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import jsonschema
@@ -155,9 +155,15 @@ def test_offline_last_success_and_blocked(tmp_path, monkeypatch, capsys):
 def test_launch_agent_arguments():
     script = Path(__file__).parents[1] / "scripts/resident/launch_agent.py"
     spec = runpy.run_path(str(script))["agent"](
-        Path("/x y/bin/python"), Path("/bin/gh"), "a/b", "agent", Path("/private state")
+        PurePosixPath("/x y/bin/python"),
+        PurePosixPath("/bin/gh"),
+        "a/b",
+        "agent",
+        PurePosixPath("/private state"),
     )
     assert plistlib.loads(plistlib.dumps(spec)) == spec
+    assert spec["ProgramArguments"][0] == "/x y/bin/python"
+    assert spec["EnvironmentVariables"]["PATH"].startswith("/bin:")
     assert (
         spec["KeepAlive"] and spec["RunAtLoad"] and spec["ProgramArguments"][-1] == "/private state"
     )
