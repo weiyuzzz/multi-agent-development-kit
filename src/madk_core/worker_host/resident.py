@@ -69,7 +69,9 @@ def _inbox(db, result):
 
 
 def _poll(args, db):
-    adapter = worker.GitHubProjectAdapter(worker.GhClient(), args.project_repository)
+    adapter = worker.GitHubProjectAdapter(
+        worker.GhClient(background=True), args.project_repository
+    )
     secret = worker.device_secret(adapter, args.device)
     if args.command == "worker":
         return claim.inspect_once(

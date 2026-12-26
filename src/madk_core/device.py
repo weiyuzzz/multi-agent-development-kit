@@ -47,7 +47,9 @@ class ReadExhausted(GitHubApiError):
 class GhClient(GitHubClient):
     """Keep authentication inside gh. Never extract a token or log a response body."""
 
-    def __init__(self, timeout=30):
+    def __init__(self, timeout=30, *, background=False):
+        # A console application can open a new window even when launched by pythonw.
+        self._flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if background else 0
         self.timeout = timeout
 
     def request_json(self, method, path, *, params=None, payload=None):
@@ -89,7 +91,12 @@ class GhClient(GitHubClient):
             data = json.dumps(payload).encode()
         try:
             result = subprocess.run(
-                command, input=data, capture_output=True, timeout=self.timeout, check=False
+                command,
+                input=data,
+                capture_output=True,
+                timeout=self.timeout,
+                check=False,
+                creationflags=self._flags,
             )
         except subprocess.TimeoutExpired:
             if method == "GET":

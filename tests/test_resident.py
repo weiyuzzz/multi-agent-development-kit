@@ -176,3 +176,37 @@ def test_resident_refuses_executor_flags(pilot):  # noqa: F811
         with pytest.raises(SystemExit):
             run("resident", option)
     assert not approvals
+
+
+def test_background_gh_console_isolation(monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def fake_run(command, **kwargs):
+        assert command[:2] == ["gh", "api"]
+        assert kwargs["capture_output"] and kwargs["input"] == b""
+        calls.append(kwargs["creationflags"])
+        return SimpleNamespace(stdout=b"HTTP/2.0 200 OK\r\n\r\n{}", returncode=0)
+
+    def adapter(client, repo):
+        client.get_json("/user")
+        return client
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(worker, "GitHubProjectAdapter", adapter)
+    monkeypatch.setattr(worker, "device_secret", lambda *_: None)
+    monkeypatch.setattr(r.claim, "inspect_once", lambda *_: {})
+    args = SimpleNamespace(
+        command="worker",
+        project_repository="org/project",
+        device="worker",
+        probe=False,
+        state_dir=None,
+    )
+    r._poll(args, None)
+    worker.GhClient().get_json("/user")
+    monkeypatch.delattr(subprocess, "CREATE_NO_WINDOW")
+    r._poll(args, None)
+    assert calls == [0x08000000, 0, 0]

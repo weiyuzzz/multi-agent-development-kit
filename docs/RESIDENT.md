@@ -4,6 +4,8 @@
 
 ## Windows Worker
 
+计划任务使用 pythonw.exe。常驻轮询通过 CREATE_NO_WINDOW 启动 gh.exe，避免每次读取 GitHub 时弹出控制台。前台命令和 RUN、DELIVER 人工确认保持原样。可通过 --status 检查后台错误。已运行的进程需要在空闲时切换至新版并重新启动才能生效。
+
 在独立且不移动的固定版本目录安装。使用普通 PowerShell，先阅读安装脚本。以下示例需要填入实际管理仓库、设备、原状态目录。请勿启用未经审核的 hooks，勿降低系统脚本执行策略。
 
 ```powershell
