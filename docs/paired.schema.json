@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["message", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "signature": {"type":"string","pattern":"^[0-9a-f]{128}$"},
+    "message": {
+      "type":"object",
+      "required":["version","channel","binding","utc","body"],
+      "additionalProperties":false,
+      "properties":{
+        "version":{"const":"madk-pair-v1"},
+        "channel":{"enum":["heartbeat","request","approval"]},
+        "binding":{"type":"object","required":["project_repository","business","project_id","leader","device"],"additionalProperties":{"type":"string"}},
+        "utc":{"type":"integer"},
+        "body":{"type":"object"}
+      },
+      "if":{"properties":{"channel":{"const":"approval"}}},
+      "then":{"properties":{"body":{"required":["approve","action"],"additionalProperties":false,"properties":{"approve":{"type":"string","pattern":"^[0-9a-f]{64}$"},"action":{"enum":["execute","deliver"]}}}}}
+    }
+  }
+}

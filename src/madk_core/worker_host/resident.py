@@ -69,9 +69,7 @@ def _inbox(db, result):
 
 
 def _poll(args, db):
-    adapter = worker.GitHubProjectAdapter(
-        worker.GhClient(background=True), args.project_repository
-    )
+    adapter = worker.GitHubProjectAdapter(worker.GhClient(background=True), args.project_repository)
     secret = worker.device_secret(adapter, args.device)
     if args.command == "worker":
         return claim.inspect_once(
@@ -95,7 +93,7 @@ def _poll(args, db):
     }
 
 
-def _status(root):
+def snapshot(root):
     with closing(
         sqlite3.connect((root / "state.sqlite3").resolve().as_uri() + "?mode=ro", uri=True)
     ) as db:
@@ -119,17 +117,19 @@ def _status(root):
             running = True
     age = time.time() - rows[0]["utc"]
     stale = not running or age < 0 or age > rows[0]["interval"] + 180
-    print(
-        json.dumps(
-            {
-                "running": running,
-                "stale": stale,
-                "latest": rows[0],
-                "previous": rows[1:],
-                "recent_notifications": notices,
-            }
-        )
-    )
+    return {
+        "running": running,
+        "stale": stale,
+        "latest": rows[0],
+        "previous": rows[1:],
+        "recent_notifications": notices,
+    }
+
+
+def _status(root):
+    data = snapshot(root)
+    print(json.dumps(data))
+    stale = data["stale"]
     return 0 if not stale else 2
 
 

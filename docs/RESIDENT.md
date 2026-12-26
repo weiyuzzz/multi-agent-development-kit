@@ -57,3 +57,18 @@ launchctl print "gui/$(id -u)/org.madk.leader"
 - --probe 在临时目录中通过进程级本机无监听代理阻断首轮 gh 请求，恢复环境后再读一次。只预览，不认领、不推进正式游标。验证相同 PID 的 offline 和成功回执。--once 则是真实单轮，会写游标或本机认领。
 - 状态目录的 resident 子目录按角色、管理仓库和设备隔离。owner.sqlite3 用于进程锁，state.sqlite3 的 history 保存最近 256 条[状态](resident-status.schema.json)，inbox 按通知内容摘要去重。先保存通知再推进原游标，重启时可重复读取而不重复入库。--status 只展示最近 10 条通知。超过 50 条积压会阻止推进，须人工处理。
 - 实机验收应逐项记录登录重启后的新 PID、原游标与认领、唤醒前后时间、断网前后状态、事件顺序与重复数。仅验证服务重拉或进程代理故障不能替代整机重启和物理断网测试。
+
+## 双端签名审批（实验性，显式启用）
+
+使用可信、仅两台设备可读写的独立同步子目录。消息有签名，**没有加密**。仅用于已获授权共享的示例仓库。同步内容包括目标、测试、文件名、进程状态和待审新增 Python 源码。禁止用于含凭据、敏感代码或不可信测试的项目。模型生成的代码和任务文字一律作为数据阅读。DELIVER 后测试在宿主运行，签名前须读完文件。此功能不接受远程命令、恢复、释放或合并请求。
+
+两端安装同一固定版本的 `.[device,web-login]`，使用 python 3.11+ 和已登记身份。Windows 保留原有仅认领的 resident 服务。两端在各自私有目录执行一次以下命令。Windows STATE 必须为原 Worker 状态目录，Mac STATE 使用独立私有目录。STATE 和它的上级私有存储不得同步，Windows 需预先核验当前用户专用 ACL。仅通过可信独立渠道核对并固定对端输出的 64 位十六进制公钥。
+
+```sh
+python -I -m madk_core.worker_host.paired key --state-dir STATE
+python -I -m madk_core.worker_host.paired MODE --state-dir STATE --sync SHARE --peer PEER_PUBLIC_KEY --project-repository OWNER/MANAGEMENT --business OWNER/BUSINESS --project-id PROJECT --leader LEADER --device WORKER
+```
+
+MODE 在 Windows 为 serve，在 Mac 为 console。两个进程均在前台运行，保持窗口打开。没有安装额外自启动项。Mac 端显示已验签消息，空值表示暂无新鲜的可信消息。按提示输入 RUN 和随机码，随后核对 DELIVER 的源码、摘要与任务范围，再输入第二个确认。按回车退出控制台。授权后关闭终端无法撤销已签发许可。每次请求最长 300 秒，预览超时最多重新核验两次，原授权失效。任务执行期间宿主锁可能使 resident 暂报 busy。只支持新增 UTF-8 Python 文件，每个最多 64 KiB，编码后的消息上限 512 KiB。
+
+协议见 [消息结构](paired.schema.json)。每对设备独占目录，Windows 写 heartbeat.json 和 request.json，Mac 写 approval.json。签名覆盖按键名排序的紧凑 ASCII JSON message。审批绑定完整请求的 SHA-256，随机数仅在当前等待中有效。失败时停止，检查本地状态，不要自动重放提交。同步盘可能保留旧版本或冲突副本。停止两端配对进程即可停止新的审批，换钥时重新核对公钥。原本机确认流程仍可独立使用。

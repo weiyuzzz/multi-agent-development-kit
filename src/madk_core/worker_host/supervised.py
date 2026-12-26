@@ -330,7 +330,7 @@ def _turn_digest(folder):
     return digest
 
 
-def stage(adapter, credential, args):
+def stage(adapter, credential, args, *, paired=None):
     store = StateStore(args.state_dir, read_only=True)
     key, packet, repo, base = _preflight(adapter, credential, args)
     tests = profile(packet, base)
@@ -430,7 +430,11 @@ def stage(adapter, credential, args):
         print(json.dumps(preview), flush=True)
         if not args.confirm:
             return 0
-        _approve(args.action)
+        if paired is None:
+            _approve(args.action)
+        else:
+            require(not recover, "Recovery requires local review")
+            paired(preview, packet, root, work)
         if execute:
             check_claim()
             folder.mkdir(mode=0o700, parents=True)
