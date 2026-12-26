@@ -103,7 +103,7 @@ def fixture(tmp_path, monkeypatch):
     git(tmp_path / "initial", "commit", "--allow-empty", "-m", "base")
     git(tmp_path / "initial", "push", str(client.remote), "HEAD")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
-    monkeypatch.setattr(worker, "GhClient", lambda: client)
+    monkeypatch.setattr(worker, "GhClient", lambda *, background=False: client)
     monkeypatch.setattr(
         worker,
         "device_secret",

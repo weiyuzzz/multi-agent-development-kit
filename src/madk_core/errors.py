@@ -19,3 +19,11 @@ class PolicyViolation(MadkError):
 
 class InvalidTransition(MadkError):
     """An entity cannot make the requested state transition."""
+
+
+class AssignmentPacketMissing(NotFoundError):
+    """The assignment event may precede the immutable packet."""
+
+
+class AssignmentCommentMissing(PolicyViolation):
+    """The assignment packet may precede the Issue comment."""

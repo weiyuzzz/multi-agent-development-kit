@@ -2,14 +2,28 @@
 
 import json
 import re
+import sys
 import time
+from itertools import count
 
+from ..device import ReadExhausted
 from ..dispatch_watch import _digest, _notifications
-from ..errors import PolicyViolation
+from ..errors import AssignmentCommentMissing, AssignmentPacketMissing, PolicyViolation
 from ..github_adapter import GitHubProjectAdapter, _validate_id
 from ..planning import check_dispatch, validate_plan
 from ..worker import _current
 from .store import HostAlreadyRunning, StateStore
+
+
+class RevisionChanged(PolicyViolation):
+    """The pinned snapshot is no longer current."""
+
+
+_TRANSIENT = {
+    RevisionChanged: "project revision changed",
+    AssignmentPacketMissing: "assignment packet unavailable",
+    AssignmentCommentMissing: "assignment comment missing",
+}
 
 
 def _head(adapter):
@@ -177,32 +191,52 @@ def inspect_once(adapter, credential, args):
         store = StateStore(args.state_dir)
         with store.host_lock(*key):
             if _head(adapter) != revision:
-                raise PolicyViolation("Project changed during claim")
+                raise RevisionChanged("Project changed during claim")
             status = _record(store, key, packet, events)
     elif _head(adapter) != revision:
-        raise PolicyViolation("Project changed during preview")
+        raise RevisionChanged("Project changed during preview")
     return dict(result, status=status)
 
 
-def watch(adapter, credential, args):
+def watch(adapter, credential, args, *, on_claim=None):
     if not credential or adapter.project_branch or adapter.agents_path or adapter.config_path:
         raise PolicyViolation("Use a Worker credential and default project paths")
-    if not 1 <= args.rounds <= 30 or not 60 <= args.interval <= 3600:
+    continuous = on_claim is not None and args.rounds == 0
+    if not (continuous or 1 <= args.rounds <= 30) or not 60 <= args.interval <= 3600:
         raise PolicyViolation("Use 1–30 rounds and a 60–3600 second interval")
     if args.claim and not args.state_dir:
         raise PolicyViolation("Local claim requires the shared --state-dir")
-    for index in range(args.rounds):
+    consecutive_gaps = 0
+    for index in count() if continuous else range(args.rounds):
         if index:
             time.sleep(args.interval)
         try:
             receipt = inspect_once(adapter, credential, args)
+        except ReadExhausted:
+            if on_claim is None or index + 1 == args.rounds:
+                raise
+            print("Worker offline. Retrying next poll.", file=sys.stderr, flush=True)
+            continue
+        except tuple(_TRANSIENT) as exc:
+            # Discard the snapshot. Never reuse partial evidence or bypass local checks.
+            consecutive_gaps += 1
+            reason = _TRANSIENT[type(exc)]
+            if consecutive_gaps >= 3 or index + 1 == args.rounds:
+                raise PolicyViolation(
+                    f"Claim check failed: {reason}. Verify publication."
+                ) from None
+            print(f"Claim deferred: {reason}. Will retry next round.", file=sys.stderr, flush=True)
+            continue
         except HostAlreadyRunning:
             raise PolicyViolation("Worker host already running") from None
         except Exception:  # noqa: BLE001 - suppress private errors and upstream data
             raise PolicyViolation(
                 "Claim check failed. Verify Worker, assignment, project plan and local slot."
             ) from None
+        consecutive_gaps = 0
         print(json.dumps(receipt, sort_keys=True), flush=True)
         if receipt["status"] != "idle":
+            if on_claim is not None and on_claim(receipt):
+                continue
             break
     return 0

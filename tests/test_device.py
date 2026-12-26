@@ -316,3 +316,23 @@ def test_environment_concurrent_binding_change(env_fixture, monkeypatch):
     monkeypatch.setattr(client, "put_contents", race)
     assert enroll_env() == 2
     assert adapter.load_agents_registry()["agents"][1]["status"] == "pending"
+
+
+@pytest.mark.parametrize(
+    "response,status",
+    [(b"", 0), (b"HTTP/2 503\r\n\r\nprivate", 503), (b"HTTP/2 200\n\ninvalid", 200)],
+)
+def test_gh_failure_metadata(monkeypatch, response, status):
+    monkeypatch.setattr(
+        device.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(stdout=response, returncode=int(status != 200)),
+    )
+    with pytest.raises(GitHubApiError) as error:
+        device.GhClient().get_json("/user", params={"ref": "private"})
+    assert (error.value.method, error.value.path, error.value.status_code) == (
+        "GET",
+        "/user",
+        status,
+    )
+    assert "private" not in str(error.value)

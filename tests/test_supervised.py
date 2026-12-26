@@ -1,0 +1,334 @@
+import json
+from pathlib import Path
+
+import jsonschema
+import pytest
+from test_github_adapter import LEADER_CREDENTIAL, PROJECT_REPOSITORY, assignment_packet
+from test_outcome_context import install, project
+from test_worker import fixture  # noqa: F401
+from test_workspace import git
+
+from madk_core import worker
+from madk_core.cli import main
+from madk_core.worker_host import runner
+from madk_core.worker_host import supervised as s
+
+
+@pytest.fixture
+def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
+    api = fixture.client
+    install(api, project())
+    original = api.get_json
+
+    def read(path, *, params=None):
+        if path == f"/repos/{PROJECT_REPOSITORY}/commits/HEAD":
+            return {"sha": "a" * 40}
+        return original(path, params=params)
+
+    monkeypatch.setattr(api, "get_json", read)
+    git(tmp_path, "--git-dir", str(api.remote), "branch", "main", assignment_packet()["branch"])
+    for key in ("GIT_AUTHOR", "GIT_COMMITTER"):
+        monkeypatch.setenv(key + "_NAME", "Test")
+        monkeypatch.setenv(key + "_EMAIL", "test@example.invalid")
+    approvals = []
+    monkeypatch.setattr(s, "_approve", approvals.append)
+
+    def model(root, packet, timeout):
+        (root / "tests").mkdir()
+        (root / "tests/test_api.py").write_text("def test_ok(): assert True\n")
+
+    monkeypatch.setattr(s, "develop", model)
+
+    def run(action, *options, leader=False):
+        args = [
+            "leader" if leader else "worker",
+            action,
+            "--project-repository",
+            PROJECT_REPOSITORY,
+            "--device",
+            "leader-a" if leader else "worker-a",
+            "--state-dir",
+            str(tmp_path / "state"),
+            *options,
+        ]
+        if action in ("execute", "recover", "deliver"):
+            args += ["--assignment-id", assignment_packet()["assignment_id"]]
+        code = main(args)
+        out, err = capsys.readouterr()
+        return code, [json.loads(line) for line in out.splitlines()], err
+
+    return api, approvals, run
+
+
+def test_round_trip(pilot, monkeypatch):
+    api, approvals, run = pilot
+    code, rows, err = run("run", "--interactive")
+    assert code == 0, (rows, err)
+    assert approvals == ["execute", "deliver"]
+    assert rows[-1]["delivery"]["delivery_persisted"]
+    assert not rows[-1]["lease_released"]
+    assert len(api.pulls) == 1
+    monkeypatch.setattr(worker, "device_secret", lambda *args: LEADER_CREDENTIAL)
+    code, rows, err = run("watch", "--rounds", "1", leader=True)
+    assert code == 0, err
+    assert len(rows[0]["notifications"]) == 1
+    assert not run("watch", "--rounds", "1", leader=True)[1][0]["notifications"]
+    assert len(run("review", leader=True)[1][0]["reviews"]) == 1
+
+
+def test_resume_and_refuse_drift(pilot):
+    api, approvals, run = pilot
+    assert run("run", "--dry-run")[1][0]["status"] == "would_claim"
+    assert run("execute")[0] != 0
+    assert run("run", "--claim")[1][0]["status"] == "awaiting_confirmation"
+    assert run("run", "--interactive")[1][0]["status"] == "already_claimed"
+    assert run("execute")[0] == 0
+    assert not approvals
+    code, rows, err = run("execute", "--confirm")
+    assert code == 0, err
+    work = Path(rows[-1]["workspace"])
+    assert not (work / ".git").exists()
+    schema = Path(__file__).parents[1] / "docs/worker-execution.schema.json"
+    jsonschema.validate(
+        json.loads((work.parent / "execution.json").read_text()), json.loads(schema.read_text())
+    )
+    assert run("execute", "--confirm")[0] != 0
+    assert run("deliver")[0] == 0
+    (work / "tests/test_api.py").write_text("changed")
+    assert run("deliver", "--confirm")[0] != 0
+    assert not api.pulls and approvals == ["execute"]
+
+
+def test_reject_unapproved_file(pilot, monkeypatch):
+    api, approvals, run = pilot
+    monkeypatch.setattr(s, "develop", lambda root, *a: (root / "unrelated").touch())
+    assert run("run", "--interactive")[0] != 0
+    assert approvals == ["execute"] and not api.pulls
+
+
+def test_failed_suite_no_publication(pilot, monkeypatch):
+    api, approvals, run = pilot
+
+    def fail(root, *args):
+        (root / "tests").mkdir()
+        (root / "tests/test_api.py").write_text("def test_fail(): assert False\n")
+
+    monkeypatch.setattr(s, "develop", fail)
+    assert run("run", "--interactive")[0] != 0
+    assert approvals == ["execute", "deliver"] and not api.pulls
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../x",
+        "x/../y",
+        "C:/bad",
+        "foo\\bar",
+        ".git/config",
+        "a/.codex/x",
+        "a*",
+        "NUL.txt",
+        "/tmp/test",
+    ],
+)
+def test_bad_scope(path):
+    with pytest.raises(runner.Blocked):
+        s._safe(path)
+
+
+def test_unsupported_test():
+    with pytest.raises(runner.Blocked):
+        runner.profile({"tests": ["pytest -q && echo bad"]}, "main")
+
+
+@pytest.mark.parametrize("end", ["turn.completed", "turn.failed", "error", "turn.started"])
+def test_model_events(tmp_path, monkeypatch, end):
+    monkeypatch.setattr(runner, "HOST_WRITES", False)
+
+    def process(argv, root, out, timeout, prompt):
+        assert argv[1:6] == ["exec", "--disable", "hooks", "--sandbox", "workspace-write"]
+        assert b"Implement a small API endpoint" in prompt and b"Push a branch" not in prompt
+        out.write_text(
+            "".join(
+                json.dumps({"type": kind}) + "\n"
+                for kind in ["thread.started", "turn.started", end]
+            )
+        )
+
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "codex")
+    monkeypatch.setattr(runner, "_process", process)
+    if end == "turn.completed":
+        runner.develop(tmp_path / "work", assignment_packet(), 5)
+    else:
+        with pytest.raises(runner.Blocked):
+            runner.develop(tmp_path / "work", assignment_packet(), 5)
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_unittest_profile(tmp_path, empty):
+    root = tmp_path / "work"
+    root.mkdir()
+    if empty:
+        with pytest.raises(runner.Blocked):
+            runner.verify(root, ["unittest"], 30)
+    else:
+        (root / "test_x.py").write_text(
+            "import unittest\nclass T(unittest.TestCase):\n def test_one(self): pass\n"
+        )
+        assert runner.verify(root, ["unittest"], 30)[0][1] == "1 passed"
+
+
+@pytest.mark.parametrize(
+    "status,retry", [(0, True), (502, True), (401, False), (403, False), (429, False), (200, False)]
+)
+def test_preflight_recovery(pilot, monkeypatch, status, retry):
+    api, approvals, run = pilot
+    original = s._snapshot
+    calls = []
+
+    def fail_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise s.GitHubApiError(
+                "private-body",
+                status_code=status,
+                method="GET",
+                path="/repos/private-owner/private-repo/contents/.madk/events/manifest.json?ref=private",
+            )
+        return original(*args)
+
+    assert run("run", "--claim")[0] == 0
+    monkeypatch.setattr(s, "_snapshot", fail_once)
+    monkeypatch.setattr(s.time, "sleep", lambda _: None)
+    code, rows, err = run("execute")
+    assert (code == 0) == retry
+    assert len(calls) == (3 if retry else 1)
+    assert "GitHub GET events" in err and "private" not in err
+    assert not approvals and not api.pulls
+    if retry:
+        assert rows[0]["action"] == "execute"
+
+
+def test_interactive_failure_preserves_slot(pilot, monkeypatch):
+    api, approvals, run = pilot
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise s.GitHubApiError("sensitive", status_code=503, method="GET", path="/repos/a/b")
+
+    with monkeypatch.context() as m:
+        m.setattr(s, "_business", fail)
+        m.setattr(s.time, "sleep", lambda _: None)
+        code, rows, err = run("run", "--interactive")
+    assert code == 2 and rows[0]["status"] == "awaiting_confirmation"
+    assert len(calls) == 3 and not approvals and "HTTP 503" in err and "sensitive" not in err
+    assert run("run", "--claim")[1][0]["status"] == "already_claimed"
+    assert run("execute")[0] == 0
+    assert not api.pulls
+
+
+def test_never_replay_start(pilot, monkeypatch):
+    api, approvals, run = pilot
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise s.GitHubApiError(
+            "secret",
+            status_code=502,
+            method="PUT",
+            path="/repos/a/b/contents/.madk/sessions/secret",
+        )
+
+    monkeypatch.setattr(worker, "_start", fail)
+    code, _, err = run("run", "--interactive")
+    assert code == 2 and len(calls) == 1 and approvals == ["execute"]
+    assert "PUT sessions" in err and "secret" not in err and not api.pulls
+
+
+@pytest.fixture
+def interrupted(pilot, monkeypatch):
+    api, approvals, run = pilot
+    assert run("run", "--claim")[0] == 0
+    work = Path(run("execute")[1][0]["workspace"])
+
+    def interrupted_model(root, *args):
+        assert root == work
+        (work / "tests").mkdir()
+        (work / "tests/test_api.py").write_text("def test_ok(): assert True\n")
+        (work.parent / "events.stderr").touch()
+        (work.parent / "events.jsonl").write_text(
+            "".join(
+                json.dumps({"type": kind}) + "\n"
+                for kind in ("thread.started", "turn.started", "turn.completed")
+            )
+        )
+        raise PermissionError("interrupted before receipt")
+
+    monkeypatch.setattr(s, "develop", interrupted_model)
+    assert run("execute", "--confirm")[0] == 2
+    assert not (work.parent / "execution.json").exists()
+    path = "tests/test_api.py"
+    import hashlib
+
+    digest = hashlib.sha256((work / path).read_bytes()).hexdigest()
+    return api, approvals, run, work, ("--expect", path, digest)
+
+
+def test_recover_and_deliver(interrupted):
+    api, approvals, run, work, opts = interrupted
+    code, rows, err = run("recover")
+    assert code == 0, err
+    assert rows[0]["changes"] == {opts[1]: opts[2]}
+    receipt = work.parent / "execution.json"
+    assert not receipt.exists()
+    assert run("recover", "--confirm")[0] == 2
+    assert run("recover", "--confirm", *opts[:-1], "0" * 64)[0] == 2
+    assert run("recover", "--confirm", *opts)[0] == 0
+    saved = json.loads(receipt.read_text())
+    schema = Path(__file__).parents[1] / "docs/worker-execution.schema.json"
+    jsonschema.validate(saved, json.loads(schema.read_text()))
+    assert saved["recovery"] == "operator_verified"
+    assert not api.pulls and not (work.parent / "pytest.log").exists()
+    assert run("recover", "--confirm", *opts)[0] == 2
+    assert run("deliver")[1][0]["recovery"] == "operator_verified"
+    assert run("deliver", "--confirm")[0] == 0
+    assert approvals == ["execute", "recover", "deliver"] and len(api.pulls) == 1
+
+
+@pytest.mark.parametrize(
+    "fault", ["event", "tests", "pr", "session", "packet", "extra", "drift", "after"]
+)
+def test_recovery_refuses_conflicts(interrupted, monkeypatch, fault):
+    api, _approvals, run, work, opts = interrupted
+    folder = work.parent
+    events = folder / "events.jsonl"
+    if fault == "event":
+        events.write_text('{"type":"turn.failed"}\n')
+    elif fault == "tests":
+        (folder / "unittest.log").touch()
+    elif fault == "pr":
+        api.pulls.append({})
+    elif fault == "session":
+        del api.files[
+            PROJECT_REPOSITORY,
+            ".madk/sessions/"
+            + json.loads((folder / "context.json").read_text())["session"]
+            + ".json",
+        ]
+    elif fault == "packet":
+        (folder / "packet.json").write_text("{}")
+    elif fault == "extra":
+        (work / "oops").touch()
+    elif fault == "drift":
+        monkeypatch.setattr(s, "_approve", lambda action: (work / opts[1]).write_text("different"))
+    else:
+        assert run("recover", "--confirm", *opts)[0] == 0
+        events.write_text(events.read_text() + '{"type":"item.completed"}\n')
+        assert run("deliver", "--confirm")[0] == 2
+        assert not api.pulls
+        return
+    assert run("recover", "--confirm", *opts)[0] == 2
+    assert not (folder / "execution.json").exists()
