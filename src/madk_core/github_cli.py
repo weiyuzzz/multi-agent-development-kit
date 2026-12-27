@@ -59,6 +59,7 @@ def add_github_subcommands(subparsers: Any) -> None:
     status.add_argument(
         "--quota-snapshot", type=Path, help="Synced .madk/quota summary directory"
     )
+    status.add_argument("--heartbeat-dir", type=Path, help="Trusted synced Host observations")
     status.add_argument("--limit", type=int, default=5, help="Rows per section (1–10)")
 
     faults = commands.add_parser("fault-report", help="Bounded anomaly summary as Leader")
@@ -274,6 +275,7 @@ def run_github_command(args: argparse.Namespace) -> int:
                 args.device,
                 args.global_registry,
                 args.quota_snapshot,
+                heartbeat_dir=args.heartbeat_dir,
             )
         )
         return 0

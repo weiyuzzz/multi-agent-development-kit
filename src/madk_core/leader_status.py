@@ -9,11 +9,20 @@ from .errors import MadkError, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_id
 from .global_registry import GlobalRegistry
 from .issue_ref import validate_issue_ref
+from .overview.heartbeat import observation
 from .quota_scheduling import suggest_schedule
 from .registry_sync.projection import quota_view, utc_time
 
 _SHA = re.compile("[0-9a-f]{40}")
-_REMOTE_ERRORS = (MadkError, OSError, OverflowError, ValueError, KeyError, TypeError, AttributeError)
+_REMOTE_ERRORS = (
+    MadkError,
+    OSError,
+    OverflowError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+)
 MAX_BYTES = 32768
 
 
@@ -101,6 +110,59 @@ def _pulls(client, repos, limit):
 
 def _bounded(rows, limit):
     return {"items": rows[:limit], "omitted": max(0, len(rows) - limit)}
+
+
+def _open_work(client, repos, limit):
+    """GitHub's Issues collection includes PRs. Never count the bounded PR preview."""
+    remaining = 10
+    counts = {"issues": 0, "prs": 0}
+    blocked = []
+    unavailable = []
+    scanned = 0
+    for repo in repos:
+        if not remaining:
+            break
+        scanned += 1
+        seen = set()
+        try:
+            page = 0
+            while remaining:
+                remaining -= 1
+                page += 1
+                rows = client.get_json(
+                    f"/repos/{repo}/issues",
+                    params={"state": "open", "per_page": 100, "page": page},
+                )
+                _require(isinstance(rows, list) and len(rows) <= 100)
+                for row in rows:
+                    n = row["number"]
+                    _require(type(n) is int and 0 < n < 10**16 and n not in seen)
+                    _require(row["state"] == "open")
+                    seen.add(n)
+                    if "pull_request" in row:
+                        _require(isinstance(row["pull_request"], dict))
+                        counts["prs"] += 1
+                        continue
+                    counts["issues"] += 1
+                    labels = row["labels"]
+                    _require(isinstance(labels, list))
+                    if any(label["name"] == "stage:blocked" for label in labels):
+                        blocked.append(f"{repo}#{n}")
+                if len(rows) < 100:
+                    break
+            else:
+                unavailable.append(repo)
+        except _REMOTE_ERRORS:
+            unavailable.append(repo)
+    incomplete = bool(unavailable or scanned < len(repos))
+    return {
+        "open_counts": {
+            **({"issues": None, "prs": None} if incomplete else counts),
+            "unavailable": unavailable,
+            "unscanned": len(repos) - scanned,
+        },
+        "blockers": {**_bounded(blocked, limit), "incomplete": incomplete},
+    }
 
 
 def _ownership(events, project, leader, registry, limit):
@@ -256,7 +318,14 @@ def _attach_quota_snapshot(workers, agents, directory):
 
 
 def leader_status(
-    adapter, credential, limit=5, device=None, global_registry=None, quota_snapshot=None
+    adapter,
+    credential,
+    limit=5,
+    device=None,
+    global_registry=None,
+    quota_snapshot=None,
+    *,
+    heartbeat_dir=None,
 ):
     """Return one JSON line. Never include upstream exceptions, bodies or repository content."""
     if not 1 <= limit <= 10:
@@ -298,11 +367,37 @@ def leader_status(
             scheduling = suggest_schedule(result["workers"]["items"])
             scheduling["truncated"] = result["workers"]["omitted"] > 0
             result["scheduling"] = scheduling
+        repos = list({r.casefold(): r for r in repos}.values())
+        result.update(_open_work(client, repos, limit))
+        result["open_prs"] = _pulls(client, repos, limit)
+        now = datetime.now(UTC)
+        for row in result["workers"]["items"]:
+            beat = None
+            if heartbeat_dir is not None:
+                beat = observation(heartbeat_dir, project, row["worker"], now)
+            row["heartbeat"] = beat or {
+                "availability": "unknown",
+                "freshness": "unknown",
+                "heartbeat_observed_at": None,
+            }
+        quota_source = "unavailable"
+        if quota_snapshot is not None:
+            quota_source = "synced_snapshot"
+        elif global_registry is not None:
+            quota_source = "registry_snapshot"
         result.update(
+            observed_at=now.isoformat(),
+            sources={
+                "assignments": "project_revision_snapshot",
+                "open_counts": "github_live_read",
+                "open_prs": "github_live_read",
+                "blockers": "github_live_stage_blocked",
+                "heartbeat": "synced_snapshot" if heartbeat_dir is not None else "unavailable",
+                "quota": quota_source,
+            },
             project=project,
             revision=revision,
             execution_authorized=False,
-            open_prs=_pulls(client, repos, limit),
         )
         _require(adapter.check_identity(credential, device) == identity)
         line = json.dumps(result, separators=(",", ":"))
