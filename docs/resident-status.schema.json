@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MADK resident history row",
+  "type": "object",
+  "required": ["schema_version","role","pid","started","interval","cycle","clock_gap","execution_authorized","status","utc","last_success"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "role": {"enum":["leader","worker"]},
+    "pid": {"type":"integer","minimum":1},
+    "started": {"type":"number"},
+    "interval": {"type":"integer","minimum":60,"maximum":3600},
+    "cycle": {"type":"integer","minimum":1},
+    "clock_gap": {"type":"boolean"},
+    "execution_authorized": {"const":false},
+    "status": {"enum":["starting","offline","blocked","busy","publishing","watching","paused","manual_review","idle","would_claim","awaiting_confirmation","already_claimed"]},
+    "utc": {"type":"number"},
+    "last_success": {"type":["number","null"]},
+    "received": {"type":"integer","minimum":0},
+    "revision": {"type":"string","pattern":"^[0-9a-f]{40}$"},
+    "reason": {"type":"string"},
+    "assignment_id": {"type":"string"},
+    "issue_ref": {"type":"string"},
+    "project_id": {"type":"string"},
+    "worker": {"type":"string"},
+    "human_confirmation_required": {"const":true},
+    "executed": {"const":false},
+    "packet_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "dry_run": {"type":"boolean"}
+  },
+  "additionalProperties":false
+}

@@ -1,5 +1,7 @@
 # Multi-Agent Development Kit (MADK)
 
+[通用 Worker 执行、交付与 Leader 监听（实验性）](docs/SUPERVISED-WORKER.md)
+
 [参与开发与 Issue 管理](docs/ISSUE-MANAGEMENT.zh-CN.md) · [任务总览](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19)
 
 用 `python scripts/issue_project.py report --public` 只读查看开放任务、分类与视图预期。请从[六类表单](https://github.com/weiyuzzz/multi-agent-development-kit/issues/new/choose)提交独立成果，按[交付流程](docs/OUTCOME-WORKFLOW.md)核对授权与验收。

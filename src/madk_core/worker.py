@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .delivery import _business, _pull, _pulls, _require, pr_text, predecessor
 from .device import GhClient, device_secret
-from .errors import PolicyViolation
+from .errors import AssignmentCommentMissing, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
 from .issue_ref import validate_issue_ref
 from .workspace import _binding, _check_origin, _check_tip, _git, _remember
@@ -105,6 +105,8 @@ def _current(adapter, issue, actor, *, retry=None, submit=None):
     )
     marker = f"<!-- madk:assignment:{packet['assignment_id']} -->"
     check = adapter._inspect_marker_comments(issue, marker, packet)
+    if not check["comment_ids"]:
+        raise AssignmentCommentMissing("Reconcile the assignment comment first")
     _require(
         len(check["comment_ids"]) == 1 and check["equivalent_comment_ids"],
         "Reconcile the assignment comment first",
@@ -145,6 +147,7 @@ def _start(args, folder):
     secret = device_secret(adapter, args.device)
     actor, _ = adapter._authenticate_actor(secret, args.device)
     packet, prev = _current(adapter, issue, actor)
+    _require(packet == getattr(args, "expected_packet", packet), "Claim changed before start")
     _require(
         not prev or args.previous_stopped,
         "Leader must confirm the prior session stopped. Use --previous-stopped after confirmation.",

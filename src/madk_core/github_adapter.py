@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from . import delivery, planning
 from .config import validate_project_config
-from .errors import ConflictError, NotFoundError, PolicyViolation
+from .errors import AssignmentPacketMissing, ConflictError, NotFoundError, PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
 from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
@@ -1073,9 +1073,12 @@ class GitHubProjectAdapter:
     ) -> dict[str, Any]:
         _validate_id(assignment_id, "assignment_id")
         path = f".madk/assignments/{assignment_id}.json"
-        remote_file = self.client.get_contents(
-            self.project_repository, path, ref=self.project_branch
-        )
+        try:
+            remote_file = self.client.get_contents(
+                self.project_repository, path, ref=self.project_branch
+            )
+        except NotFoundError as exc:
+            raise AssignmentPacketMissing("Assignment packet unavailable") from exc
         try:
             packet = json.loads(remote_file.content)
         except json.JSONDecodeError as exc:

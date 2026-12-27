@@ -4,6 +4,9 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlencode
 
 from .errors import PolicyViolation
@@ -17,15 +20,68 @@ from .identity import (
 REGISTRY = ".madk/agents.json"
 
 
+_RETRY = ContextVar("madk_retry_reads", default=False)
+
+
+@contextmanager
+def resilient_reads():
+    token = _RETRY.set(True)
+    try:
+        yield
+    finally:
+        _RETRY.reset(token)
+
+
+def retry_reads_enabled():
+    return _RETRY.get()
+
+
+def transient_read(exc):
+    return exc.method == "GET" and exc.status_code in (0, 408, 500, 502, 503, 504)
+
+
+class ReadExhausted(GitHubApiError):
+    """The supervised transport exhausted the retry budget for this GET."""
+
+
 class GhClient(GitHubClient):
     """Keep authentication inside gh. Never extract a token or log a response body."""
 
-    def __init__(self, timeout=30):
+    def __init__(self, timeout=30, *, background=False):
+        # A console application can open a new window even when launched by pythonw.
+        self._flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if background else 0
         self.timeout = timeout
 
     def request_json(self, method, path, *, params=None, payload=None):
+        if not _RETRY.get() or method != "GET" or payload is not None:
+            return self._request(method, path, params=params, payload=payload)
+        for attempt in range(3):
+            try:
+                result = self._request(method, path, params=params)
+                if attempt:
+                    print("GitHub read recovered.", file=sys.stderr, flush=True)
+                return result
+            except GitHubApiError as exc:
+                if not transient_read(exc):
+                    raise
+                if attempt == 2:
+                    raise ReadExhausted(
+                        "GitHub read unavailable",
+                        method=method,
+                        path=exc.path,
+                        status_code=exc.status_code,
+                    ) from None
+                print(
+                    f"Temporary GitHub read failure. Retry {attempt + 1}/2.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(2**attempt)
+
+    def _request(self, method, path, *, params=None, payload=None):
         if not path.startswith("/") or path.startswith("//"):
             raise PolicyViolation("Expected a GitHub API path")
+        endpoint = path.partition("?")[0]
         if params:
             path += "?" + urlencode(params)
         command = ["gh", "api", "--hostname", "github.com", "--include", "--method", method, path]
@@ -35,9 +91,20 @@ class GhClient(GitHubClient):
             data = json.dumps(payload).encode()
         try:
             result = subprocess.run(
-                command, input=data, capture_output=True, timeout=self.timeout, check=False
+                command,
+                input=data,
+                capture_output=True,
+                timeout=self.timeout,
+                check=False,
+                creationflags=self._flags,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired:
+            if method == "GET":
+                raise GitHubApiError(
+                    "gh read timed out", status_code=0, method=method, path=endpoint
+                ) from None
+            raise PolicyViolation("gh timed out. Verify remote state before retrying.") from None
+        except OSError:
             raise PolicyViolation(
                 "Cannot run gh api. Check gh installation and connectivity."
             ) from None
@@ -54,12 +121,17 @@ class GhClient(GitHubClient):
             raise GitHubConflictError("GitHub rejected update", status_code=status, path=path)
         if result.returncode or not 200 <= status < 300:
             raise GitHubApiError(
-                f"gh api failed (HTTP {status}). Check gh auth status and repository access."
+                f"gh api failed (HTTP {status}). Check gh auth status and repository access.",
+                status_code=status,
+                method=method,
+                path=endpoint,
             )
         try:
             return json.loads(body) if body else None
         except ValueError:
-            raise GitHubApiError("Invalid response from gh api") from None
+            raise GitHubApiError(
+                "Invalid response from gh api", status_code=status, method=method, path=endpoint
+            ) from None
 
 
 def native_store():

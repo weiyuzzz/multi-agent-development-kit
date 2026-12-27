@@ -92,12 +92,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_github_subcommands(sub)
     add_workspace_commands(sub)
     add_worker_commands(sub)
+    from .worker_host.flow import add_commands
+    add_commands(sub)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command in ("worker", "leader"):
+            from .worker_host.flow import run
+            return run(args)
         if args.command == "check-dispatch":
             from .github_adapter import _parse_jsonl, _validate_assignment_packet
             from .planning import check_dispatch, require
