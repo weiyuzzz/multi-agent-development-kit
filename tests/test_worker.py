@@ -164,6 +164,11 @@ def test_supervised_end_to_end(fixture, capsys):
     assert main(HANDOFF) == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview["preview"]["changed_files"] == ["src/api.py"]
+    assert preview["preview"]["completed"][-1].endswith(": unknown")
+    assert main(HANDOFF + ["--context-tokens", "-1"]) == 2
+    assert main(HANDOFF + ["--context-tokens", "321"]) == 0
+    measured = json.loads(capsys.readouterr().out)
+    assert measured["preview"]["completed"][-1].endswith(": 321")
     assert client.put_count == writes
     assert main(HANDOFF + ["--publish", first["head"]]) == 2
     assert client.put_count == writes

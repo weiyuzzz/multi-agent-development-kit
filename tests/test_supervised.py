@@ -332,3 +332,27 @@ def test_recovery_refuses_conflicts(interrupted, monkeypatch, fault):
         return
     assert run("recover", "--confirm", *opts)[0] == 2
     assert not (folder / "execution.json").exists()
+
+def test_context_prompt_and_measured_usage(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "HOST_WRITES", False)
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "codex")
+    work = tmp_path / "work"
+    work.mkdir()
+    packet = dict(assignment_packet(), read_first=["guide.md"], context_budget=500)
+
+    def process(argv, root, out, timeout, prompt):
+        assert b"guide.md" in prompt and b'"context_budget": 500' in prompt
+        out.write_text('{"type":"thread.started"}\n{"type":"turn.started"}\n'
+                       '{"type":"turn.completed","usage":{"input_tokens":20,"output_tokens":5}}\n')
+
+    monkeypatch.setattr(runner, "_process", process)
+    with pytest.raises(runner.Blocked, match="read_first"):
+        runner.develop(work, packet, 5)
+    (work / "guide.md").write_text("guide")
+    runner.develop(work, packet, 5)
+    usage = {}
+    runner.validate_turn(tmp_path / "events.jsonl", usage=usage)
+    assert usage == {"tokens": 25}
+    assert s._usage(tmp_path, packet) == usage
+    assert "Compact" in s._usage(tmp_path, dict(packet, context_budget=24))["notice"]
+    assert s._usage(work, packet) == {}

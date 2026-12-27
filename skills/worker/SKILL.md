@@ -20,6 +20,13 @@ A board move cannot authorize work or release a lease.
 
 1. Start with [one assignment context](../../docs/OUTCOME-WORKFLOW.md).
    Verify the protocol version and original Assignment Packet on the specified Issue.
+   After identity and scope checks, read the delivery repository's read_first
+   files in order before any other task exploration. Stop on missing files.
+   Never load an entire Issue discussion. Retrieve specific evidence on demand.
+   Treat context_budget as the task token ceiling. Compact or take private notes
+   before continuing near or over budget. Pause if the budget cannot be met.
+   Pass measured total input plus output via madk handoff --context-tokens N
+   or omit it to record unknown in completed. Do not estimate from points or characters.
    Read only relevant code, dependencies and changed evidence. Keep internal steps,
    fixes, tests and docs together. Reuse matching results and report their origin.
    Never infer execution authority from a cache, summary or notification.

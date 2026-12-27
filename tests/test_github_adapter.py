@@ -394,6 +394,63 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             self.publish_assignment(assignment_packet())
         self.assertEqual(self.adapter.read_events(), [])
 
+    def test_context_fields_and_target_files(self):
+        from pathlib import Path
+
+        import jsonschema
+
+        from madk_core.context import worker_task
+        from madk_core.github_adapter import _validate_assignment_packet
+
+        schema = json.loads((Path(__file__).parents[1] / "schemas/assignment-packet.schema.json").read_text())
+        packet = assignment_packet()
+        jsonschema.validate(packet, schema)
+        self.assertNotIn("read_first", worker_task(packet))
+        for key, value in (
+            ("context_budget", False), ("context_budget", 0), ("context_budget", 1.5),
+            ("read_first", "README"), ("read_first", ["../a"]), ("read_first", ["/a"]),
+            ("read_first", ["a/./b"]), ("read_first", ["a\\b"]), ("read_first", ["a", "a"]),
+        ):
+            invalid = dict(packet, **{key: value})
+            with self.assertRaises(PolicyViolation):
+                _validate_assignment_packet(invalid)
+            with self.assertRaises(jsonschema.ValidationError):
+                jsonschema.validate(invalid, schema)
+
+        path = "docs/a #1.md"
+        packet.update(context_budget=8000, read_first=[path], delivery_repository=PROJECT_REPOSITORY)
+        jsonschema.validate(packet, schema)
+        self.assertEqual(worker_task(packet)["context_budget"], 8000)
+        self.assertEqual(worker_task(packet)["read_first"], [path])
+        original = self.client.get_json
+        entry = {"type": "dir", "path": path}
+
+        def read(url, *, params=None):
+            if url == f"/repos/{PROJECT_REPOSITORY}/commits/HEAD":
+                return {"sha": "a" * 40}
+            if url == f"/repos/{PROJECT_REPOSITORY}/contents/docs/a%20%231.md":
+                self.assertEqual(params, {"ref": "a" * 40})
+                if not entry:
+                    raise NotFoundError("missing")
+                return entry
+            return original(url, params=params)
+
+        with patch.object(self.client, "get_json", read):
+            for _ in range(2):
+                with self.assertRaisesRegex(PolicyViolation, "read_first.*correct the path"):
+                    self.publish_assignment(packet)
+                entry.clear()
+            self.assertEqual(self.adapter.read_events(), [])
+            entry.update(type="file", path=path)
+            self.publish_assignment(packet)
+            entry.clear()
+            self.assertFalse(self.publish_assignment(packet)["comment_created"])
+            artifact = f".madk/assignments/{packet['assignment_id']}.json"
+            del self.client.files[(PROJECT_REPOSITORY, artifact)]
+            with self.assertRaisesRegex(PolicyViolation, "read_first"):
+                self.publish_assignment(packet)
+            self.assertNotIn((PROJECT_REPOSITORY, artifact), self.client.files)
+
     def test_assignment_packet_is_persisted_and_published(self) -> None:
         packet = assignment_packet()
         result = self.publish_assignment(packet)

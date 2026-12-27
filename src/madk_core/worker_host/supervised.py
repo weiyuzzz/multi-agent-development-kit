@@ -165,7 +165,19 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _publish(folder, packet, session, head, changes, tests, timeout, recheck):
+def _usage(folder, packet):
+    usage = {}
+    events = folder / "events.jsonl"
+    if events.is_file():
+        validate_turn(events, usage=usage)
+    tokens = usage.get("tokens")
+    budget = packet.get("context_budget")
+    if budget is not None and tokens is not None and tokens > budget:
+        usage["notice"] = "Over context_budget. Compact or save notes before further work."
+    return usage
+
+
+def _publish(folder, packet, session, head, changes, tests, timeout, recheck, usage):
     root = folder / "repo"
     work = folder / "work"
     evidence = verify(work, tests, timeout)
@@ -196,7 +208,8 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck):
     submit = SimpleNamespace(
         command="submit",
         session=session,
-        completed=["Implemented " + packet["issue_ref"]],
+        completed=["Implemented " + packet["issue_ref"],
+                   f"Codex turn tokens (input + output): {usage.get('tokens', 'unknown')}"],
         test=evidence,
         publish=None,
     )
@@ -389,6 +402,9 @@ def stage(adapter, credential, args, *, paired=None):
             "packet_sha256": _digest(packet),
             "workspace": str(work),
         }
+        for field in ("read_first", "context_budget"):
+            if field in packet:
+                preview[field] = packet[field]
         if execute:
             require(not folder.exists(), "Existing session. Inspect before recovery.")
         else:
@@ -426,7 +442,10 @@ def stage(adapter, credential, args, *, paired=None):
                     )
                     preview.update(recovery="operator_verified")
                 require(saved == expected, "Execution receipt mismatch")
-            preview.update(changes=changes, checkpoint=head)
+            usage = _usage(folder, packet)
+            preview.update(changes=changes, checkpoint=head, turn_tokens=usage.get("tokens", "unknown"))
+            if "notice" in usage:
+                preview["context_notice"] = usage["notice"]
         print(json.dumps(preview), flush=True)
         if not args.confirm:
             return 0
@@ -492,7 +511,7 @@ def stage(adapter, credential, args, *, paired=None):
                         _turn_digest(folder) == expected["events_sha256"], "Model evidence changed"
                     )
                 result = _publish(
-                    folder, packet, session, head, changes, tests, args.timeout, recheck
+                    folder, packet, session, head, changes, tests, args.timeout, recheck, usage
                 )
         print(json.dumps(result), flush=True)
         return 0
