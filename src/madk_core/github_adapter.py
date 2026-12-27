@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from . import delivery, planning
+from . import delivery, decisions
 from .config import validate_project_config
 from .errors import AssignmentPacketMissing, ConflictError, NotFoundError, PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
@@ -1039,6 +1039,8 @@ class GitHubProjectAdapter:
             payload={
                 "issue_ref": issue_ref,
                 "assignment_type": packet["assignment_type"],
+                **({"baseline": config["policies"]["outcome_control"]["baseline"]}
+                   if "outcome_control" in config["policies"] else {}),
                 **({"delivery_repository": packet["delivery_repository"]}
                    if "delivery_repository" in packet else {}),
                 "branch": packet["branch"],
@@ -1053,14 +1055,14 @@ class GitHubProjectAdapter:
         if not any(e["idempotency_key"] == event.idempotency_key for e in history):
             delivery.guard_transition(event.to_dict(), history)
             self._check_read_first(target, packet.get("read_first", []))
-        elif packet.get("read_first"):
-            # An event alone does not prove the immutable packet was already saved.
+        else:
             try:
-                self.client.get_contents(
-                    self.project_repository, assignment_path, ref=self.project_branch
-                )
+                stored = self.get_assignment_packet(issue_ref, assignment_id)
             except NotFoundError:
-                self._check_read_first(target, packet["read_first"])
+                self._check_read_first(target, packet.get("read_first", []))
+            else:
+                if stored != packet:
+                    raise ConflictError("Immutable assignment changed during retry")
         plan = config["policies"].get("dispatch")
 
         def check_authority():
@@ -1068,16 +1070,16 @@ class GitHubProjectAdapter:
                 raise ConflictError("Project plan changed during dispatch")
             current_actor, current_registry = self._authenticate_actor(actor_credential, actor_id)
             current_worker = self._registered_agent(current_registry, worker_id)
-            if current_actor != actor or current_worker != worker:
+            if current_actor != actor or current_worker != worker or current_registry != registry:
                 raise ConflictError("Leader or Worker binding changed during dispatch")
 
         def check(current):
             check_authority()
-            if plan is not None:
-                planning.check_dispatch(plan, packet, current)
+            if plan is None and any(e["idempotency_key"] == event.idempotency_key for e in current):
+                return  # Only repair an already committed legacy write.
+            decisions.gate(config, packet, current, registry)
 
-        if plan is not None:
-            planning.check_dispatch(plan, packet, history)
+        check(history)
         revision = self._append_event(event.to_dict(), guard=check)
         check_authority()
         self._write_immutable_json(

@@ -74,7 +74,8 @@ def test_busy_and_disabled_workers_are_not_available():
             worker("review", 90, counts={"delivered": 1}),
         ]
     )
-    assert [r["worker"] for r in result["available"]] == ["review"]
+    assert not result["available"]
+    assert [r["worker"] for r in result["busy"]] == ["busy", "review"]
     assert result["busy"][0]["worker"] == "busy"
     assert result["unavailable"] == [{"worker": "off", "reason": "not_enabled"}]
 

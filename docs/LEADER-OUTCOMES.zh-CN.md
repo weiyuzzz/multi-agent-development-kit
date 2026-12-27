@@ -1,0 +1,46 @@
+# Leader outcome control · 受监督的成果调度
+
+[示例配置](../examples/leader/project.json) 默认暂停，使用虚构仓库和本分支 .planning 的七项要求。示例不授权真实派单。新命令均在项目根目录执行。为现有项目配置前先阅读 [权限和交接协议](LEADER-OPERATING-PROTOCOL.md)。
+
+## 最短路径
+
+```sh
+madk validate-project examples/leader/project.json
+madk leader status --project examples/leader/project.json
+madk leader plan --project examples/leader/project.json --registry examples/leader/registry.json --workers examples/leader/workers.json --events examples/leader/events.jsonl
+madk leader gsd --project examples/leader/project.json --planning .planning
+madk leader goal --project examples/leader/project.json --planning .planning
+madk leader record --project examples/leader/project.json --baseline sample-1 --batch examples/leader/batch.json --output proposed.json
+```
+
+以上用于离线复核。最后一条仅新建本地提案，已有同名文件会被拒绝。不得把包含项目策略的提案发到公开业务仓。registry 示例是最小调度视图，仅含 agent_id、account_id、status，不是登录注册表。workers 是本次复核的容量快照，沿用 leader-status 的 worker、registration、counts、quota 字段，文件外层为 workers 数组字段。events 必须是同项目、按序、未裁剪的真实事件 JSONL。离线输入不能证明自己的完整性，线上操作前必须回读。禁止将额度不明当作可用。
+
+## 接入与迁移
+
+1. 备份私有项目仓配置和当前事件版本。先保持暂停，核对已发布任务、会话和交接。旧项目缺少 policies.dispatch 时仍可读取与安全收尾，不可新发或启动，已提交的同 ID 写入可按原内容修复。旧有 v1 计划可继续使用；需要自动纠偏与候选匹配时添加同级 policies.outcome_control。不要在未结束任务中途切换基线。回退前先暂停新派，核对存量租约，再还原经审批的旧配置和程序。
+2. 由所有者确认当前里程碑、优先级、验收、范围、预算和允许的执行者，Leader 审查后按原有权限提交到项目仓。每项任务对应一个能独立验证的业务成果。多项实现、测试、文档和普通修复留在同一包。仅将同一里程碑的必交成果纳入分母。范围、权重、目标或验收合同变更必须建立新 baseline 并单独审查历史证据适用性，不能通过清零计数解除暂停。
+3. 通过现有 github leader-status 加载经验证的管理仓、身份、全部占用和额度，再截断显示。建议从未授予权限。除控制策略外仍须检查设备、当前会话、成员、配额和人工确认。发布经过 Leader 身份、计划、账户、租约、冲突、CAS 复核。自动认领保留依赖和交接人工核验。madk start 在启动前及保存会话前再次核对。旧版自由文本依赖不能直接当成已完成的前置证明。对于独立使用 ProtocolEngine 的集成，注册项目后用 bind_outcomes(config, actor_id=当前Leader) 绑定可信快照；每次操作前同步，未绑定仍为基础参考状态机。
+4. 通过原项目审批流程核对 evidence 对应的受保护验收记录、环境、提交和 CI。将经批准的批次追加到管理仓。record 输出前后对比，使用基线号与批次 ID 去重。写回前核对管理仓 HEAD，已变化则重读重算，禁止覆盖并发修改。程序验证结构与一致性，不能凭一个字符串证明实机测试确已发生。Web 仅展示经过裁剪的结果，不传原始证据、账户 ID、允许名单或测试日志。
+
+## 字段和决策
+
+- baseline 与 milestone 是稳定短标识。candidate 是候选完整小写 SHA 或 null。reviewing 为 Leader 串行评审状态，必须随评审事实更新。concurrency 为当前项目 Active 上限，不能突破每 Worker、每项目账号一份 Active 的限制。用户暂停优先，不会释放旧租约。
+- tasks 的键与 dispatch.outcomes 完全一致。priority 为已确认的 0 至 3，数字越小越优先。points 为拟派工作的斐波那契点数。workers 是能力及设备核验后的候选允许名单，空列表无候选。depends 只引用同一基线内的成果，须已正式验收且状态为 accepted。resources 显式标出跨文件、跨仓共用的接口、迁移或设备。scope 使用明确相对路径；包必须从批准清单选取，调度额外检查同仓目录交叠。
+- 同等优先级先恢复中断主线，再看可解锁任务、合格账号稀缺程度和预计代价。优先返工原作者，再比较可用额度。候选冲突时尝试换人，不能安排则给出原因。不同项目没有新增全局互斥。更高优先级和明确冲突先于吞吐，不保证任意资源约束下全局最优。
+- criteria 顺序、标题与原验收标准一致，ID 全局唯一。所有 weight 一起留空则展示通过数量，全部为正整数则按相对权重向下取整。proof 为 product、release、device。后两者必须匹配候选 SHA，device 必须有实机证据。更换候选只使相关证据待复验，不删除历史。100% 不自动批准发布。
+- batches 有唯一 id、issue、kind、spent（本批新增投入点数）、remaining（同口径剩余点数或 null）、bug、decisions。delivery、simulation、failure、fixed、replan 分别表示业务交付、仅模拟、失败、验证修复和人工纠偏。失败和修复须使用相同 bug ID。相同报告不得换 ID 重发。等待轮询、工具调用、每次测试或每次聊天都不构成批次。
+- 每条决定给出 id、result（accepted、rejected 或 revoked）、evidence 短引用、sha 和 environment（ci、device 或 simulation）。例如单条决定可以写成下方形式。仅经审查的 delivery 或 fixed 可计通过。模拟不能计正式验收。按顺序回放并使用最近裁决。完成验收后还要核对计划状态，reconcile 表示需要对账。
+- 连续 2 次无新增验收、3 次仅模拟、2 次可比估算增长、同一问题 3 次失败、投入超过原预算 150% 均可触发复盘。按批次回放，保留原有手工计数作为下限。经授权 replan 批次可重置连续计数，不解除项目暂停、不归零支出、不清理未修复问题。修复后 resume 指向原成果。
+- 读取配对 Web 工作台的项目概览可查看验收进度、候选版本缺口、依赖、阻塞和纠偏依据。精确执行者匹配请查看受保护的 Leader CLI，Web 的 ready 仅表示规划侧待核实。
+
+```json
+{"id":"MADK-01","result":"accepted","evidence":"review-101","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","environment":"ci"}
+```
+
+## GSD 与 Codex Goals
+
+Worker 的 acceptance.json 使用派单内的位置编号。生成 Worker Goal 时以原包顺序映射 ac-1 等编号到稳定的基线 ID。Worker 自报通过不能直接修改正式验收。已上报的心跳只有 fresh 且 online 才可推荐；离线假设数据没有心跳时仅供人工核验。启动冒烟、签名审批、工作区清洁和释放前校验均沿用受监督执行流程。
+
+仅 Leader 在规划工作区维护 GSD。用 gsd-plan-phase 生成计划，按批准后的稳定 ID 将 REQUIREMENTS.md 对应到 ROADMAP.md 的 Requirements 列表。STATE.md 的 milestone 应匹配。gsd 命令报告缺失映射、额外条目、标题变化及勾选差异。勾选不替代正式验收，也不会授权新工作。
+
+将 goal 输出的单行内容用于当前 Codex 的 /goal。Worker 加 --packet 指定已存储的派单 JSON，启动前仍由 MADK 核实当前包、会话和确认。更换目标、项目或聊天时重新核对。可用 /goal pause、/goal resume、/goal edit、/goal clear；这些操作不会自行改变 MADK 的派单暂停、租约或合并权限。不得叠加 gsd-autonomous 自动派单。程序不调用付费模型接口。

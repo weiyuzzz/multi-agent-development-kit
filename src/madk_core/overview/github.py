@@ -253,6 +253,16 @@ def github_snapshot(client, repository, previous=None, handoffs=None):
             # Kept outside the browser projection, cached with this revision only.
             handoffs.clear()
             handoffs.update(reports)
+        if "outcome_control" in config.get("policies", {}):
+            from ..control import project_state
+            report = project_state(config["policies"])
+            for assignment in data["assignments"]:
+                item = report["items"].get(assignment["issue_ref"])
+                if item and item["reason"] in ("ready", "resume") and assignment["status"] in (
+                    "active", "reserved", "delivered", "handed_off"
+                ):
+                    item["reason"] = "occupied"
+            data["outcomes"] = report
         dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
         return dict(
             data,

@@ -1,0 +1,42 @@
+.outcomeReview {
+    margin-block: 1rem;
+    padding: 16px;
+    border: 1px solid #8399a84a;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+}
+.outcomeReview header,
+.outcomeReview article {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+}
+.outcomeReview h2,
+.outcomeReview p {
+    margin: 4px 0;
+}
+.outcomeReview p,
+.outcomeReview small {
+    font-size: 13px;
+    opacity: 0.88;
+    flex-basis: 100%;
+}
+.outcomeReview progress {
+    width: 100%;
+    accent-color: #0b947c;
+    height: 10px;
+    margin-block: 8px;
+}
+.outcomeReview article {
+    border-top: 1px solid #8399a84a;
+    padding-block: 12px;
+    margin-top: 10px;
+}
+.outcomeReview article span {
+    font-weight: 600;
+}
+.outcomeReview [role="status"] {
+    color: #b45f06;
+}

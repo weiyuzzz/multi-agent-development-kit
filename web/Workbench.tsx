@@ -12,6 +12,7 @@ import { ActivityChart } from "./ActivityChart";
 import { useEffect, useRef, useState } from "react";
 import { usePair } from "./ProgressPair";
 import "./workbench.css";
+import { OutcomeView, validOutcomes, type Outcomes } from "./OutcomeView";
 
 type Worker = {
     agent_id: string;
@@ -48,6 +49,7 @@ type Session = {
     freshness: string;
 };
 export type Project = {
+    outcomes?: Outcomes;
     management?: Management;
     project_id: string;
     revision: string;
@@ -67,6 +69,7 @@ function valid(p: Project) {
         !("project_id" in row) || row.project_id === p.project_id;
     return (
         p &&
+        (p.outcomes === undefined || validOutcomes(p.outcomes)) &&
         typeof p.project_id === "string" &&
         p.project_id.length > 0 &&
         /^[0-9a-f]{40}$/.test(p.revision) &&
@@ -507,6 +510,7 @@ function Records({
                     </button>
                 </div>
             )}
+            {page === 0 && p.outcomes && <OutcomeView report={p.outcomes} />}
             {page === 0 && p.activity && (
                 <ActivityChart values={p.activity} end={p.checked_at} />
             )}

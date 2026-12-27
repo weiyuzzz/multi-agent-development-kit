@@ -71,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     preview = sub.add_parser("check-dispatch", help="Offline plan check, grants no execution rights")
+    preview.add_argument("--registry", type=Path)
     for name in ("project", "packet", "events"):
         preview.add_argument("--" + name, required=True, type=Path)
     add_doctor(sub)
@@ -102,12 +103,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if getattr(args, "leader_report", False):
+            from .leader_tools import run
+            return run(args)
         if args.command in ("worker", "leader"):
             from .worker_host.flow import run
             return run(args)
         if args.command == "check-dispatch":
             from .github_adapter import _parse_jsonl, _validate_assignment_packet
-            from .planning import check_dispatch, require
+            from .planning import require
+            from .decisions import gate
             project = load_document(args.project)
             packet = load_document(args.packet)
             _validate_assignment_packet(packet)
@@ -118,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             require(packet.get("created_by_leader") == project["leader"]["agent_id"]
                     and packet.get("preferred_worker_agent_id"), "missing Leader or Worker binding")
             events = _parse_jsonl(args.events.read_text(encoding="utf-8"))
-            result = check_dispatch(project["policies"].get("dispatch"), packet, events)
+            result = gate(project, packet, events, load_document(args.registry) if args.registry else None)
             print(json.dumps(result))
             return 0
         if args.command == "doctor":
