@@ -29,6 +29,9 @@ MADK consists of five cooperating parts:
 
 GitHub is the durable source of truth, but each class of data has one designated repository. Do not copy the full Global Registry into a project repository. The Web service may publish a **project-scoped quota snapshot** containing only accounts that are members of that project.
 
+For project knowledge, execution plans and read-only layout checks, see the
+[business repository guide](BUSINESS-REPO.zh-CN.md).
+
 ## 3. Global account usage registry
 
 The Global Registry is the cross-project control plane for account identity, lifecycle, quota, and a **derived account-usage index**. It is not a mutex that serializes all work for one account.

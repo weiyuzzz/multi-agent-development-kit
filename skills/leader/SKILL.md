@@ -70,8 +70,11 @@ Use the enrolled Leader identity. Never share secrets or edit the registry.
 Use the full [Assignment Packet](../../schemas/assignment-packet.schema.json)
 with created_by_leader and preferred_worker_agent_id. Validate the Issue,
 then publish through the authenticated adapter. Set read_first to an ordered
-list of essential files on the delivery repository's default branch and
-context_budget to a positive token limit when needed. Keep the list short.
+list of existing paths on the delivery repository's default branch. Prefer
+its root AGENTS.md, the relevant docs/exec-plans/active/ plan when present,
+then only the project docs needed for this outcome. See the [repository
+guide](../../docs/BUSINESS-REPO.zh-CN.md). check-repo is advisory only.
+Set context_budget to a positive token limit when needed. Keep the list short.
 Review measured usage or unknown in the Handoff before planning follow-up. Verify event revision and
 Issue comment ID. For uncertain writes read back first, then resume the same
 packet and ID only if safe. Manual notices alone never create formal leases.
