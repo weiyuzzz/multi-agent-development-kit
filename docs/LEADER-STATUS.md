@@ -18,8 +18,36 @@ paths. It checks the enabled Leader identity at the pinned HEAD and checks
 again against the current project before printing. It uses only GET requests,
 writes no cursor or cache and never grants authority to dispatch, merge or
 release. Project reads require metadata and contents access. Business reads
-need pull request, check run and commit status visibility. No change to App
+need issue, pull request, check run and commit status visibility. No change to App
 permissions is made.
+
+## One query with optional local evidence
+
+```sh
+madk github leader-status --project-repository OWNER/PROJECT --limit 5 --heartbeat-dir /trusted/heartbeats --quota-snapshot /trusted/.madk/quota
+```
+
+Use the trusted directory from the overview Host heartbeat publisher. Each
+`workers.items[].heartbeat` carries availability and freshness. A valid report
+also includes heartbeat_at and heartbeat_observed_at. Missing, invalid, future
+or stale evidence gives unknown availability. A fresh stopped report gives
+offline. No observation authorizes new work or lease release.
+
+The top-level `observed_at` is the UTC query time. `sources` separates project
+assignments pinned at `revision`, synced heartbeat and quota snapshots, and
+live GitHub reads. No continuous monitoring is implied. Without a quota source,
+`sources.quota` is unavailable and the legacy per-worker quota field is absent.
+With a source, inspect the quota observation time and hint before use.
+
+`open_counts.issues` excludes pull requests. `open_counts.prs` counts all open
+PRs regardless of preview limit. Both come from the open Issues collection
+across distinct configured business repositories. `blockers.items` lists only
+open Issues labeled stage:blocked, never private handoff text. The scan makes
+at most ten requests of 100 rows each, independent of the PR preview. Failed
+or unfinished scans set both totals to null and blockers.incomplete to true.
+Inspect unavailable and unscanned. Omitted counts cover only observed rows.
+Live pages may change during the query. Conflicting duplicate rows invalidate
+the totals. The command never writes or changes dispatch authority.
 
 ## Reading the single JSON line
 

@@ -36,6 +36,13 @@ def query(project, monkeypatch, capsys):
     def read(path, *, params=None):
         if path == f"/repos/{PROJECT_REPOSITORY}/commits/HEAD":
             return {"sha": "b" * 40}
+        if path.endswith("/issues"):
+            assert params == {"state": "open", "per_page": 100, "page": 1}
+            return [
+                {"state": "open", "number": 7, "pull_request": {}},
+                {"state": "open", "number": 12, "labels": [{"name": "stage:blocked"}]},
+                {"state": "open", "number": 13, "labels": [], "body": "private"},
+            ]
         if path.endswith("/check-runs"):
             assert CHECKPOINT_SHA in path
             return {
@@ -301,3 +308,65 @@ def test_invalid_local_quota_is_private(tmp_path, query, capsys):
     assert main(ARGS + ["--global-registry", str(tmp_path)]) == 2
     captured = capsys.readouterr()
     assert not captured.out and "private" not in captured.err and str(tmp_path) not in captured.err
+
+
+def test_status_sources_and_heartbeat(query, tmp_path):
+    import time
+    from datetime import datetime
+
+    from madk_core.overview.heartbeat import report_path
+
+    data = query("--limit", "1")
+    assert datetime.fromisoformat(data["observed_at"]).utcoffset().total_seconds() == 0
+    assert data["sources"]["quota"] == data["sources"]["heartbeat"] == "unavailable"
+    assert data["sources"]["assignments"] == "project_revision_snapshot"
+    assert data["sources"]["open_counts"] == "github_live_read"
+    assert data["open_counts"] == {"issues": 2, "prs": 1, "unscanned": 0, "unavailable": []}
+    assert data["blockers"]["items"] == [f"{BUSINESS_REPOSITORY}#12"]
+    worker = data["workers"]["items"][0]
+    assert worker["heartbeat"]["availability"] == "unknown"
+    path = report_path(tmp_path, data["project"], worker["worker"])
+    for delay, expected in ((0, "online"), (600, "unknown"), (-600, "unknown")):
+        now = time.time() - delay
+        path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "project": data["project"],
+                    "worker": worker["worker"],
+                    "heartbeat_at": now,
+                    "observed_at": now,
+                    "stale_after_seconds": 60,
+                    "online_status": "online",
+                }
+            )
+        )
+        result = query("--heartbeat-dir", str(tmp_path))
+        assert result["sources"]["heartbeat"] == "synced_snapshot"
+        assert result["workers"]["items"][0]["heartbeat"]["availability"] == expected
+        assert result["execution_authorized"] is False
+
+
+def test_count_bounds_error_and_pagination():
+    from madk_core.leader_status import _open_work
+
+    class Client:
+        def get_json(self, path, params):
+            if "denied" in path:
+                raise GitHubApiError("private")
+            start = (params["page"] - 1) * 100
+            if "short" in path and start:
+                return []
+            return [
+                {"number": start + i, "state": "open", "labels": [{"name": "stage:blocked"}]}
+                for i in range(1, 101)
+            ]
+
+    result = _open_work(Client(), ["demo/short"], 2)
+    assert result["open_counts"]["issues"] == 100
+    assert result["blockers"]["omitted"] == 98
+    for repo in ("demo/denied", "demo/long"):
+        result = _open_work(Client(), [repo], 1)
+        assert result["open_counts"]["issues"] is result["open_counts"]["prs"] is None
+        assert result["blockers"]["incomplete"]
+        assert "private" not in json.dumps(result)
