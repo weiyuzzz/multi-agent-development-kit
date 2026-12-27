@@ -65,7 +65,7 @@ class ContextReader:
 
 def worker_task(packet):
     """Allowlist the fields of a single verified assignment."""
-    return {
+    task = {
         k: packet[k]
         for k in (
             "assignment_id",
@@ -83,6 +83,10 @@ def worker_task(packet):
             "points",
         )
     }
+    for key in ("read_first", "context_budget"):
+        if key in packet:
+            task[key] = packet[key]
+    return task
 
 
 def context(adapter, credential, cache, *, issue=None, assignment_id=None, budget=6000):

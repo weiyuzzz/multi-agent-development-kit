@@ -69,7 +69,10 @@ Record which checks were manual. A shared login cannot establish capacity.
 Use the enrolled Leader identity. Never share secrets or edit the registry.
 Use the full [Assignment Packet](../../schemas/assignment-packet.schema.json)
 with created_by_leader and preferred_worker_agent_id. Validate the Issue,
-then publish through the authenticated adapter. Verify event revision and
+then publish through the authenticated adapter. Set read_first to an ordered
+list of essential files on the delivery repository's default branch and
+context_budget to a positive token limit when needed. Keep the list short.
+Review measured usage or unknown in the Handoff before planning follow-up. Verify event revision and
 Issue comment ID. For uncertain writes read back first, then resume the same
 packet and ID only if safe. Manual notices alone never create formal leases.
 

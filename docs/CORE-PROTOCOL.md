@@ -169,3 +169,13 @@ Events are append-only. Current-state snapshots are rebuildable projections, not
 ## 10. Versioning
 
 All persisted documents and events carry a schema/protocol version. Breaking state-machine or identity changes require a protocol major version and an explicit migration plan.
+
+## Assignment context (optional v1.0 fields)
+
+The Leader MAY include an ordered, duplicate-free list of repository-relative
+file paths in `read_first` and a positive integer token ceiling in `context_budget`.
+Omission preserves existing packets. Neither field grants write scope.
+Before a new publication, the GitHub adapter MUST verify files against one
+default-branch commit of the allowed delivery repository. Correct missing files
+or permissions before retrying. Recovery of an already recorded publication
+uses the original packet. See [Worker startup](WORKER-EXECUTION-PROTOCOL.md).

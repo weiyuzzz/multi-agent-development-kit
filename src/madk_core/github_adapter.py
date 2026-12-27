@@ -968,6 +968,30 @@ class GitHubProjectAdapter:
                 return
             raise
 
+    def _check_read_first(self, repository, paths):
+        if not paths:
+            return
+        base = f"/repos/{_quote_repo(repository)}"
+        revision = None
+        for path in paths:
+            try:
+                if revision is None:
+                    revision = self.client.get_json(base + "/commits/HEAD")["sha"]
+                    if not re.fullmatch("[0-9a-f]{40}", revision):
+                        raise ValueError
+                entry = self.client.get_json(
+                    f"{base}/contents/{quote(path, safe='/')}", params={"ref": revision}
+                )
+                if (isinstance(entry, dict) and entry.get("type") == "file"
+                        and entry.get("path") == path and not entry.get("submodule_git_url")):
+                    continue
+            except (GitHubApiError, NotFoundError, OSError, ValueError, KeyError, TypeError):
+                pass
+            raise PolicyViolation(
+                f"Cannot verify read_first file {path!r} in {repository}. Check contents access, "
+                "correct the path or commit the file on the default branch before publishing."
+            )
+
     def publish_assignment(
         self,
         packet: dict[str, Any],
@@ -998,7 +1022,7 @@ class GitHubProjectAdapter:
         if packet["project_id"] != config["project_id"]:
             raise PolicyViolation("Assignment Packet project_id does not match Project MADK configuration")
 
-        self.delivery_repository(packet, config)
+        target = self.delivery_repository(packet, config)
         issue_ref = packet["issue_ref"]
         issue = self.get_issue(issue_ref, allow_closed=False)
         if issue.get("state") != "open":
@@ -1025,8 +1049,18 @@ class GitHubProjectAdapter:
         # Reject unsupported dispatch even before legacy-log migration. The append
         # repeats the check against each CAS snapshot after resolving retries.
         history = self.read_events()
+        assignment_path = f".madk/assignments/{assignment_id}.json"
         if not any(e["idempotency_key"] == event.idempotency_key for e in history):
             delivery.guard_transition(event.to_dict(), history)
+            self._check_read_first(target, packet.get("read_first", []))
+        elif packet.get("read_first"):
+            # An event alone does not prove the immutable packet was already saved.
+            try:
+                self.client.get_contents(
+                    self.project_repository, assignment_path, ref=self.project_branch
+                )
+            except NotFoundError:
+                self._check_read_first(target, packet["read_first"])
         plan = config["policies"].get("dispatch")
 
         def check_authority():
@@ -1046,7 +1080,6 @@ class GitHubProjectAdapter:
             planning.check_dispatch(plan, packet, history)
         revision = self._append_event(event.to_dict(), guard=check)
         check_authority()
-        assignment_path = f".madk/assignments/{assignment_id}.json"
         self._write_immutable_json(
             assignment_path, packet, f"Record MADK assignment {assignment_id}"
         )
@@ -1979,6 +2012,17 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
         value = packet[key]
         if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
             raise PolicyViolation(f"Assignment Packet {key} must be an array of strings")
+    paths = packet.get("read_first", [])
+    if not isinstance(paths, list) or any(
+        not isinstance(path, str) or not path.strip()
+        or re.search(r"[\\:\x00-\x1f]", path)
+        or any(part in {"", ".", ".."} for part in path.split("/"))
+        for path in paths
+    ) or len(set(paths)) != len(paths):
+        raise PolicyViolation("Use distinct repository-relative file paths in read_first")
+    budget = packet.get("context_budget", 1)
+    if type(budget) is not int or budget < 1:
+        raise PolicyViolation("Set context_budget to a positive integer token count")
     if not packet["acceptance_criteria"] or any(not item.strip() for item in packet["acceptance_criteria"]):
         raise PolicyViolation("Assignment Packet must include non-empty acceptance criteria")
     if not isinstance(packet["reserved_continuation_authorized"], bool):
