@@ -25,8 +25,8 @@ A board move cannot authorize work or release a lease.
    Never load an entire Issue discussion. Retrieve specific evidence on demand.
    Treat context_budget as the task token ceiling. Compact or take private notes
    before continuing near or over budget. Pause if the budget cannot be met.
-   Report measured input plus output tokens and coverage in Handoff completed,
-   or explicitly report unknown. Do not estimate from points or characters.
+   Pass measured total input plus output via madk handoff --context-tokens N
+   or omit it to record unknown in completed. Do not estimate from points or characters.
    Read only relevant code, dependencies and changed evidence. Keep internal steps,
    fixes, tests and docs together. Reuse matching results and report their origin.
    Never infer execution authority from a cache, summary or notification.

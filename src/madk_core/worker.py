@@ -41,6 +41,9 @@ def add_worker_commands(commands):
             "--publish", metavar="FULL_SHA", help="Push this commit and publish the report"
         )
         if command == "handoff":
+            deliver.add_argument(
+                "--context-tokens", type=int, help="Measured task input + output tokens (default unknown)"
+            )
             deliver.add_argument("--remaining", action="append", required=True)
             deliver.add_argument("--blocker", action="append", default=[])
 
@@ -266,6 +269,12 @@ def _deliver(args, folder):
     }
     handoff = args.command == "handoff"
     if handoff:
+        tokens = getattr(args, "context_tokens", None)
+        _require(tokens is None or tokens >= 0, "Provide nonnegative measured context tokens")
+        # Keep pre-upgrade receipts byte-for-byte retryable.
+        if not retry or saved["completed"] != args.completed or tokens is not None:
+            value = "unknown" if tokens is None else str(tokens)
+            report["completed"] = [*args.completed, f"Task context tokens (input + output): {value}"]
         report.update(
             handoff_id=retry or "handoff_" + uuid4().hex,
             remaining=args.remaining,

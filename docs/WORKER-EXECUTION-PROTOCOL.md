@@ -72,7 +72,9 @@ Fetch other evidence just in time. Never load an entire Issue thread.
 Compact or take private notes before continuing near or beyond the token limit.
 Pause for a revised plan if more work would exceed the budget.
 
-Report measured input plus output tokens with their scope in Handoff
+On manual handoff pass `--context-tokens N` for the measured task total
+on both preview and publish. Omit it for unknown. Retry with the same evidence.
+The CLI records measured input plus output tokens with their scope in Handoff
 `completed`. Write unknown when unavailable. The supervised runner reports
 only its Codex turn from turn.completed, without adding cached input twice.
 This is a Worker instruction, not a live provider quota or a hard runtime cutoff.
