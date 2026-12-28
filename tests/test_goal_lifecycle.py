@@ -524,7 +524,7 @@ def test_prepare_from_gsd_is_paused_and_not_credited(tmp_path):
         "--bindings",
         str(bindings),
         "--planning",
-        str(root / ".planning"),
+        str(root / "examples/leader/planning"),
         "--output",
         str(out),
     ]
@@ -533,6 +533,7 @@ def test_prepare_from_gsd_is_paused_and_not_credited(tmp_path):
     validate("project", cfg)
     assert cfg["policies"]["lifecycle"]["mode"] == "manual"
     assert cfg["policies"]["dispatch"]["paused"]
+    assert cfg["policies"]["outcome_control"]["allow_reserved_during_review"] is False
     assert host.project_state(cfg["policies"])["accepted"] == 0
     assert main(argv) == 2
 
@@ -748,3 +749,178 @@ def test_mixed_review_needs_verified_merge_before_credit(managed):
         host.decide(adapter, LEADER, args)
     assert not adapter.load_project_config()["policies"]["outcome_control"]["batches"]
     assert "[x]" not in (args.planning / "REQUIREMENTS.md").read_text()
+
+
+def test_handoff_release_frees_capacity_but_never_reassigns(managed):
+    adapter, args = managed
+    first = host.cycle(adapter, LEADER, args)
+    key = first["assignment_id"]
+    packet = adapter.get_assignment_packet(A, key)
+    credential = WORKER if first["worker"] == "worker-a" else WORKER_B_CREDENTIAL
+    report = dict(
+        handoff_report(),
+        assignment_id=key,
+        branch=packet["branch"],
+        acceptance_checklist=acceptance_checklist(packet),
+    )
+    adapter.client.branch_name = packet["branch"]
+    sid = report["from_session_id"]
+    adapter.register_session(sid, actor_credential=credential)
+    adapter.publish_handoff(report, actor_credential=credential)
+    before = adapter.read_events()
+    assert host.cycle(adapter, LEADER, args)["status"] == "awaiting_stop_confirmation"
+    assert adapter.read_events() == before
+    adapter.release_handoff(
+        report["handoff_id"], stopped_session=sid, checkpoint=SHA, actor_credential=LEADER
+    )
+    released = adapter.read_events()
+    for _ in range(2):
+        result = host.cycle(adapter, LEADER, args)
+        assert result["status"] == "awaiting_transfer" and result["assignments"] == [key]
+        assert not result["published"] and not result["execution_authorized"]
+        assert adapter.read_events() == released
+    config = adapter.load_project_config()
+    config["policies"]["outcome_control"]["tasks"][B]["depends"] = []
+    install(adapter.client, config)
+    other = host.cycle(adapter, LEADER, args)
+    assert other["published"] and other["issue"] == B
+    assert other["assignment_id"] != key
+
+
+def test_prepare_preserves_cross_repo_budget_and_policy():
+    from madk_core.gsd_sync import prepare
+
+    folder = Path(__file__).parents[1] / "examples/leader"
+    project = json.loads((folder / "project.json").read_text())
+    target = "demo/other"
+    project["repositories"].append(dict(project["repositories"][0], full_name=target, role="other"))
+    bindings = json.loads((folder / "lifecycle.json").read_text())
+    issue = next(iter(bindings["tasks"]))
+    task = bindings["tasks"][issue]
+    task.update(delivery_repository=target, context_budget=12000)
+    validate("lifecycle-plan", bindings)
+    for allowed in (False, True):
+        project["policies"]["outcome_control"]["allow_reserved_during_review"] = allowed
+        result = prepare(project, folder / "planning", bindings)
+        validate("project", result)
+        assert result["policies"]["outcome_control"]["allow_reserved_during_review"] is allowed
+        packet = host.packet_for(result, issue, "worker-a")
+        assert packet["delivery_repository"] == target and packet["context_budget"] == 12000
+        validate("assignment-packet", packet)
+    task["context_budget"] = True
+    with pytest.raises(PolicyViolation):
+        prepare(project, folder / "planning", bindings)
+    task.update(delivery_repository="demo/unknown", context_budget=10)
+    with pytest.raises(PolicyViolation):
+        prepare(project, folder / "planning", bindings)
+
+
+def test_cross_repository_cycle_uses_only_delivery_target_for_code(managed, monkeypatch):
+    adapter, args = managed
+    config = adapter.load_project_config()
+    code = "acme/code"
+    client = adapter.client
+    client.code_repository = code
+    config["repositories"].append(dict(config["repositories"][0], full_name=code, role="other"))
+    del config["repositories"][0]["smoke_command"]
+    config["policies"]["outcome_control"]["tasks"][A]["delivery_repository"] = code
+    config["policies"]["lifecycle"]["tasks"][A].update(read_first=["README.md"], context_budget=800)
+    install(client, config)
+    get, post = client.get_json, client.post_json
+    seen = []
+
+    def read(path, *, params=None):
+        if path.startswith(f"/repos/{code}"):
+            seen.append(path)
+            if path == f"/repos/{code}":
+                return {"full_name": code, "default_branch": "main"}
+            if path.endswith("/commits/HEAD"):
+                return {"sha": client.refs["main"]}
+            if path.endswith("/contents/README.md"):
+                assert params["ref"] == client.refs["main"]
+                return {"type": "file", "path": "README.md"}
+            if "/git/ref/heads/" in path:
+                return get(path.replace(code, REPO), params=params)
+        if path.startswith(f"/repos/{REPO}"):
+            assert "/issues/" in path
+        return get(path, params=params)
+
+    def write(path, data):
+        if path.endswith("/git/refs"):
+            assert path == f"/repos/{code}/git/refs"
+            assert f"/repos/{code}/contents/README.md" in seen
+        return post(path, data)
+
+    monkeypatch.setattr(client, "get_json", read)
+    monkeypatch.setattr(client, "post_json", write)
+    receipt = host.cycle(adapter, LEADER, args)
+    packet = adapter.get_assignment_packet(A, receipt["assignment_id"])
+    assert packet["delivery_repository"] == code and packet["context_budget"] == 800
+    assert receipt["published"] and packet["branch"] in client.refs
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    assert (
+        host.packet_for(config, A, receipt["worker"], packet["assignment_id"])[
+            "delivery_repository"
+        ]
+        == code
+    )
+
+
+def test_rework_requires_current_baseline_release_review_and_same_target(managed):
+    from copy import deepcopy
+
+    adapter, args = managed
+    first = host.cycle(adapter, LEADER, args)
+    key = first["assignment_id"]
+    packet = adapter.get_assignment_packet(A, key)
+    submit(
+        adapter,
+        packet,
+        "original",
+        WORKER if first["worker"] == "worker-a" else WORKER_B_CREDENTIAL,
+    )
+    release(adapter, key, "original")
+    args.assignment_id, args.checkpoint, args.spent = key, SHA, 3
+    args.feedback = "Correct the validation"
+    args.decision = [["AC-0", "rejected", "ci", "review-1"]]
+    assert host.decide(adapter, LEADER, args)["status"] == "rework"
+    cfg = adapter.load_project_config()
+    reg = adapter.load_agents_registry()
+    events = adapter.read_events()
+    retry = host.packet_for(cfg, A, "worker-a", key)
+    gate = host.decisions.gate
+    assert not gate(cfg, retry, events, reg)["execution_authorized"]
+    with pytest.raises(PolicyViolation, match="unverified rework"):
+        gate(cfg, retry, [e for e in events if e["event_type"] != "lease.released"], reg)
+    changed = deepcopy(cfg)
+    changed["policies"]["lifecycle"]["feedback"].clear()
+    with pytest.raises(PolicyViolation, match="unverified rework"):
+        gate(changed, retry, events, reg)
+    changed = deepcopy(cfg)
+    changed["policies"]["outcome_control"]["tasks"][A]["delivery_repository"] = "acme/other"
+    with pytest.raises(PolicyViolation, match="unverified rework"):
+        gate(changed, host.packet_for(changed, A, "worker-a", key), events, reg)
+    for field in ("outcome_control", "lifecycle"):
+        changed = deepcopy(cfg)
+        del changed["policies"][field]
+        with pytest.raises(PolicyViolation, match="unmanaged rework"):
+            gate(changed, retry, events, reg)
+    assert adapter.read_events() == events
+    second = host.cycle(adapter, LEADER, args)
+    bound = adapter.get_assignment_packet(A, second["assignment_id"])
+    assert bound["rework_of"] == key
+    history = adapter.read_events()
+    del bound["rework_of"]
+    with pytest.raises(PolicyViolation, match="rework binding"):
+        gate(cfg, bound, history, reg, starting=True)
+
+
+def test_manual_mode_cannot_publish_even_with_approval(managed):
+    adapter, args = managed
+    cfg = adapter.load_project_config()
+    cfg["policies"]["lifecycle"]["mode"] = "manual"
+    install(adapter.client, cfg)
+    result = host.cycle(adapter, LEADER, args)
+    args.approve_assignment = result["approval"]
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    assert not adapter.read_events() and list(adapter.client.refs) == ["main"]

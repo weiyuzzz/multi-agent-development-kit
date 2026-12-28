@@ -60,7 +60,7 @@ def sync(folder, policies, *, write=False):
         f"{state['baseline']} · {state['accepted']}/{state['total']}\n"
         + "\n".join(f"- {k} · {v['reason']}" for k, v in state["items"].items()),
     )
-    for f, raw, value in zip(files, originals, (requirements, roadmap, current)):
+    for f, raw, value in zip(files, originals, (requirements, roadmap, current), strict=True):
         if b"\r\n" in raw:
             value = value.replace("\r\n", "\n").replace("\n", "\r\n")
         data = value.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
@@ -105,7 +105,7 @@ def prepare(project, folder, bindings):
     outcomes, tasks, specs = {}, {}, {}
     for issue, row in bindings["tasks"].items():
         require(
-            set(row)
+            set(row) - {"delivery_repository", "context_budget"}
             == {
                 "goal",
                 "criteria",
@@ -129,7 +129,9 @@ def prepare(project, folder, bindings):
             k: row[k] for k in ("priority", "points", "workers", "depends", "resources")
         }
         tasks[issue]["criteria"] = criteria
-        specs[issue] = {k: row[k] for k in ("tests", "read_first")}
+        if "delivery_repository" in row:
+            tasks[issue]["delivery_repository"] = row["delivery_repository"]
+        specs[issue] = {k: row[k] for k in ("tests", "read_first", "context_budget") if k in row}
         outcomes[issue] = {
             "goal": row["goal"],
             "scope": row["scope"],
@@ -153,6 +155,8 @@ def prepare(project, folder, bindings):
         "tasks": tasks,
         "batches": [],
     }
+    if "allow_reserved_during_review" in old:
+        policies["outcome_control"]["allow_reserved_during_review"] = old["allow_reserved_during_review"]
     policies["lifecycle"] = {
         "mode": "manual",
         "baseline": bindings["baseline"],

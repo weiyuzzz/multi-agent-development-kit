@@ -22,3 +22,16 @@
   本机 Codex 0.177.4 在空的隔离目录验证线程启动、读取、空 Goal 查询，未发送模型轮次。
   完整 SHA、CI 和剩余验收以 [#279](https://github.com/weiyuzzz/multi-agent-development-kit/issues/279) 的交接为准。
   保留真实设备、跨机中断、长时服务、真实 Goal 和测试项目写入验收，不自动合并或推广。
+
+## 整合 #298 后的复验
+
+主线 `7f70d1b` 的七项检查全部通过后，在 #282 原分支整合。继续使用 #279 记录交接。
+
+- R1 保留原派单检查，返工还须匹配前次交付、手工释放、退回记录、基线和目标仓。
+- R2 区分待核实停工、已释放待人工接班和待审核交付，不能重复派发原任务。
+- R3 跨仓任务的分支、必读文件、冒烟和返工指向同一交付仓，保留可选上下文预算。
+- R4 生成暂停提案时保留明确的审核期预留策略。
+- R5 固定样例在 `examples/leader/planning`，项目的默认规划目录仍为 `.planning`。
+
+离线入口为 `python -m pytest -q tests/test_goal_lifecycle.py tests/test_outcome_authority.py tests/test_delivery.py tests/test_auto_claim.py tests/test_transport_boundaries.py`。
+验证正常交付与依赖解锁、退回返工、原线程恢复、重复发布和权限阻断。模拟的 GitHub、Goal、停工和合并仅用于离线验证。实机与完整真实闭环延期未验收。

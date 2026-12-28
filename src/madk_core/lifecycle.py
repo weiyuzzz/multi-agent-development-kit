@@ -5,7 +5,7 @@ import json
 import re
 
 from .control import project_state
-from .decisions import _closed
+from .decisions import _target
 from .planning import require
 
 
@@ -29,12 +29,14 @@ def validate(policies):
     )
     for row in spec["tasks"].values():
         require(
-            set(row) == {"tests", "read_first"}
+            set(row) - {"context_budget"} == {"tests", "read_first"}
+            and type(row.get("context_budget", 1)) is int
+            and row.get("context_budget", 1) > 0
             and row["tests"]
             and len(set(row["read_first"])) == len(row["read_first"])
             and all(
                 isinstance(v, list) and all(isinstance(i, str) and i.strip() for i in v)
-                for v in row.values()
+                for v in (row["tests"], row["read_first"])
             ),
             "invalid task commands",
         )
@@ -92,12 +94,16 @@ def packet_for(config, issue, worker, previous=None):
         "delivery": ["Push checkpoint, open PR and persist delivery evidence"],
         "reserved_continuation_authorized": False,
     }
+    if "delivery_repository" in task:
+        packet["delivery_repository"] = task["delivery_repository"]
+    if "context_budget" in spec:
+        packet["context_budget"] = spec["context_budget"]
     if previous:
         packet["rework_of"] = previous
     return packet
 
 
-def check_attempt(config, packet, events):
+def check_attempt(config, packet, events, *, closed):
     """A release by itself never grants a second attempt."""
     key = packet["assignment_id"]
     issue = packet["issue_ref"]
@@ -115,7 +121,13 @@ def check_attempt(config, packet, events):
         and history[-1]["aggregate_id"] == previous
         and history[-1]["payload"].get("baseline")
         == config["policies"]["outcome_control"]["baseline"]
-        and previous in _closed(events, config["leader"]["agent_id"])
+        and _target(issue, history[-1]["payload"]) == _target(issue, packet)
+        and previous in closed
+        and any(
+            e["event_type"] == "lease.released" and e["payload"]["assignment_id"] == previous
+            for e in events
+        )
+        and issue in config["policies"]["lifecycle"]["tasks"]
         and previous in config["policies"]["lifecycle"]["feedback"]
         and batch
         and batch["issue"] == issue

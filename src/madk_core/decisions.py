@@ -208,11 +208,13 @@ def gate(project, packet, events, registry=None, *, starting=False, _projection=
             ),
             "no current assignment",
         )
+    if old:
+        require(old["payload"].get("rework_of") == packet.get("rework_of"), "rework binding changed")
     if "rework_of" in packet:
         from .lifecycle import check_attempt
 
         require(control is not None and "lifecycle" in policies, "unmanaged rework")
-        check_attempt(project, packet, events)
+        check_attempt(project, packet, events, closed=closed)
     if control is None:
         # A rollback must not turn a managed attempt into a legacy authorization.
         require(

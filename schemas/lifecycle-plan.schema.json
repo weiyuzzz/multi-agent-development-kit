@@ -16,6 +16,8 @@
         "required": ["goal", "criteria", "scope", "tests", "read_first", "workers", "priority", "depends", "resources", "budget", "points"],
         "properties": {
           "goal": {"type": "string", "minLength": 1},
+          "delivery_repository": {"type": "string", "pattern": "^(?![.]{1,2}/)[A-Za-z0-9_.-]+/(?![.]{1,2}$)[A-Za-z0-9_.-]+$"},
+          "context_budget": {"type": "integer", "minimum": 1},
           "criteria": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"enum": ["product", "device", "release"]}},
           "scope": {"$ref": "#/$defs/list", "minItems": 1},
           "tests": {"$ref": "#/$defs/list", "minItems": 1},

@@ -7,10 +7,16 @@
 在独立的 Leader 规划目录维护 GSD 的 STATE.md、ROADMAP.md 和 REQUIREMENTS.md。用 gsd-plan-phase 整理阶段，保持里程碑、阶段号、需求 ID 和标题稳定。不要再启动另一个自动派单器。参考 [项目模板](../examples/leader/project.json) 和 [绑定示例](../examples/leader/lifecycle.json)。
 
 ```sh
-madk leader prepare --project examples/leader/project.json --bindings examples/leader/lifecycle.json --planning .planning --output proposal.json
+madk leader prepare --project examples/leader/project.json --bindings examples/leader/lifecycle.json --planning examples/leader/planning --output proposal.json
 madk validate-project proposal.json
-madk leader gsd --project proposal.json --planning .planning
+madk leader gsd --project proposal.json --planning examples/leader/planning
 ```
+
+固定示例使用 `examples/leader/planning`。实际项目可指定经核对的 GSD 目录，默认仍是 `.planning`。禁止把固定示例当作真实计划。
+
+每个绑定任务可以指定已登记的 `delivery_repository` 和正整数 `context_budget`（token 数）。未指定交付仓时沿用 Issue 所在仓。Issue 和评论仍在原仓，分支、必读文件、冒烟、检查点和 PR 使用交付仓。首次派单、同 ID 修复与返工沿用相同目标，返工不得跨仓。配置中交付仓保存在 `outcome_control.tasks`，预算保存在 `lifecycle.tasks`。上下文预算不代表实际用量。
+
+`prepare` 保留模板中明确配置的 `allow_reserved_during_review`。严格串行项目设为 `false`，禁止评审期续接预留。旧模板未设置时沿用核心协议的默认规则。评审期一律禁止新派和新预留。
 
 示例只演示文件转换。使用未投入运行的暂停模板。命令不会覆盖已有输出，也不会导入 GSD 勾选、清零历史或自行选择账号。Leader 把同一可演示成果的实现、测试和说明放进同一业务 Issue，在 [bindings](../schemas/lifecycle-plan.schema.json) 指明每个成果的精确相对文件、受支持测试、必读文件、候选 Worker、前置 Issue、共享资源、优先级和预算。criteria 的键按原验收顺序排列，值为 product、release 或 device。每项需求恰好映射到一个阶段和一个成果。新提案默认 paused 和 manual。
 
@@ -43,7 +49,7 @@ madk leader cycle @leader @sources --apply --approve-assignment APPROVAL
 madk leader cycle @leader @sources --apply --codex-goal --rounds 0 --interval 120
 ```
 
-每轮最多一笔。--rounds 0 前台持续轮询，1 至 30 为有限轮次。每轮回放最新事件，重新匹配，轮次间释放本地锁，允许在同一设备上执行 decide。出现未评审交付先输出 awaiting_review。交接沿用独立核验。网络读重试耗尽后下一轮重读，写入结果不明时先核对，再用原参数重跑。Ctrl+C 退出不会释放执行权。暂停项目使用正式配置，停止命令本身不会修改配置。
+每轮最多一笔。--rounds 0 前台持续轮询，1 至 30 为有限轮次。每轮回放最新事件，重新匹配，轮次间释放本地锁，允许在同一设备上执行 decide。出现未评审交付先输出 awaiting_review。交接后返回 `awaiting_stop_confirmation`，原任务和账号仍占用。当前 Leader 独立核实停工并[手工确认释放](GITHUB-ADAPTER.md#explicit-handoff-release)后，独立任务可继续匹配。没有其他可派任务时返回 `awaiting_transfer`，原任务等人工授权接班。释放不计入验收，不自动创建接班或返工派单。PR 交付在释放后仍需独立裁决。网络读重试耗尽后下一轮重读，写入结果不明时先核对，再用原参数重跑。Ctrl+C 退出不会释放执行权。暂停项目使用正式配置，停止命令本身不会修改配置。
 
 --apply 可以在业务仓从默认分支新建 madk/asg_… 分支，并通过已有适配器写管理仓事件、不可变派单及业务 Issue 评论。仅使用受信任且允许公开派单内容的仓库。确定性 ID 取项目、基线、Issue 和前次尝试。若分支已存在，必须仍与默认分支同起点。分支、事件、包、评论之间没有跨服务事务。发布失败可能留下空分支或部分记录。使用相同 ID 修复，遇到分支变化、重复评论或权限改变时先对账，不能强推或重新编号绕开。
 

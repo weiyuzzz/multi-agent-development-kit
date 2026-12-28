@@ -115,15 +115,20 @@ def _select(adapter, config, registry, events, args):
     if policies["dispatch"]["paused"] or policies["outcome_control"]["reviewing"]:
         return None, {"status": "paused_or_reviewing"}
     latest = _latest(events)
-    pending = []
+    pending, stopping, transfers = [], [], []
+    closed = decisions._closed(events, config["leader"]["agent_id"])
     transitioned = {
-        e["aggregate_id"]
+        e["aggregate_id"]: e["event_type"]
         for e in events
         if e["event_type"] in ("assignment.delivered", "assignment.handed_off")
     }
     for issue, event in latest.items():
         key = event["aggregate_id"]
         if issue not in spec["tasks"] or review_for(config, key):
+            continue
+        if transitioned.get(key) == "assignment.handed_off":
+            # Stop confirmation frees capacity, never the right to take over.
+            (transfers if key in closed else stopping).append(key)
             continue
         if key in transitioned:
             pending.append(key)
@@ -146,13 +151,15 @@ def _select(adapter, config, registry, events, args):
         return packet, {"status": "repair_publication"}
     if pending:
         return None, {"status": "awaiting_review", "assignments": pending}
+    if stopping:
+        return None, {"status": "awaiting_stop_confirmation", "assignments": stopping}
     rows = _workers(config, registry, events, args)
     # Unmanaged tasks must not consume matching capacity.
     from copy import deepcopy
 
     planning = deepcopy(config)
     for issue, task in planning["policies"]["outcome_control"]["tasks"].items():
-        if issue not in spec["tasks"]:
+        if issue not in spec["tasks"] or latest.get(issue, {}).get("aggregate_id") in transfers:
             task["workers"] = []
     items = decisions.recommend(planning, events, registry, rows)["items"]
     for issue, row in sorted(items.items(), key=lambda pair: pair[1]["priority"]):
@@ -162,6 +169,8 @@ def _select(adapter, config, registry, events, args):
         if previous and previous not in spec["feedback"]:
             continue
         return packet_for(config, issue, row["worker"], previous), {"status": "dispatch"}
+    if transfers:
+        return None, {"status": "awaiting_transfer", "assignments": transfers}
     return None, {"status": "idle", "reasons": {k: v["reason"] for k, v in state["items"].items()}}
 
 
@@ -224,7 +233,7 @@ def cycle(adapter, credential, args):
     _validate_assignment_packet(packet)
     for name in packet["scope"]:
         _safe(name)
-    _, base = _business(adapter, packet)
+    repo, base = _business(adapter, packet)
     profile(packet, base)
     issue, key = packet["issue_ref"], packet["assignment_id"]
     name = packet["preferred_worker_agent_id"]
@@ -278,8 +287,8 @@ def cycle(adapter, credential, args):
         decisions.gate(cfg, packet, history, agents)
 
     check()
-    worker._smoke_command(adapter, packet["issue_ref"].split("#")[0], base)
-    adapter._check_read_first(packet["issue_ref"].split("#")[0], packet["read_first"])
+    worker._smoke_command(adapter, repo, base)
+    adapter._check_read_first(repo, packet["read_first"])
     if args.codex_goal:
         from .codex_session.goals import leader_goal
 

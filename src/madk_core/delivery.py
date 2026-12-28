@@ -189,6 +189,19 @@ def require_clean(report, packet, *, transfer=False):
         _require(not report["remaining"] and not report["blockers"], "Resolve remaining work and blockers")
 
 
+def _same_delivery_target(old, following):
+    source, target = old["payload"], following["payload"]
+    issue = source.get("issue_ref", "")
+    default = issue.split("#")[0]
+    origin = source.get("delivery_repository", default)
+    repo = target.get("delivery_repository", default)
+    return (
+        issue == target.get("issue_ref")
+        and _text(origin) and _text(repo)
+        and origin.casefold() == repo.casefold()
+    )
+
+
 def predecessor(history, created):
     """Validate same-branch transfers and explicitly linked, reviewed rework."""
     # Previously rejected deliveries remain immutable. Only a reviewed new
@@ -202,6 +215,7 @@ def predecessor(history, created):
             and old["aggregate_id"] == delivered["aggregate_id"]
             == following["payload"].get("rework_of") != following["aggregate_id"]
             and old["payload"]["branch"] != following["payload"]["branch"]
+            and _same_delivery_target(old, following)
             and old["project_id"] == delivered["project_id"] == following["project_id"]
             and old["payload"].get("baseline") == following["payload"].get("baseline")
             and old["payload"].get("baseline")
@@ -219,10 +233,7 @@ def predecessor(history, created):
         old, handoff = history[index : index + 2]
         following = history[index + 2] if index + 2 < len(history) else created
         fields = handoff["payload"]
-        default_repo = fields.get("issue_ref", "").split("#")[0]
-        origin = old["payload"].get("delivery_repository", default_repo)
-        target = following["payload"].get("delivery_repository", default_repo)
-        if not (_text(origin) and _text(target) and origin.casefold() == target.casefold()):
+        if not _same_delivery_target(old, following):
             raise ConflictError("Transfer cannot change delivery repository")
         if not (
             old["event_type"] == following["event_type"] == "assignment.created"
@@ -379,7 +390,7 @@ def _history(adapter, events, doc, worker, leader, payload):
     ]
     if len(current) > 3:
         raise ConflictError("New ownership events after delivery")
-    for e, spec in zip(current[1:], expected):
+    for e, spec in zip(current[1:], expected, strict=False):
         expected_key = (f"handoff:{payload['handoff_id']}:recorded"
                         if transfer and spec[0] == kind else f"{spec[0]}:{key}")
         if (
