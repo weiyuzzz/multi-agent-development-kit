@@ -130,7 +130,9 @@ def submit(adapter, packet, sid):
         from_session_id=sid,
         remaining=[],
         blockers=[],
-        acceptance_checklist=acceptance_checklist(packet, ["ac-1"]),
+        acceptance_checklist=acceptance_checklist(
+            packet, [f"ac-{n + 1}" for n in range(len(packet["acceptance_criteria"]))]
+        ),
     )
     title, body = pr_text(report)
     client = adapter.client
@@ -642,3 +644,31 @@ def test_yaml_review_preserves_other_fields_and_comments(managed):
     accepted = project_review(rejected, second, [dict(evidence, result="accepted")], 1, "")
     final = host._serialize_review("project.yml", after, rejected, accepted, A)
     assert final.startswith("# operator note\n") and yaml.safe_load(final) == accepted
+
+
+def test_mixed_review_needs_verified_merge_before_credit(managed):
+    adapter, args = managed
+    cfg = adapter.load_project_config()
+    policies = cfg["policies"]
+    policies["dispatch"]["outcomes"][A]["acceptance_criteria"].append("Check edge cases")
+    policies["outcome_control"]["tasks"][A]["criteria"].append(
+        {"id": "AC-2", "title": "Check edge cases", "weight": 10, "proof": "product"}
+    )
+    install(adapter.client, cfg)
+    with (args.planning / "REQUIREMENTS.md").open("a") as f:
+        f.write("- [ ] AC-2: Check edge cases\n")
+    with (args.planning / "ROADMAP.md").open("a") as f:
+        f.write("Requirements: AC-2\n")
+    key = host.cycle(adapter, LEADER, args)["assignment_id"]
+    submit(adapter, adapter.get_assignment_packet(A, key), "session-mixed")
+    release(adapter, key, "session-mixed")
+    args.assignment_id, args.checkpoint, args.spent = key, SHA, 2
+    args.feedback = "Cover boundary cases"
+    args.decision = [
+        ["AC-0", "accepted", "ci", "check-main"],
+        ["AC-2", "rejected", "ci", "check-edge"],
+    ]
+    with pytest.raises(PolicyViolation, match="merge"):
+        host.decide(adapter, LEADER, args)
+    assert not adapter.load_project_config()["policies"]["outcome_control"]["batches"]
+    assert "[x]" not in (args.planning / "REQUIREMENTS.md").read_text()

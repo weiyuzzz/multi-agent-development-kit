@@ -81,7 +81,7 @@ madk leader decide @leader @review --decision AUTH-01 rejected ci review-101 --f
 madk leader decide @leader @review --decision AUTH-01 accepted ci check-102 --apply
 ```
 
-每项按原顺序传一次 --decision，依次给出稳定 ID、accepted 或 rejected、ci 或 device、受保护的证据记录 ID。--spent 表示本批新增投入点数。模拟无法作为通过证据。全部通过需核实已合并及 checkpoint 的 CI。若实机或发布验收针对合并结果，另传 --candidate FULL_MERGE_SHA，并要求与当前批准候选、合并 SHA 和 CI 一致。实机证据须由有权验收人核对，程序不能验证一段证据编号所代表的实验。
+每项按原顺序传一次 --decision，依次给出稳定 ID、accepted 或 rejected、ci 或 device、受保护的证据记录 ID。--spent 表示本批新增投入点数。模拟无法作为通过证据。只要有一项通过，即使同批其他项退回，也需核实已合并及 checkpoint 的 CI。未合并的退回批次不能给任何条目记通过。若实机或发布验收针对合并结果，另传 --candidate FULL_MERGE_SHA，并要求与当前批准候选、合并 SHA 和 CI 一致。实机证据须由有权验收人核对，程序不能验证一段证据编号所代表的实验。
 
 管理仓写前复核提交和身份，按配置 blob SHA 更新一个 review-ASSIGNMENT 批次并回读。原 ID 重试不会重复计费。同一 ID 的异议需另行对账。只在正式通过后解锁下游。退回需要具体反馈，保留旧任务、交付、PR 和反馈。原 Worker 空闲时优先选用，仍需校验容量。返工创建新分支、新 Active 和全新验收清单，用 rework_of 指向前次尝试。旧提交为当前默认分支的直接子提交时，自动复用其范围内的文本修改，限少于 30 个文件。基线已前移时不覆盖新代码，输出原 SHA 和 restored_files=0，按反馈在新基线上修正。重复失败、超预算或停滞转人工复盘。
 

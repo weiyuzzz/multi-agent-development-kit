@@ -453,7 +453,8 @@ def decide(adapter, credential, args):
             "verify release and checkpoint",
         )
         require_clean(report, packet)
-        if not args.feedback:
+        # A mixed batch still awards credit for each accepted criterion.
+        if any(d["result"] == "accepted" for d in decisions_in):
             repo = adapter.delivery_repository(packet)
             pr = worker._pulls(adapter, repo, packet["branch"])[0]
             require(
