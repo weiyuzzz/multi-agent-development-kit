@@ -70,7 +70,9 @@ def validate_control(plan, control):
             and len(task["criteria"]) == len(plan["outcomes"][issue]["acceptance_criteria"]),
             "missing criteria",
         )
-        for c, title in zip(task["criteria"], plan["outcomes"][issue]["acceptance_criteria"]):
+        for c, title in zip(
+            task["criteria"], plan["outcomes"][issue]["acceptance_criteria"], strict=True
+        ):
             _shape(c, "id title weight proof")
             require(
                 _matches(c["id"])

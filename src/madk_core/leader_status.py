@@ -394,8 +394,8 @@ def leader_status(
         if "outcome_control" in config.get("policies", {}):
             from .decisions import recommend
             result["outcomes"] = recommend(config, events, registry, result["workers"]["items"])
-        for key in ("workers","awaiting_review","recent_events"):
-            result[key]=_bounded(result[key]["items"],limit)
+        for key in ("workers", "awaiting_review", "recent_events"):
+            result[key] = _bounded(result[key]["items"], limit)
         result.update(
             observed_at=now.isoformat(),
             sources={

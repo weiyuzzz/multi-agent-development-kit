@@ -2,8 +2,10 @@
 
 import json
 import os
+from pathlib import Path
 
 import pytest
+import yaml
 from integration import test_github_live as live
 from test_github_adapter import BUSINESS_REPOSITORY as BUSINESS
 from test_github_adapter import (
@@ -86,14 +88,12 @@ def setup_run(monkeypatch, *, public=False, split=True, same_user=False):
     registry["agents"][2]["status"] = "disabled"
     files = FakeGitHubClient().files
     config = json.loads(files[PROJECT, ".madk/project.json"].content)
-    outcome = next(iter(config["policies"]["dispatch"]["outcomes"].values()))
-    outcome.update(
-        goal="Validate the real GitHub Assignment and Handoff lifecycle.",
-        scope=["disposable live acceptance only"],
-        acceptance_criteria=[
-            "The adapter persists the Assignment and Handoff and reconciles their Issue markers."
-        ],
-    )
+    template = Path(__file__).parents[1] / "examples/live-github-fixture/project/.madk/project.yml"
+    plan = yaml.safe_load(template.read_text(encoding="utf-8"))["policies"]["dispatch"]
+    assert plan["paused"] is True
+    plan["paused"] = False
+    plan["outcomes"] = {f"{BUSINESS}#12": plan["outcomes"]["OWNER/madk-live-business#1"]}
+    config["policies"]["dispatch"] = plan
     files[PROJECT, ".madk/project.json"] = GitHubFile(json.dumps(config), "config")
     files[PROJECT, ".madk/agents.json"] = GitHubFile(json.dumps(registry), "agents")
     project = {
@@ -164,6 +164,32 @@ def test_refuse_before_writes(monkeypatch, problem):
         live.test_real_github_leader_worker_assignment_handoff_and_reconciliation()
     assert not clients["leader"].writes
     assert all(c.put_count == 0 for c in clients.values())
+
+
+@pytest.mark.parametrize("problem", ["missing", "paused", "scope", "number"])
+def test_fixture_plan_precedes_session_and_dispatch(monkeypatch, problem):
+    clients = setup_run(monkeypatch)
+    leader = clients["leader"]
+    key = PROJECT, ".madk/project.json"
+    config = json.loads(leader.files[key].content)
+    plan = config["policies"]["dispatch"]
+    if problem == "missing":
+        del config["policies"]["dispatch"]
+    elif problem == "paused":
+        plan["paused"] = True
+    elif problem == "scope":
+        plan["outcomes"][f"{BUSINESS}#12"]["scope"] = ["another.py"]
+    else:
+        leader.issue["number"] = 13
+    leader.files[key] = GitHubFile(json.dumps(config), "new-config")
+    with pytest.raises((PolicyViolation, pytest.fail.Exception)):
+        live.test_real_github_leader_worker_assignment_handoff_and_reconciliation()
+    assert all(client.put_count == 0 for client in clients.values())
+    assert not leader.comments
+    if problem == "number":
+        assert len(leader.writes) == 1 and leader.issue["state"] == "closed"
+    else:
+        assert not leader.writes
 
 
 def test_device_identity(monkeypatch, capsys):

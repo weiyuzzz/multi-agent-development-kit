@@ -1058,7 +1058,13 @@ class GitHubProjectAdapter:
         else:
             try:
                 stored = self.get_assignment_packet(issue_ref, assignment_id)
-            except NotFoundError:
+            except AssignmentPacketMissing:
+                # A legacy event does not contain scope, tests or acceptance criteria.
+                # Without an approved plan or the original packet we cannot bind a retry.
+                if "dispatch" not in config["policies"]:
+                    raise PolicyViolation(
+                        "Missing legacy packet and policies.dispatch; reconcile the original plan"
+                    ) from None
                 self._check_read_first(target, packet.get("read_first", []))
             else:
                 if stored != packet:

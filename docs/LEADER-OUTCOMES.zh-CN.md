@@ -1,6 +1,6 @@
 # Leader outcome control · 受监督的成果调度
 
-[示例配置](../examples/leader/project.json) 默认暂停，使用虚构仓库和本分支 .planning 的七项要求。示例不授权真实派单。新命令均在项目根目录执行。为现有项目配置前先阅读 [权限和交接协议](LEADER-OPERATING-PROTOCOL.md)。
+[示例配置](../examples/leader/project.json) 默认暂停，使用虚构仓库和[固定的七项 GSD 示例](../examples/leader/planning/REQUIREMENTS.md)。示例不授权真实派单。新命令均在项目根目录执行。为现有项目配置前先阅读 [权限和交接协议](LEADER-OPERATING-PROTOCOL.md)。
 
 ## 最短路径
 
@@ -8,8 +8,8 @@
 madk validate-project examples/leader/project.json
 madk leader status --project examples/leader/project.json
 madk leader plan --project examples/leader/project.json --registry examples/leader/registry.json --workers examples/leader/workers.json --events examples/leader/events.jsonl
-madk leader gsd --project examples/leader/project.json --planning .planning
-madk leader goal --project examples/leader/project.json --planning .planning
+madk leader gsd --project examples/leader/project.json --planning examples/leader/planning
+madk leader goal --project examples/leader/project.json --planning examples/leader/planning
 madk leader record --project examples/leader/project.json --baseline sample-1 --batch examples/leader/batch.json --output proposed.json
 ```
 
@@ -17,10 +17,19 @@ madk leader record --project examples/leader/project.json --baseline sample-1 --
 
 ## 接入与迁移
 
-1. 备份私有项目仓配置和当前事件版本。先保持暂停，核对已发布任务、会话和交接。旧项目缺少 policies.dispatch 时仍可读取与安全收尾，不可新发或启动，已提交的同 ID 写入可按原内容修复。旧有 v1 计划可继续使用；需要自动纠偏与候选匹配时添加同级 policies.outcome_control。不要在未结束任务中途切换基线。回退前先暂停新派，核对存量租约，再还原经审批的旧配置和程序。
-2. 由所有者确认当前里程碑、优先级、验收、范围、预算和允许的执行者，Leader 审查后按原有权限提交到项目仓。每项任务对应一个能独立验证的业务成果。多项实现、测试、文档和普通修复留在同一包。仅将同一里程碑的必交成果纳入分母。范围、权重、目标或验收合同变更必须建立新 baseline 并单独审查历史证据适用性，不能通过清零计数解除暂停。
-3. 通过现有 github leader-status 加载经验证的管理仓、身份、全部占用和额度，再截断显示。建议从未授予权限。除控制策略外仍须检查设备、当前会话、成员、配额和人工确认。发布经过 Leader 身份、计划、账户、租约、冲突、CAS 复核。自动认领保留依赖和交接人工核验。madk start 在启动前及保存会话前再次核对。旧版自由文本依赖不能直接当成已完成的前置证明。对于独立使用 ProtocolEngine 的集成，注册项目后用 bind_outcomes(config, actor_id=当前Leader) 绑定可信快照；每次操作前同步，未绑定仍为基础参考状态机。
-4. 通过原项目审批流程核对 evidence 对应的受保护验收记录、环境、提交和 CI。将经批准的批次追加到管理仓。record 输出前后对比，使用基线号与批次 ID 去重。写回前核对管理仓 HEAD，已变化则重读重算，禁止覆盖并发修改。程序验证结构与一致性，不能凭一个字符串证明实机测试确已发生。Web 仅展示经过裁剪的结果，不传原始证据、账户 ID、允许名单或测试日志。
+### 升级前核对
+
+| 现有配置 | 升级后的行为 |
+| --- | --- |
+| 缺少 `policies.dispatch` | 保留读取，拒绝新增 Active、Reserved 和启动。已有事件和不可变原包都在时，可用原 ID 和原内容修复缺失的评论。只有事件时先对账，事件没有完整范围、测试与验收标准。 |
+| 已有 dispatch 1.0 | 继续使用原计划。带自由文本依赖的任务由人核对，启动前须建立可验证的依赖基线。 |
+| 增加 `policies.outcome_control` | 要求同时保留 dispatch。任务集合、验收顺序和标题须一致。启用后新派单事件带 baseline，旧事件不补写。 |
+
+1. 升级前暂停新派和预留，备份私有项目配置、当前提交和事件版本。先核对在途派单、会话和租约，在原基线上完成收尾。缺少计划时先按[暂停模板](OUTCOME-WORKFLOW.md#计划检查)准备配置，保留原有历史和预算。缺少原包时由授权人员找回原始派单并复核计划，不另建 ID。
+2. 由所有者确认当前里程碑、优先级、验收、范围、预算和允许的执行者，Leader 审查方案。每项任务对应一个能独立验证的业务成果。多项实现、测试、文档和普通修复留在同一包。仅将同一里程碑的必交成果纳入分母。范围、权重、目标或验收合同变更必须建立新 baseline 并单独审查历史证据适用性，不能通过清零计数解除暂停。
+3. 在本地运行 `madk validate-project <配置路径>`。配置了 outcome_control 时再用 `madk leader status --project <配置路径>` 复核。通过受保护流程提交并回读，确认成员、范围和存量记录无冲突后再由所有者决定恢复。若需回退，先停止新派，核实在途执行，恢复已审核的程序和配置，保留全部事件和交接，不重放、不自动释放。
+4. 通过现有 github leader-status 加载经验证的管理仓、身份、全部占用和额度，再截断显示。建议从未授予权限。除控制策略外仍须检查设备、当前会话、成员、配额和人工确认。发布经过 Leader 身份、计划、账户、租约、冲突、CAS 复核。自动认领保留依赖和交接人工核验。madk start 在启动前及保存会话前再次核对。旧版自由文本依赖不能直接当成已完成的前置证明。对于独立使用 ProtocolEngine 的集成，注册项目后用 bind_outcomes(config, actor_id=当前Leader) 绑定可信快照；每次操作前同步，未绑定仍为基础参考状态机。
+5. 通过原项目审批流程核对 evidence 对应的受保护验收记录、环境、提交和 CI。将经批准的批次追加到管理仓。record 输出前后对比，使用基线号与批次 ID 去重。写回前核对管理仓 HEAD，已变化则重读重算，禁止覆盖并发修改。程序验证结构与一致性，不能凭一个字符串证明实机测试确已发生。Web 仅展示经过裁剪的结果，不传原始证据、账户 ID、允许名单或测试日志。
 
 ## 字段和决策
 
@@ -46,6 +55,12 @@ madk leader record --project examples/leader/project.json --baseline sample-1 --
 仅当前候选版本的发布和实机证据可解除相应的验收停滞。上游验收撤销后，已经验收的中间节点需要对账，后续节点等待整条依赖链恢复。保留各节点自身已有的有效证据，不因前置撤销而重复扣减。
 
 共享账号中任一身份仍有占用时，其他身份不能作为空闲候选。优先使用空闲账号，仅在需要时重新匹配已选人，保护高优先级任务的首选 Worker。在线监控中缺少有效心跳或额度时须先核验。
+
+### 计划与权威记录
+
+- [docs/exec-plans/](exec-plans/active/) 随业务代码维护实施计划、会话进度、验收说明和已知问题。项目可以独立选择是否使用 GSD。
+- `--planning` 指向 Leader 的 GSD 目录，默认路径为 `.planning`。工具只读取阶段和需求映射。示例目录中的阶段记录保留了原开发分支的历史路径，勾选与暂停示例的正式验收有意分开，运行示例会报告差异。
+- 业务仓提供 Issue、PR 和 CI 事实。管理仓保存批准的范围、验收批次、派单、租约和事件。CLI 和 Web 按同一基线计算验收进度。Web 只展示快照，规划侧待核实不代表执行者可用。
 
 ### 目标生成
 

@@ -11,16 +11,14 @@ from dataclasses import asdict
 from typing import Any
 
 from .decisions import check_outcome, overlap
-from .planning import require
-
 from .delivery import _validate as validate_report
 from .delivery import require_clean
 from .enums import (
     AccountStatus,
     AssignmentStatus,
     EventType,
-    LeaseStatus,
     LeaderWorkerMode,
+    LeaseStatus,
     MembershipStatus,
     SessionStatus,
 )
@@ -39,6 +37,7 @@ from .models import (
     new_id,
     utc_now,
 )
+from .planning import require
 from .policy import (
     ensure_account_can_start,
     ensure_member_can_start,

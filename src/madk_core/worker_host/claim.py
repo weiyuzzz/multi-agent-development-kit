@@ -6,12 +6,12 @@ import sys
 import time
 from itertools import count
 
+from ..decisions import _closed, gate
 from ..device import ReadExhausted
 from ..dispatch_watch import _digest, _notifications
 from ..errors import AssignmentCommentMissing, AssignmentPacketMissing, PolicyViolation
 from ..github_adapter import GitHubProjectAdapter, _validate_id
 from ..planning import validate_plan
-from ..decisions import gate, _closed
 from ..worker import _current
 from .store import HostAlreadyRunning, StateStore
 

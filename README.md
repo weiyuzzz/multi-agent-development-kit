@@ -15,7 +15,7 @@
 MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and other agents can participate if they can read the project protocol and report state using the same contract.
 
 For development of MADK itself, follow the [outcome and context workflow](docs/OUTCOME-WORKFLOW.md).
-Fresh `madk init` projects start with dispatch paused. Existing projects must opt in.
+Fresh `madk init` projects start with dispatch paused. Existing projects need a reviewed dispatch plan before new assignments or starts.
 The reference engine now holds execution until confirmed delivery. See the
 [migration notes](docs/OUTCOME-WORKFLOW.md#protocol-migration) before upgrading.
 

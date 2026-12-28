@@ -430,6 +430,7 @@
     },
     "policies": {
       "type": "object",
+      "dependentRequired": { "outcome_control": ["dispatch"] },
       "required": ["max_active_per_worker", "max_reserved_per_worker", "account_usage_index", "max_active_per_account_per_project", "cross_project_active_allowed", "leader_dispatch_mode", "unknown_session_releases_lease"],
       "properties": {
         "outcome_control": { "$ref": "#/$defs/outcomeControl" },

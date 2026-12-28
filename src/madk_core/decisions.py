@@ -73,6 +73,9 @@ def occupied(project, events, registry, skip=None):
     leader = project["leader"]["agent_id"]
     require(all(e["project_id"] == project["project_id"] for e in events), "foreign event")
     closed = _closed(events, leader)
+    # A reservation consumes an active slot as soon as it starts. The original
+    # creation event stays immutable, so fold the transition before counting.
+    started = {e["aggregate_id"] for e in events if e["event_type"] == "assignment.started"}
     accounts = {a["agent_id"]: a["account_id"] for a in registry["agents"]}
     result = []
     for e in events:
@@ -86,7 +89,8 @@ def occupied(project, events, registry, skip=None):
             name in accounts and p["issue_ref"] in project["policies"]["dispatch"]["outcomes"],
             "unreconciled ownership",
         )
-        result.append((accounts[name], p["issue_ref"], name, p["assignment_type"]))
+        mode = "active" if e["aggregate_id"] in started else p["assignment_type"]
+        result.append((accounts[name], p["issue_ref"], name, mode))
     return result
 
 
