@@ -72,6 +72,25 @@ Use the [release gates](RELEASE-PREP.md) for the current milestone. The paired R
 
 ## V3 — Intelligent scheduling
 
+[Desktop workbench and intelligent scheduling plan (中文)](v3-desktop/README.md)
+and [offline design prototype](v3-desktop/MADK-Desktop.html) ·
+[#51](https://github.com/weiyuzzz/multi-agent-development-kit/issues/51) →
+[#283](https://github.com/weiyuzzz/multi-agent-development-kit/issues/283) ·
+[V3.0 milestone](https://github.com/weiyuzzz/multi-agent-development-kit/milestone/3).
+
+**Planned, development on hold.** The prototype uses simulated data.
+The owner must separately start development. This plan leaves the supervised V1
+release criteria and existing V2 acceptance work unchanged.
+
+| Phase | User outcome | Plan IDs |
+| --- | --- | --- |
+| Alpha | Install on Windows, verify account and quota windows, inspect alerts from the desktop | D01–D03 |
+| Beta | Connect a private Hub, trace devices to sessions and reconcile cost per Issue | D04–D06 |
+| RC | Evaluate quota risk, compare eligible Workers and verify a supervised handoff | D07–D09 |
+| Release | Verify platform coverage, calibrate estimates and rehearse upgrades and recovery | D10–D12 |
+
+Track direct dependencies and evidence on each child Issue. Keep these scheduling goals in scope.
+
 - Agent capability and workload matching.
 - Better effort calibration and quota exhaustion prediction.
 - Suggested Issue decomposition and scheduling.
