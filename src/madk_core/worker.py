@@ -2,16 +2,20 @@
 
 import hashlib
 import json
+import subprocess
+import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from .delivery import _business, _pull, _pulls, _require, pr_text, predecessor
+from .delivery import _business, _pull, _pulls, _require, pr_text, predecessor, require_clean
 from .device import GhClient, device_secret
 from .errors import AssignmentCommentMissing, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
 from .issue_ref import validate_issue_ref
 from .models import acceptance_checklist, validate_checklist, validate_handoff_notes
+from .worker_host.runner import Blocked, _process
 from .workspace import _binding, _check_origin, _check_tip, _git, _remember
 
 
@@ -159,6 +163,41 @@ def _checklist(folder, packet):
     return rows
 
 
+def _smoke_command(adapter, repo, base):
+    entries = [
+        entry for entry in adapter.load_project_config()["repositories"]
+        if entry["full_name"].casefold() == repo.casefold()
+    ]
+    if (
+        len(entries) != 1
+        or entries[0].get("default_branch") != base
+        or not entries[0].get("smoke_command")
+    ):
+        raise Blocked(f"Configure smoke_command and default_branch ({base}) for {repo} before starting")
+    return list(entries[0]["smoke_command"])
+
+
+def _smoke(repo, base, command):
+    with tempfile.TemporaryDirectory(prefix="madk-smoke-") as temp:
+        root = Path(temp).resolve() / "base"
+        head = _checkout(root, repo, base)
+        ref = "refs/heads/" + base
+        _check_tip(root, head, ref)
+        argv = [sys.executable, *command[1:]] if command[0] == "python" else command
+        try:
+            _process(argv, root, root.parent / "stdout", 120)
+        except (OSError, subprocess.TimeoutExpired, PolicyViolation) as exc:
+            raise Blocked(
+                f"Smoke failed on {repo} {base}@{head}. Report to Leader, "
+                "fix the baseline or smoke_command and retry before development."
+            ) from exc
+        _require(
+            _git(root, "ls-remote", "--exit-code", "--refs", "origin", ref) == f"{head}\t{ref}",
+            "Default branch changed during smoke. Retry start.",
+        )
+        return {"status": "passed", "branch": base, "commit": head}
+
+
 def _start(args, folder):
     issue = validate_issue_ref(args.issue)
     adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
@@ -172,6 +211,18 @@ def _start(args, folder):
     )
     repo, base = _business(adapter, packet)
     _require(not _pulls(adapter, repo, packet["branch"]), "Existing PR. Ask the Leader to review.")
+    command = _smoke_command(adapter, repo, base)
+    if command != getattr(args, "expected_smoke", command):
+        raise Blocked("Smoke command changed. Review the new preview and confirm again.")
+    smoke = _smoke(repo, base, command)
+    _require(
+        _current(adapter, issue, actor) == (packet, prev)
+        and _business(adapter, packet) == (repo, base)
+        and _smoke_command(adapter, repo, base) == command,
+        "Assignment or smoke configuration changed. Retry start.",
+    )
+    if hasattr(args, "expected_packet"):
+        folder.mkdir(mode=0o700, parents=True)
     root = (args.workspace or folder / "repo").resolve()
     _require(
         not folder.resolve().is_relative_to(root), "Keep session metadata outside the checkout"
@@ -218,6 +269,7 @@ def _start(args, folder):
     return {
         "acceptance_checklist": rows,
         "checklist_path": str(checklist),
+        "smoke": smoke,
         "workspace": str(root),
         "packet": str(folder / "packet.json"),
         "session": args.session,
@@ -319,6 +371,10 @@ def _deliver(args, folder):
         )
     elif saved and retry:
         raise PolicyViolation("This session already has a handoff")
+    elif not saved or "remaining" in saved:
+        report.update(remaining=[], blockers=[])
+        if args.publish and not saved:
+            require_clean(report, packet)
     if saved:
         _require(saved == report, "Delivery changed. Retry with the original evidence and commit.")
     title, body = pr_text(report)

@@ -10,11 +10,28 @@ Replace the example names and results with your own.
 
 The Leader must publish an Active assignment and prepare a dedicated remote
 branch with no PR history. Use a fresh session ID for each assignment.
+Before starting, review the target entry in the management repository's
+`.madk/project.json` and the code on its default branch. For example
+
+```json
+{"full_name":"owner/business","role":"primary","default_branch":"main",
+ "smoke_command":["python","-B","-m","unittest","tests.test_health"]}
+```
+
+Choose an existing project init script or health check. Supply an argument
+array without secrets. MADK runs it directly, with `python` resolved to
+MADK's interpreter, in a temporary clone of the default branch. This runs
+trusted code with the current user's permissions. The clone isolates files,
+not host access. Never accept commands from Issue text. Legacy projects
+remain readable but need this setting before start. On failure or a 120-second
+timeout, report the baseline, reproduce in a separate clean checkout, correct
+the configuration or baseline and retry. Do not start development.
 
 ```sh
 madk start s1 --project-repository owner/project --device worker-a --issue "owner/business#12" --workspace ./issue-12
 ```
 
+The start result's smoke object records status, branch and tested commit.
 Start registers the session and checks the assigned branch. Choose a new path
 or an existing trusted, clean checkout at the remote tip. If omitted, MADK
 clones into the session directory. Work only in the printed workspace after
@@ -74,7 +91,11 @@ madk start s2 --project-repository owner/project --device worker-b --issue "owne
 
 Commit the tests, run them, then preview. The report lists changes since
 this session started. Review the entire branch before creating the PR.
-Use the new preview's full commit for the second line.
+Use the new preview's full commit for the second line. Mark supported criteria
+in the new checklist first. Repeat `--test` for every Packet command, using
+the actual result (`passed` or a positive count such as `4 passed`).
+Final submission declares empty remaining work and blockers. Use handoff
+instead if work remains. See the [release checks](CORE-PROTOCOL.md#start-and-release-checks).
 
 ```sh
 madk submit s2 --completed "Added greeting tests" --test "python -m unittest" "4 passed"

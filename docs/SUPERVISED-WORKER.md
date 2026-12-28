@@ -4,6 +4,12 @@
 
 适用于已登记设备、可信的小型 Python 仓库和逐单确认的全新派单。需要 Git、已登录的 gh、Python 3.11+ 及 MADK 安装选项 `.[device,dev]`。执行端另需已登录的 Codex CLI，支持 exec、JSON 事件、禁用 hooks 和 workspace-write。沿用[现有设备配置与认领目录](WORKER-HOST-PILOT.md)，不要同时运行旧轮询器。下列示例的 OWNER/PROJECT 是管理仓库，设备名和目录请换成本机值。目录仅允许当前用户访问，放在仓库和同步盘以外。
 
+## 开工与交付检查
+
+管理仓按目标仓设置 [smoke_command](WORKER-QUICKSTART.md#start-on-device-a)。轮询、认领和预览不运行命令。核对预览参数和默认分支代码后才批准 RUN。默认分支临时副本只隔离文件，脚本仍有当前用户权限。冒烟失败或超过 120 秒，向 Leader 报告基线并修复，沿用认领重新执行 execute，禁止跳过冒烟。
+
+执行后根据 checklist_path 核对每项证据，只改 passes。若已进入 DELIVER 提示且仍有未勾选项，先用 Ctrl+C 退出，核验并保存后单独运行 deliver 重新预览和确认。测试失败、清单不完整或确认后清单变化都会阻止交付。Leader 按[四项检查](CORE-PROTOCOL.md#start-and-release-checks)复核后再明确确认释放。
+
 ## Windows Worker（PowerShell）
 
 ```powershell

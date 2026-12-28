@@ -70,7 +70,12 @@ def project_config() -> dict:
         "name": "Project A",
         "leader": {"agent_id": "leader-a", "mode": "manager_only"},
         "repositories": [
-            {"full_name": BUSINESS_REPOSITORY, "role": "primary", "default_branch": "main"}
+            {
+                "full_name": BUSINESS_REPOSITORY,
+                "role": "primary",
+                "default_branch": "main",
+                "smoke_command": ["python", "-B", "-c", "pass"],
+            }
         ],
         "policies": {
             "max_active_per_worker": 1,

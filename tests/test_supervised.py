@@ -26,7 +26,6 @@ def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
         return original(path, params=params)
 
     monkeypatch.setattr(api, "get_json", read)
-    git(tmp_path, "--git-dir", str(api.remote), "branch", "main", assignment_packet()["branch"])
     for key in ("GIT_AUTHOR", "GIT_COMMITTER"):
         monkeypatch.setenv(key + "_NAME", "Test")
         monkeypatch.setenv(key + "_EMAIL", "test@example.invalid")
@@ -36,6 +35,11 @@ def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
     def model(root, packet, timeout):
         (root / "tests").mkdir()
         (root / "tests/test_api.py").write_text("def test_ok(): assert True\n")
+
+        path = root.parent / "acceptance.json"
+        rows = json.loads(path.read_text())
+        rows[0]["passes"] = True
+        path.write_text(json.dumps(rows))
 
     monkeypatch.setattr(s, "develop", model)
 
@@ -105,7 +109,7 @@ def test_checklist_drift_during_tests_blocks_publication(pilot, monkeypatch):
     def change_flags(work, tests, timeout):
         path = work.parent / "acceptance.json"
         rows = json.loads(path.read_text())
-        rows[0]["passes"] = True
+        rows[0]["passes"] = False
         path.write_text(json.dumps(rows))
         return [("pytest", "passed")]
 
@@ -309,6 +313,10 @@ def test_recover_and_deliver(interrupted):
     assert not api.pulls and not (work.parent / "pytest.log").exists()
     assert run("recover", "--confirm", *opts)[0] == 2
     assert run("deliver")[1][0]["recovery"] == "operator_verified"
+    path = work.parent / "acceptance.json"
+    rows = json.loads(path.read_text())
+    rows[0]["passes"] = True
+    path.write_text(json.dumps(rows))
     assert run("deliver", "--confirm")[0] == 0
     assert approvals == ["execute", "recover", "deliver"] and len(api.pulls) == 1
 
@@ -371,3 +379,82 @@ def test_context_prompt_and_measured_usage(tmp_path, monkeypatch):
     assert s._usage(tmp_path, packet) == usage
     assert "Compact" in s._usage(tmp_path, dict(packet, context_budget=24))["notice"]
     assert s._usage(work, packet) == {}
+
+
+def test_smoke_failure_blocks_development_and_can_retry(pilot, monkeypatch, tmp_path):
+    api, approvals, run = pilot
+    config = project()
+    entry = config["repositories"][0]
+    marker = tmp_path / "ran"
+    command = ["python", "-c", f"from pathlib import Path; Path({str(marker)!r}).touch(); exit(1)"]
+    entry["smoke_command"] = command
+    install(api, config)
+    monkeypatch.setattr(s, "develop", lambda *args: pytest.fail("development started"))
+    assert run("run", "--claim")[0] == 0
+    assert run("execute")[1][0]["smoke_command"] == command
+    assert not marker.exists()
+    code, rows, err = run("execute", "--confirm")
+    assert code and marker.exists() and "Smoke failed" in err + str(rows)
+    assert approvals == ["execute"] and not api.pulls
+    assert not list(Path.home().rglob("context.json"))
+    assert run("execute")[0] == 0
+
+
+def test_smoke_uses_default_branch_in_disposable_checkout(pilot, tmp_path, capsys):
+    from test_worker import sha, start
+
+    api, _, _ = pilot
+    initial = tmp_path / "initial"
+    (initial / "baseline").touch()
+    git(initial, "add", "baseline")
+    git(initial, "commit", "-m", "main only")
+    git(initial, "push", str(api.remote), "HEAD:refs/heads/main")
+    config = project()
+    config["repositories"][0]["smoke_command"] = [
+        "python", "-c", "from pathlib import Path; Path('baseline').read_bytes(); Path('output').touch()",
+    ]
+    install(api, config)
+    assert main(start("a")) == 0
+    result = json.loads(capsys.readouterr().out)
+    root = Path(result["workspace"])
+    assert result["smoke"] == {
+        "status": "passed", "branch": "main", "commit": sha(initial)
+    }
+    assert result["smoke"]["commit"] != result["head"]
+    assert not (root / "baseline").exists() and not (root / "output").exists()
+
+
+@pytest.mark.parametrize("value", [[], "python -m pytest", [" "], ["python", 1], ["bad\narg"]])
+def test_smoke_argv_schema_and_runtime_agree(value):
+    from madk_core.config import validate_project_config
+
+    config = project()
+    entry = config["repositories"][0]
+    schema = Path(__file__).parents[1] / "schemas/project.schema.json"
+    validate = jsonschema.Draft202012Validator(json.loads(schema.read_text()))
+    validate.validate(config)
+    entry["smoke_command"] = value
+    assert any("smoke_command" in e for e in validate_project_config(config))
+    assert not validate.is_valid(config)
+
+
+def test_smoke_config_missing_or_changed_blocks_start(pilot, monkeypatch):
+    api, _, run = pilot
+    config = project()
+    entry = config["repositories"][0]
+    original = entry.pop("smoke_command")
+    install(api, config)
+    monkeypatch.setattr(worker, "_smoke", lambda *a: pytest.fail("ran unapproved command"))
+    assert run("run", "--claim")[0] == 0
+    code, _, err = run("execute")
+    assert code and "smoke_command" in err
+    entry["smoke_command"] = original
+    install(api, config)
+
+    def change_after_preview(action):
+        entry["smoke_command"] = ["python", "other.py"]
+        install(api, config)
+
+    monkeypatch.setattr(s, "_approve", change_after_preview)
+    code, _, err = run("execute", "--confirm")
+    assert code and "Smoke command changed" in err

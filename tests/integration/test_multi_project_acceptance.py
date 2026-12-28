@@ -41,6 +41,7 @@ def assign(engine, project, worker="first", number=1, session=None):
         agent_id=worker,
         session_id=session or f"{project}-{worker}",
         points=3,
+        acceptance_criteria=["review"],
         actor_id=f"lead-{project}",
     )
 
@@ -197,13 +198,18 @@ def test_host_outage_stop_and_handoff(engine, tmp_path, caplog):
         "completed": ["mock step"],
         "remaining": ["finish"],
         "changed_files": ["demo.txt"],
-        "tests_run": [],
+        "tests_run": [{"command": "test", "result": "passed"}],
     }
     with pytest.raises(PolicyViolation):
         engine.handoff(task.assignment_id, checkpoint_pushed=False, **evidence)
     assert engine.get_active_leases_for_account("shared") == [lease]
     report = engine.handoff(task.assignment_id, checkpoint_pushed=True, **evidence)
     assert report.from_session_id == task.session_id
+    assert engine.get_active_leases_for_account("shared") == [lease]
+    engine.confirm_handoff(
+        report.handoff_id, actor_id="lead-alpha", stopped_session=task.session_id,
+        checkpoint=report.checkpoint_commit,
+    )
     assert not engine.get_active_leases_for_account("shared")
     with pytest.raises(PolicyViolation):
         engine.reassign_after_handoff(

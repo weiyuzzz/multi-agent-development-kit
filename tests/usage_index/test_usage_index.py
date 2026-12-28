@@ -274,6 +274,7 @@ def test_replay_uses_existing_engine_events(tmp_path):
         issue_ref="demo/app#1",
         agent_id="worker",
         session_id="session",
+        acceptance_criteria=["review"],
         points=1,
         actor_id="leader",
     )
@@ -300,6 +301,8 @@ def test_replay_uses_existing_engine_events(tmp_path):
         "base": "main",
         "pr_url": assignment.pr_url,
         "changed_files": ["file"],
+        "remaining": [], "blockers": [],
+        "acceptance_checklist": [{"id": "ac-1", "description": "review", "passes": True}],
         "completed": ["done"],
         "tests_run": [{"command": "test", "result": "passed"}],
     }

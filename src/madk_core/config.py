@@ -64,6 +64,13 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
                 errors.append(f"repositories[{index}].full_name is duplicated: {full_name}")
             else:
                 seen_repositories.add(full_name)
+            if isinstance(repo, dict) and "smoke_command" in repo:
+                argv = repo["smoke_command"]
+                if not isinstance(argv, list) or not argv or not all(
+                    isinstance(arg, str) and arg.strip() and not set("\0\r\n").intersection(arg)
+                    for arg in argv
+                ):
+                    errors.append(f"repositories[{index}].smoke_command needs nonempty argv strings")
     policies = data.get("policies")
     if not isinstance(policies, dict):
         errors.append("policies must be an object")

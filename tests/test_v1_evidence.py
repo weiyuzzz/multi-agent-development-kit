@@ -18,6 +18,7 @@ def task(engine, project, number):
         agent_id=f"worker-{project}",
         session_id=f"session-{project}",
         points=3,
+        acceptance_criteria=["review"],
         actor_id=f"leader-{project}",
     )
 
@@ -79,7 +80,7 @@ def test_parallel_leases_survive_offline_index_unknown_and_suspension(tmp_path):
 
     engine.request_account_suspension("shared")
     assert engine.accounts["shared"].status == AccountStatus.SUSPENDING
-    engine.handoff(
+    report = engine.handoff(
         active["beta"].assignment_id,
         actor_id="worker-beta",
         checkpoint_commit="b" * 40,
@@ -87,7 +88,11 @@ def test_parallel_leases_survive_offline_index_unknown_and_suspension(tmp_path):
         completed=["synthetic change"],
         remaining=["review"],
         changed_files=["demo"],
-        tests_run=[],
+        tests_run=[{"command": "test", "result": "passed"}],
+    )
+    engine.confirm_handoff(
+        report.handoff_id, actor_id="leader-beta", stopped_session=report.from_session_id,
+        checkpoint=report.checkpoint_commit,
     )
     with pytest.raises(PolicyViolation):
         engine.finalize_account_suspension("shared")

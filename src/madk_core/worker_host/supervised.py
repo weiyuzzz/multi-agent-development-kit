@@ -184,6 +184,7 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
     recheck()
     require(worker._checklist(folder, packet) == checklist, "Acceptance checklist changed during tests")
     require(changes == _changes(root, work, packet), "Tested files changed")
+    require(all(row["passes"] for row in checklist), "Review acceptance.json passes before delivery")
     approved = {}
     for name, digest in changes.items():
         data = (work / name).read_bytes()
@@ -206,6 +207,11 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
     for name, blobs in approved.items():
         require(_git(root, "rev-parse", commit + ":" + name) in blobs, "Commit content changed")
     evidence.append(("git diff --check " + head + " HEAD", "passed"))
+    for command in packet["tests"]:
+        if command.startswith("git diff --check origin/"):
+            # recheck pins the default branch to head before and after this commit.
+            _git(root, "diff", "--check", head + "...HEAD")
+            evidence.append((command, "passed"))
     submit = SimpleNamespace(
         command="submit",
         session=session,
@@ -408,6 +414,7 @@ def stage(adapter, credential, args, *, paired=None):
             if field in packet:
                 preview[field] = packet[field]
         if execute:
+            preview["smoke_command"] = worker._smoke_command(adapter, repo, base)
             require(not folder.exists(), "Existing session. Inspect before recovery.")
         else:
             head = _read(folder / "context.json")["checkpoint"]
@@ -459,7 +466,6 @@ def stage(adapter, credential, args, *, paired=None):
             paired(preview, packet, root, work)
         if execute:
             check_claim()
-            folder.mkdir(mode=0o700, parents=True)
             start = SimpleNamespace(
                 session=session,
                 device=args.device,
@@ -468,8 +474,10 @@ def stage(adapter, credential, args, *, paired=None):
                 previous_stopped=False,
                 workspace=None,
                 expected_packet=packet,
+                expected_smoke=preview["smoke_command"],
             )
-            head = worker._start(start, folder)["head"]
+            started = worker._start(start, folder)
+            head = started["head"]
             recheck()
             initial = _tree(root, checkout=True)
             shutil.copytree(root, work, symlinks=True, ignore=shutil.ignore_patterns(".git"))
@@ -494,6 +502,7 @@ def stage(adapter, credential, args, *, paired=None):
             result = dict(
                 result,
                 status="local_changes_ready_for_review",
+                smoke=started["smoke"],
                 workspace=str(work),
                 checklist_path=str(folder / "acceptance.json"),
             )

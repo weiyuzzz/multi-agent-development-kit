@@ -52,6 +52,7 @@ class ProtocolEngineTests(unittest.TestCase):
             agent_id=agent,
             session_id=session,
             points=points,
+            acceptance_criteria=["review"],
             actor_id="leader-a",
         )
 
@@ -141,6 +142,8 @@ class ProtocolEngineTests(unittest.TestCase):
             "checkpoint_commit": "a" * 40,
             "pr_url": task.pr_url,
             "changed_files": ["file"],
+            "remaining": [], "blockers": [],
+            "acceptance_checklist": [{"id": "ac-1", "description": "review", "passes": True}],
             "completed": ["done"],
             "tests_run": [{"command": "pytest", "result": "passed"}],
         }
@@ -247,7 +250,7 @@ class ProtocolEngineTests(unittest.TestCase):
             "completed": ["CLI"],
             "remaining": ["Output"],
             "changed_files": ["cli.py"],
-            "tests_run": [],
+            "tests_run": [{"command": "test", "result": "passed"}],
         }
         with self.assertRaises(PolicyViolation):
             self.engine.handoff(task.assignment_id, passed_ids=("ac-3",), **evidence)
@@ -267,7 +270,7 @@ class ProtocolEngineTests(unittest.TestCase):
                 completed=["schema"],
                 remaining=["API"],
                 changed_files=["src/schema.py"],
-                tests_run=[],
+                tests_run=[{"command": "test", "result": "passed"}],
             )
         report = self.engine.handoff(
             assignment.assignment_id,
@@ -284,6 +287,16 @@ class ProtocolEngineTests(unittest.TestCase):
         self.assertEqual(report.next_steps, ["Run integration tests"])
         self.assertEqual(report.known_pitfalls, ["Use a separate checkout"])
         self.assertTrue(report.checkpoint_pushed)
+        self.assertEqual(self.engine.get_leases_for_account("acct-codex-a")[0].status.value, "held")
+        for actor, sha in [("worker-a", report.checkpoint_commit), ("leader-agent", "wrong")]:
+            with self.assertRaises(PolicyViolation):
+                self.engine.confirm_handoff(
+                    report.handoff_id, actor_id=actor, stopped_session="session-a1", checkpoint=sha,
+                )
+        self.engine.confirm_handoff(
+            report.handoff_id, actor_id="leader-agent", stopped_session="session-a1",
+            checkpoint=report.checkpoint_commit,
+        )
         self.assertEqual(self.engine.get_assignment(assignment.assignment_id).status, AssignmentStatus.HANDED_OFF)
         self.assertEqual(self.engine.get_leases_for_account("acct-codex-a")[0].status.value, "released")
 
@@ -294,7 +307,7 @@ class ProtocolEngineTests(unittest.TestCase):
         self.assertEqual(self.engine.memberships[("project-a", "agent-a")].status, MembershipStatus.RETIRING)
         with self.assertRaises(PolicyViolation):
             self.engine.remove_member("project-a", "agent-a", actor_id="web-admin")
-        self.engine.handoff(
+        report = self.engine.handoff(
             assignment.assignment_id,
             actor_id="worker-a",
             checkpoint_commit="abc1234567890",
@@ -302,7 +315,11 @@ class ProtocolEngineTests(unittest.TestCase):
             completed=["partial implementation"],
             remaining=["finish API"],
             changed_files=["api.py"],
-            tests_run=[],
+            tests_run=[{"command": "test", "result": "passed"}],
+        )
+        self.engine.confirm_handoff(
+            report.handoff_id, actor_id="leader-agent", stopped_session=report.from_session_id,
+            checkpoint=report.checkpoint_commit,
         )
         self.engine.remove_member("project-a", "agent-a", actor_id="web-admin")
         self.assertEqual(self.engine.memberships[("project-a", "agent-a")].status, MembershipStatus.REMOVED)
@@ -335,7 +352,7 @@ class ProtocolEngineTests(unittest.TestCase):
         self.assertEqual(self.engine.accounts["acct-codex-a"].status, AccountStatus.SUSPENDING)
         with self.assertRaises(PolicyViolation):
             self.engine.finalize_account_suspension("acct-codex-a")
-        self.engine.handoff(
+        report = self.engine.handoff(
             assignment_a.assignment_id,
             actor_id="worker-a",
             checkpoint_commit="abc1234567890",
@@ -343,11 +360,15 @@ class ProtocolEngineTests(unittest.TestCase):
             completed=["partial A"],
             remaining=["remaining A"],
             changed_files=["a.py"],
-            tests_run=[],
+            tests_run=[{"command": "test", "result": "passed"}],
+        )
+        self.engine.confirm_handoff(
+            report.handoff_id, actor_id="leader-agent", stopped_session=report.from_session_id,
+            checkpoint=report.checkpoint_commit,
         )
         with self.assertRaises(PolicyViolation):
             self.engine.finalize_account_suspension("acct-codex-a")
-        self.engine.handoff(
+        report = self.engine.handoff(
             assignment_b.assignment_id,
             actor_id="worker-b",
             checkpoint_commit="def1234567890",
@@ -355,7 +376,11 @@ class ProtocolEngineTests(unittest.TestCase):
             completed=["partial B"],
             remaining=["remaining B"],
             changed_files=["b.py"],
-            tests_run=[],
+            tests_run=[{"command": "test", "result": "passed"}],
+        )
+        self.engine.confirm_handoff(
+            report.handoff_id, actor_id="leader-b", stopped_session=report.from_session_id,
+            checkpoint=report.checkpoint_commit,
         )
         self.engine.finalize_account_suspension("acct-codex-a")
         self.assertEqual(self.engine.accounts["acct-codex-a"].status, AccountStatus.SUSPENDED)

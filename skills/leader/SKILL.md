@@ -93,7 +93,8 @@ timeout or quota loss never proves stoppage.
 
 Use [supervised delivery](../../docs/WORKER-QUICKSTART.md#leader-verification-and-release).
 Independently verify the report, stopped session and full checkpoint before
-release. Review acceptance, actual tests, regressions, risk and blockers.
+release. Check the [four release conditions](../../docs/CORE-PROTOCOL.md#start-and-release-checks)
+against the remote SHA, test output, report and every criterion. Review regressions and risks.
 Require quality gates and explicit user approval of the target version to
 merge MADK. Queue rework without preemption. Prefer the original Worker.
 
