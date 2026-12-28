@@ -190,8 +190,28 @@ def require_clean(report, packet, *, transfer=False):
 
 
 def predecessor(history, created):
-    """An Issue starts once. Only a same-branch handoff opens another attempt."""
+    """Validate same-branch transfers and explicitly linked, reviewed rework."""
+    # Previously rejected deliveries remain immutable. Only a reviewed new
+    # attempt may start a fresh chain. The adapter validates release and review.
+    following = None
+    while len(history) >= 2 and history[1]["event_type"] == "assignment.delivered":
+        old, delivered = history[:2]
+        following = history[2] if len(history) > 2 else created
+        if not (
+            old["event_type"] == following["event_type"] == "assignment.created"
+            and old["aggregate_id"] == delivered["aggregate_id"]
+            == following["payload"].get("rework_of") != following["aggregate_id"]
+            and old["payload"]["branch"] != following["payload"]["branch"]
+            and old["project_id"] == delivered["project_id"] == following["project_id"]
+            and old["payload"].get("baseline") == following["payload"].get("baseline")
+            and old["payload"].get("baseline")
+            and old["actor_id"] == following["actor_id"]
+        ):
+            raise ConflictError("Expected a reviewed rework assignment")
+        history = history[2:]
     if not history:
+        if created["payload"].get("rework_of") and following is None:
+            raise ConflictError("Missing rejected attempt")
         return None
     if len(history) % 2:
         raise ConflictError("An Active assignment requires a completed handoff before replacement")

@@ -5,8 +5,9 @@
   "additionalProperties": false,
   "required": ["schema_version", "session", "packet_sha256", "checkpoint", "changes"],
   "properties": {
-    "schema_version": {"enum": ["1.0", "1.1"]},
+    "schema_version": {"enum": ["1.0", "1.1", "1.2"]},
     "recovery": {"const": "operator_verified"},
+    "goal_sha256": {"$ref": "#/$defs/digest"},
     "events_sha256": {"$ref": "#/$defs/digest"},
     "session": {"type": "string", "pattern": "^auto-[a-f0-9]{32}$"},
     "packet_sha256": {"$ref": "#/$defs/digest"},
@@ -17,6 +18,11 @@
       "additionalProperties": {"$ref": "#/$defs/digest"}
     }
   },
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": "1.2"}}},
+    "then": {"required": ["goal_sha256"]},
+    "else": {"properties": {"goal_sha256": false}}
+  }],
   "if": {"properties": {"schema_version": {"const": "1.1"}}},
   "then": {"required": ["recovery", "events_sha256"]},
   "else": {"properties": {"recovery": false, "events_sha256": false}},

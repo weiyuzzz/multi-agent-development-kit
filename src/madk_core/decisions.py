@@ -107,6 +107,10 @@ def gate(project, packet, events, registry=None, *, starting=False, _projection=
     policies = project["policies"]
     plan = policies.get("dispatch")
     result = check_dispatch(plan, packet, events)
+    if "rework_of" in packet:
+        from .lifecycle import check_attempt
+        require("lifecycle" in policies, "unmanaged rework")
+        check_attempt(project, packet, events)
     if starting:
         require(
             any(
@@ -282,11 +286,15 @@ def recommend(project, events, registry, workers):
             row["reason"] = "conflict"
         elif not fit(i, set()):
             row["reason"] = "capacity"
+    automation = policies.get("lifecycle", {})
     for i, w in selected.values():
         report["items"][i].update(
             worker=w,
             priority=tasks[i]["priority"],
             unlocks=unlocks[i],
-            manual_review=bool(tasks[i]["depends"]) or heartbeats[w] is None,
+            manual_review=heartbeats[w] is None or bool(tasks[i]["depends"]) and (
+                automation.get("mode") not in ("supervised", "auto_dispatch")
+                or i not in automation["tasks"]
+            ),
         )
     return report

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local Codex Goal binding or completed result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "thread", "binding"],
+  "properties": {
+    "version": {"const": 1},
+    "thread": {"type": "string", "minLength": 1},
+    "binding": {"$ref": "#/$defs/sha"},
+    "response": {"$ref": "#/$defs/sha"},
+    "status": {"const": "complete"},
+    "tokens": {"type": "integer", "minimum": 0},
+    "turns": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  },
+  "oneOf": [{"maxProperties": 3}, {"required": ["status", "tokens", "turns", "response"]}],
+  "$defs": {"sha": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+}

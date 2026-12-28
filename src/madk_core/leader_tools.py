@@ -11,6 +11,12 @@ from .planning import require
 
 
 def add_commands(actions):
+    prepare = actions.add_parser("prepare", allow_abbrev=False)
+    prepare.set_defaults(leader_report=True)
+    prepare.add_argument("--project", required=True, type=Path)
+    prepare.add_argument("--bindings", required=True, type=Path)
+    prepare.add_argument("--planning", default=Path(".planning"), type=Path)
+    prepare.add_argument("--output", required=True, type=Path)
     for name in ("status", "plan", "gsd", "goal", "record"):
         p = actions.add_parser(name, allow_abbrev=False)
         p.set_defaults(leader_report=True)
@@ -147,6 +153,14 @@ def run(args):
     try:
         config = load_document(args.project)
         require(not validate_project_config(config), "invalid project")
+        if args.action == "prepare":
+            from .gsd_sync import prepare
+            proposal = prepare(config, args.planning, load_document(args.bindings))
+            require(args.output.suffix == ".json", "use a new JSON file")
+            with args.output.open("x", encoding="utf8") as out:
+                json.dump(proposal, out, ensure_ascii=False, indent=2)
+            print(json.dumps({"proposal_only": True, "execution_authorized": False}))
+            return 0
         policies = config["policies"]
         require("outcome_control" in policies, "approved baseline required")
         report = project_state(policies)

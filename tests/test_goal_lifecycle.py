@@ -1,0 +1,644 @@
+"""Offline supervised lifecycle. No credentials, models or devices are contacted."""
+
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from jsonschema import Draft202012Validator
+from test_delivery import Client
+from test_github_adapter import BUSINESS_REPOSITORY as REPO
+from test_github_adapter import CHECKPOINT_SHA as SHA
+from test_github_adapter import LEADER_CREDENTIAL as LEADER
+from test_github_adapter import PROJECT_REPOSITORY as PROJECT
+from test_github_adapter import WORKER_CREDENTIAL as WORKER
+from test_github_adapter import handoff_report
+from test_leader_outcomes import A, B, setup
+from test_outcome_context import install
+from test_supervised import pilot  # noqa: F401
+from test_worker import fixture  # noqa: F401
+
+from madk_core import leader_host as host
+from madk_core.cli import main
+from madk_core.codex_session import goals
+from madk_core.delivery import pr_text
+from madk_core.errors import NotFoundError, PolicyViolation
+from madk_core.github_adapter import GitHubProjectAdapter
+from madk_core.models import acceptance_checklist
+from madk_core.worker_host.claim import _candidate
+
+
+class Remote(Client):
+    def __init__(self):
+        super().__init__()
+        self.refs = {"main": "b" * 40}
+        self.ci = "success"
+
+    def get_json(self, path, *, params=None):
+        if path == f"/repos/{PROJECT}/commits/HEAD":
+            return {"sha": f"{self.put_count:040x}"}
+        if path.startswith(f"/repos/{REPO}/git/ref/heads/"):
+            branch = path.split("/heads/")[1]
+            if branch not in self.refs:
+                raise NotFoundError(branch)
+            return {
+                "ref": "refs/heads/" + branch,
+                "object": {"type": "commit", "sha": self.refs[branch]},
+            }
+        if path.endswith("/check-runs"):
+            return {"total_count": 0, "check_runs": []}
+        if path.endswith("/status"):
+            return {"total_count": 1, "sha": SHA, "state": self.ci}
+        if "/issues/99" in path:
+            response = super().get_json(path.replace("/issues/99", "/issues/12"), params=params)
+            return dict(response, number=99) if path.endswith("/99") else response
+        return super().get_json(path, params=params)
+
+    def post_json(self, path, payload):
+        if path.endswith("/git/refs"):
+            name = payload["ref"].split("/heads/")[1]
+            assert name not in self.refs
+            self.refs[name] = payload["sha"]
+            return {}
+        return super().post_json(path.replace("/issues/99", "/issues/12"), payload)
+
+
+def validate(name, obj):
+    file = Path(__file__).parents[1] / "schemas" / (name + ".schema.json")
+    Draft202012Validator(json.loads(file.read_text())).validate(obj)
+
+
+@pytest.fixture
+def managed(tmp_path, monkeypatch):
+    cfg, control = setup()
+    cfg["repositories"][0]["smoke_command"] = ["python", "init"]
+    control["tasks"][B]["depends"] = [A]
+    cfg["policies"]["lifecycle"] = {
+        "mode": "auto_dispatch",
+        "baseline": "b1",
+        "feedback": {},
+        "tasks": {i: {"tests": ["python -m pytest -q"], "read_first": []} for i in (A, B)},
+    }
+    validate("project", cfg)
+    (tmp_path / "STATE.md").write_text("milestone: v1\nKeep this\n")
+    (tmp_path / "ROADMAP.md").write_text("### Phase 1: Demo\nRequirements: AC-0, AC-1\n")
+    (tmp_path / "REQUIREMENTS.md").write_text(
+        "".join(
+            f"- [ ] **{c['id']}**: {c['title']}\n"
+            for row in control["tasks"].values()
+            for c in row["criteria"]
+        )
+    )
+    client = Remote()
+    install(client, cfg)
+    adapter = GitHubProjectAdapter(client, PROJECT)
+    args = SimpleNamespace(
+        planning=tmp_path,
+        state_dir=tmp_path / "host",
+        device="leader-a",
+        baseline="b1",
+        apply=True,
+        codex_goal=False,
+        timeout=60,
+        heartbeat_dir=tmp_path,
+        quota_snapshot=tmp_path,
+        approve_assignment=None,
+        project_repository=PROJECT,
+    )
+
+    def quota(rows, agents, directory):
+        for row in rows:
+            row["quota"] = {"state": "known", "remaining_percent": 85}
+
+    monkeypatch.setattr(host, "_attach_quota_snapshot", quota)
+    monkeypatch.setattr(
+        host, "observation", lambda *a: {"availability": "online", "freshness": "fresh"}
+    )
+    return adapter, args
+
+
+def submit(adapter, packet, sid):
+    key = packet["assignment_id"]
+    adapter.register_session(sid, actor_credential=WORKER)
+    report = handoff_report()
+    for field in ("handoff_id", "quota_observation_id", "created_at", "checkpoint_pushed"):
+        del report[field]
+    report.update(
+        assignment_id=key,
+        branch=packet["branch"],
+        from_session_id=sid,
+        remaining=[],
+        blockers=[],
+        acceptance_checklist=acceptance_checklist(packet, ["ac-1"]),
+    )
+    title, body = pr_text(report)
+    client = adapter.client
+    client.branch_name = packet["branch"]
+    url = f"https://github.com/{REPO}/pull/{len(client.refs)}"
+    client.pr = {
+        "title": title,
+        "body": body,
+        "state": "open",
+        "html_url": url,
+        "base": {"ref": "main"},
+        "head": {"sha": SHA, "ref": packet["branch"], "repo": {"full_name": REPO}},
+    }
+    adapter.publish_delivery(report, url, "main", actor_credential=WORKER)
+
+
+def release(adapter, key, sid):
+    adapter.release_delivery(key, actor_credential=LEADER, stopped_session=sid, checkpoint=SHA)
+
+
+def test_reject_rework_accept_unlock(managed):
+    adapter, args = managed
+    identity = adapter.check_identity(WORKER, "worker-a")
+    prior = None
+    for index, result in enumerate(("rejected", "accepted")):
+        receipt = host.cycle(adapter, LEADER, args)
+        key = receipt["assignment_id"]
+        assert receipt["published"] and receipt["issue"] == A
+        assert not host.cycle(adapter, LEADER, args)["published"]
+        status, packet, _ = _candidate(adapter, identity)
+        assert status == "would_claim"
+        validate("assignment-packet", packet)
+        if index:
+            assert packet["rework_of"] == prior and key != prior
+        sid = f"session-{index}"
+        submit(adapter, packet, sid)
+        assert host.cycle(adapter, LEADER, args)["status"] == "awaiting_review"
+        args.assignment_id, args.checkpoint, args.spent = key, SHA, 3
+        args.feedback = "" if index else "Fix the missing validation"
+        args.decision = [["AC-0", result, "ci", f"review-{index}"]]
+        with pytest.raises(PolicyViolation, match="release"):
+            host.decide(adapter, LEADER, args)
+        release(adapter, key, sid)
+        if index:
+            with pytest.raises(PolicyViolation, match="merge"):
+                host.decide(adapter, LEADER, args)
+            adapter.client.pr.update(state="closed", merged_at="now", merged=True)
+            adapter.client.ci = "failure"
+            with pytest.raises(PolicyViolation, match="CI"):
+                host.decide(adapter, LEADER, args)
+            adapter.client.ci = "success"
+        note = host.decide(adapter, LEADER, args)
+        assert note["status"] == ("accepted" if index else "rework")
+        writes = adapter.client.put_count
+        assert host.decide(adapter, LEADER, args) == note
+        assert adapter.client.put_count == writes
+        validate("project", adapter.load_project_config())
+        prior = key
+    assert "[x] **AC-0**" in (args.planning / "REQUIREMENTS.md").read_text()
+    assert "Keep this" in (args.planning / "STATE.md").read_text(encoding="utf8")
+    assert host.cycle(adapter, LEADER, args)["issue"] == B
+    status, packet, _ = _candidate(adapter, identity)
+    assert status == "would_claim" and packet["dependencies"] == [A]
+
+
+def test_repair_after_lost_comment(managed):
+    from madk_core.github_client import GitHubApiError
+
+    adapter, args = managed
+    adapter.client.fail_next_comment = True
+    with pytest.raises(GitHubApiError):
+        host.cycle(adapter, LEADER, args)
+    (first,) = adapter.read_events()
+    receipt = host.cycle(adapter, LEADER, args)
+    assert receipt["assignment_id"] == first["aggregate_id"]
+    assert receipt["published"] and len(adapter.read_events()) == 1
+    assert len(adapter.client.comments) == 1
+
+
+def test_cli_read_only_then_confirm(managed, monkeypatch, capsys):
+    adapter, args = managed
+    monkeypatch.setattr(host.worker, "GhClient", lambda: adapter.client)
+    monkeypatch.setattr(host.worker, "device_secret", lambda *a: LEADER)
+    cfg = adapter.load_project_config()
+    cfg["policies"]["lifecycle"]["mode"] = "supervised"
+    install(adapter.client, cfg)
+    argv = [
+        "leader",
+        "cycle",
+        "--device",
+        args.device,
+        "--project-repository",
+        PROJECT,
+        "--state-dir",
+        str(args.state_dir),
+        "--planning",
+        str(args.planning),
+        "--baseline",
+        args.baseline,
+        "--heartbeat-dir",
+        ".",
+        "--quota-snapshot",
+        ".",
+    ]
+    assert main(argv) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert not preview["published"] and not adapter.client.put_count
+    assert main(argv + ["--apply"]) == 2
+    assert len(adapter.client.refs) == 1
+    assert main(argv + ["--apply", "--approve-assignment", preview["approval"]]) == 0
+    assert len(adapter.read_events()) == 1
+
+
+def test_paused_stale_or_changed_plan(managed, monkeypatch):
+    adapter, args = managed
+    config = adapter.load_project_config()
+    config["policies"]["dispatch"]["paused"] = True
+    install(adapter.client, config)
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    config["policies"]["dispatch"]["paused"] = False
+    install(adapter.client, config)
+    monkeypatch.setattr(host, "observation", lambda *args: None)
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    (args.planning / "REQUIREMENTS.md").write_text("- [ ] AC-0: Changed\n")
+    with pytest.raises(PolicyViolation, match="GSD"):
+        host.cycle(adapter, LEADER, args)
+    assert not adapter.read_events()
+
+
+class Server:
+    def __init__(self):
+        self.calls = []
+        self.status = "active"
+
+    def call(self, method, params):
+        self.calls.append(method)
+        if method in ("thread/start", "thread/resume"):
+            self.cwd = params["cwd"]
+            return {"thread": {"id": "t", "cwd": self.cwd}}
+        if method == "thread/goal/get" and not hasattr(self, "objective"):
+            return {"goal": None}
+        if method == "thread/goal/set":
+            self.objective = params["objective"]
+        if method in ("thread/goal/get", "thread/goal/set"):
+            return {
+                "goal": {
+                    "objective": self.objective,
+                    "status": self.status,
+                    "threadId": "t",
+                    "tokensUsed": 37,
+                }
+            }
+        if method == "thread/read":
+            turns = []
+            if self.status == "complete":
+                turns = [
+                    {
+                        "id": str(i),
+                        "status": "completed",
+                        "items": [
+                            {
+                                "type": "agentMessage",
+                                "text": getattr(self, "reply", '{"proceed":true}'),
+                            }
+                        ],
+                    }
+                    for i in range(2)
+                ]
+            return {
+                "thread": {"id": "t", "cwd": self.cwd, "status": {"type": "idle"}, "turns": turns}
+            }
+        assert method == "turn/start"
+        self.status = "complete"
+        return {}
+
+
+@pytest.fixture
+def server(monkeypatch):
+    stub = Server()
+
+    @contextmanager
+    def connect(*a, **kw):
+        yield stub
+
+    monkeypatch.setattr(goals, "connect", connect)
+    monkeypatch.setattr(goals.time, "sleep", lambda _: None)
+    return stub
+
+
+def test_goal_reconnect_and_binding(tmp_path, server):
+    def run(**kw):
+        return goals.run_goal(tmp_path, tmp_path, "one", "test", 20, lambda: None, **kw)
+
+    assert run()["proceed"]
+    assert run(resume=True)["proceed"]
+    assert server.calls.count("turn/start") == server.calls.count("thread/goal/set") == 1
+    receipt = json.loads((tmp_path / "goal-result.json").read_text())
+    validate("goal-receipt", receipt)
+    validate("goal-receipt", json.loads((tmp_path / "goal.json").read_text()))
+    assert receipt["turns"] == ["0", "1"] and receipt["tokens"] == 37
+    server.objective = "edited"
+    with pytest.raises(PolicyViolation, match="changed"):
+        run(resume=True)
+
+
+@pytest.mark.parametrize("status", ["blocked", "paused", "budgetLimited", "usageLimited"])
+def test_goal_hold_stops_dispatch(managed, server, status):
+    adapter, args = managed
+    server.status = status
+    args.codex_goal = True
+    with pytest.raises(PolicyViolation, match="held"):
+        host.cycle(adapter, LEADER, args)
+    assert not adapter.read_events()
+
+
+def goal_project():
+    cfg, _ = setup()
+    cfg["policies"]["lifecycle"] = {
+        "mode": "supervised",
+        "baseline": "b1",
+        "feedback": {},
+        "tasks": {A: {"tests": ["python -m pytest -q"], "read_first": []}},
+    }
+    return cfg
+
+
+@pytest.mark.parametrize("fixture", [goal_project()], indirect=True)
+def test_worker_goal_delivers_only_after_approval(pilot, server):  # noqa: F811
+    api, approvals, run = pilot
+    server.reply = json.dumps(
+        {"files": [{"path": "tests/test_api.py", "content": "def test_ok(): assert True\n"}]}
+    )
+    assert run("run", "--claim")[0] == 0
+    assert run("execute", "--codex-goal")[0] == 0
+    assert not server.calls
+    code, rows, err = run("execute", "--codex-goal", "--confirm")
+    assert code == 0, err
+    assert "AC-0" in server.objective
+    checklist = Path(rows[-1]["checklist_path"])
+    assert not api.pulls and approvals == ["execute"]
+    data = json.loads(checklist.read_text())
+    assert not data[0]["passes"]
+    data[0]["passes"] = True
+    checklist.write_text(json.dumps(data))
+    folder = checklist.parent
+    schema = Path(__file__).parents[1] / "docs/worker-execution.schema.json"
+    Draft202012Validator(json.loads(schema.read_text())).validate(
+        json.loads((folder / "execution.json").read_text())
+    )
+    receipt = folder / "goal-result.json"
+    before = receipt.read_text()
+    receipt.write_text(json.dumps(dict(json.loads(before), tokens=1)))
+    assert run("deliver")[0] != 0
+    receipt.write_text(before)
+    code, rows, err = run("deliver", "--confirm")
+    assert code == 0, err
+    assert rows[0]["turn_tokens"] == 37 and approvals == ["execute", "deliver"]
+    assert rows[-1]["delivery"]["delivery_persisted"] and not rows[-1]["lease_released"]
+
+
+def test_pause_before_branch(managed, server, monkeypatch):
+    adapter, args = managed
+    args.codex_goal = True
+    original = server.call
+
+    def pause(method, params):
+        response = original(method, params)
+        if method == "turn/start":
+            config = adapter.load_project_config()
+            config["policies"]["dispatch"]["paused"] = True
+            install(adapter.client, config)
+        return response
+
+    monkeypatch.setattr(server, "call", pause)
+    with pytest.raises(PolicyViolation, match="replan"):
+        host.cycle(adapter, LEADER, args)
+    assert len(adapter.client.refs) == 1 and not adapter.read_events()
+
+
+def test_replay_concurrent_review(managed, monkeypatch):
+    adapter, args = managed
+    key = host.cycle(adapter, LEADER, args)["assignment_id"]
+    packet = adapter.get_assignment_packet(A, key)
+    submit(adapter, packet, "sid")
+    release(adapter, key, "sid")
+    args.assignment_id, args.checkpoint, args.spent = key, SHA, 1
+    args.feedback = "Fix the missing validation"
+    args.decision = [["AC-0", "rejected", "ci", "check1"]]
+    put = adapter.client.put_contents
+
+    def lost(*a, **kw):
+        put(*a, **kw)
+        raise OSError("lost reply")
+
+    monkeypatch.setattr(adapter.client, "put_contents", lost)
+    with pytest.raises(OSError, match="lost reply"):
+        host.decide(adapter, LEADER, args)
+    assert host.decide(adapter, LEADER, args)["status"] == "rework"
+    args.feedback = "different"
+    with pytest.raises(PolicyViolation, match="conflicting"):
+        host.decide(adapter, LEADER, args)
+
+
+def test_prepare_from_gsd_is_paused_and_not_credited(tmp_path):
+    root = Path(__file__).parents[1]
+    bindings = root / "examples/leader/lifecycle.json"
+    validate("lifecycle-plan", json.loads(bindings.read_text()))
+    out = tmp_path / "proposal.json"
+    argv = [
+        "leader",
+        "prepare",
+        "--project",
+        str(root / "examples/leader/project.json"),
+        "--bindings",
+        str(bindings),
+        "--planning",
+        str(root / ".planning"),
+        "--output",
+        str(out),
+    ]
+    assert main(argv) == 0
+    cfg = json.loads(out.read_text())
+    validate("project", cfg)
+    assert cfg["policies"]["lifecycle"]["mode"] == "manual"
+    assert cfg["policies"]["dispatch"]["paused"]
+    assert host.project_state(cfg["policies"])["accepted"] == 0
+    assert main(argv) == 2
+
+
+def test_goal_consents_once_and_never_overrides_quota(managed, server, monkeypatch):
+    adapter, args = managed
+    args.codex_goal = True
+    args.apply = False
+    assert host.cycle(adapter, LEADER, args)["status"] == "dispatch"
+    assert not server.calls
+    args.apply = True
+    assert host.cycle(adapter, LEADER, args)["published"]
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    assert server.calls.count("thread/goal/set") == 1
+    assert server.calls.count("turn/start") == 1
+
+
+def test_held_repair_cannot_overwrite_branch(managed):
+    adapter, args = managed
+    args.apply = False
+    name = host.cycle(adapter, LEADER, args)["packet"]["branch"]
+    adapter.client.refs[name] = "d" * 40
+    args.apply = True
+    with pytest.raises(PolicyViolation, match="branch drift"):
+        host.cycle(adapter, LEADER, args)
+    assert adapter.client.refs[name] == "d" * 40 and not adapter.read_events()
+
+
+def test_long_running_leader_lock(managed):
+    from madk_core.worker_host.store import HostAlreadyRunning, StateStore
+
+    adapter, args = managed
+    args.action = "cycle"
+    args.rounds, args.interval = 1, 60
+    with (
+        StateStore(args.state_dir).host_lock(PROJECT, args.device),
+        pytest.raises(HostAlreadyRunning),
+    ):
+        host.run(adapter, LEADER, args)
+    assert not adapter.read_events()
+
+
+def test_gsd_does_not_erase_unrelated_content(managed):
+    adapter, args = managed
+    roadmap = args.planning / "ROADMAP.md"
+    roadmap.write_bytes(
+        b"\xef\xbb\xbf"
+        + roadmap.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        + b"Operator note\r\n"
+    )
+    host.cycle(adapter, LEADER, args)
+    first = roadmap.read_bytes()
+    assert b"Operator note\r\n" in first and first.startswith(b"\xef\xbb\xbf")
+    host.cycle(adapter, LEADER, args)
+    assert roadmap.read_bytes() == first
+
+
+def test_review_goal_cannot_approve_or_release(managed, server):
+    adapter, args = managed
+    key = host.cycle(adapter, LEADER, args)["assignment_id"]
+    submit(adapter, adapter.get_assignment_packet(A, key), "sid")
+    writes = adapter.client.put_count
+    args.codex_goal = True
+    server.reply = '{"inspect":["AC-0"]}'
+    result = host.cycle(adapter, LEADER, args)
+    assert result["review"]["approval_required"]
+    assert result["review"]["inspect"] == ["AC-0"]
+    assert not result["review"]["lease_released"]
+    assert adapter.client.put_count == writes
+    assert not adapter.load_project_config()["policies"]["outcome_control"]["batches"]
+
+
+def test_unchanged_approval_is_not_valid_after_worker_change(managed):
+    adapter, args = managed
+    cfg = adapter.load_project_config()
+    cfg["policies"]["lifecycle"]["mode"] = "supervised"
+    install(adapter.client, cfg)
+    args.apply = False
+    args.approve_assignment = host.cycle(adapter, LEADER, args)["approval"]
+    cfg["policies"]["outcome_control"]["tasks"][A]["workers"] = ["worker-b"]
+    install(adapter.client, cfg)
+    args.apply = True
+    with pytest.raises(PolicyViolation, match="confirm"):
+        host.cycle(adapter, LEADER, args)
+    assert not adapter.read_events()
+
+
+def test_missing_quota_is_not_capacity(managed, monkeypatch):
+    adapter, args = managed
+    monkeypatch.setattr(host, "_attach_quota_snapshot", lambda *a: None)
+    assert not host.cycle(adapter, LEADER, args)["published"]
+    assert not adapter.read_events()
+
+
+def test_goal_resume_after_lost_reply_does_not_repeat_turn(server, tmp_path, monkeypatch):
+    original = server.call
+
+    def lost(method, params):
+        result = original(method, params)
+        if method == "turn/start":
+            raise RuntimeError("lost reply")
+        return result
+
+    monkeypatch.setattr(server, "call", lost)
+    with pytest.raises(RuntimeError, match="lost reply"):
+        goals.run_goal(tmp_path, tmp_path, "goal", "key", 15, lambda: None)
+    assert goals.run_goal(tmp_path, tmp_path, "goal", "key", 15, lambda: None, resume=True)[
+        "proceed"
+    ]
+    assert server.calls.count("turn/start") == 1
+
+
+def test_rework_restores_only_exact_base(managed, monkeypatch):
+    from madk_core.github_client import GitHubFile
+    from madk_core.worker_host.supervised import _revision_files
+
+    adapter, args = managed
+    key = host.cycle(adapter, LEADER, args)["assignment_id"]
+    packet = adapter.get_assignment_packet(A, key)
+    submit(adapter, packet, "session-1")
+    release(adapter, key, "session-1")
+    args.assignment_id, args.checkpoint, args.spent = key, SHA, 2
+    args.feedback = "add coverage"
+    args.decision = [["AC-0", "rejected", "ci", "check-2"]]
+    host.decide(adapter, LEADER, args)
+    retry = host.cycle(adapter, LEADER, args)
+    packet = adapter.get_assignment_packet(A, retry["assignment_id"])
+    client = adapter.client
+    client.files[REPO, "src/api.py"] = GitHubFile("def api(): pass\n", "blob")
+    entry = {"filename": "src/api.py", "status": "modified"}
+    monkeypatch.setattr(
+        client,
+        "get_json",
+        lambda path: {"sha": SHA, "parents": [{"sha": "b" * 40}], "files": [entry]},
+    )
+    assert _revision_files(adapter, packet, REPO, "c" * 40) == (SHA, [])
+    assert _revision_files(adapter, packet, REPO, "b" * 40) == (
+        SHA,
+        [{"path": "src/api.py", "content": "def api(): pass\n"}],
+    )
+    entry["filename"] = "out-of-scope"
+    with pytest.raises(PolicyViolation, match="Reconcile"):
+        _revision_files(adapter, packet, REPO, "b" * 40)
+
+
+def test_review_requires_explicit_rejection_for_feedback(managed):
+    from madk_core.lifecycle import packet_for, project_review
+
+    adapter, _ = managed
+    config = adapter.load_project_config()
+    packet = packet_for(config, A, "worker-a")
+    with pytest.raises(PolicyViolation, match="feedback"):
+        project_review(
+            config,
+            packet,
+            [
+                {
+                    "id": "AC-0",
+                    "sha": SHA,
+                    "evidence": "ci1",
+                    "environment": "ci",
+                    "result": "accepted",
+                }
+            ],
+            1,
+            "  ",
+        )
+
+
+def test_yaml_review_preserves_other_fields_and_comments(managed):
+    import yaml
+
+    from madk_core.lifecycle import packet_for, project_review
+
+    adapter, _ = managed
+    cfg = adapter.load_project_config()
+    original = "# operator note\n" + yaml.safe_dump(cfg, sort_keys=False)
+    first = packet_for(cfg, A, "worker-a")
+    evidence = {"id": "AC-0", "sha": SHA, "evidence": "ci1", "environment": "ci"}
+    rejected = project_review(cfg, first, [dict(evidence, result="rejected")], 2, "Needs tests")
+    after = host._serialize_review("project.yml", original, cfg, rejected, A)
+    assert after.startswith("# operator note\n") and yaml.safe_load(after) == rejected
+    second = packet_for(rejected, A, "worker-a", first["assignment_id"])
+    accepted = project_review(rejected, second, [dict(evidence, result="accepted")], 1, "")
+    final = host._serialize_review("project.yml", after, rejected, accepted, A)
+    assert final.startswith("# operator note\n") and yaml.safe_load(final) == accepted

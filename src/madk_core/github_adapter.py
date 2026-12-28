@@ -998,6 +998,7 @@ class GitHubProjectAdapter:
         *,
         actor_credential: str,
         actor_id: str | None = None,
+        dispatch_check=None,
     ) -> dict[str, Any]:
         _validate_assignment_packet(packet)
         config = self.load_project_config()
@@ -1039,6 +1040,7 @@ class GitHubProjectAdapter:
             payload={
                 "issue_ref": issue_ref,
                 "assignment_type": packet["assignment_type"],
+                **({"rework_of": packet["rework_of"]} if "rework_of" in packet else {}),
                 **({"baseline": config["policies"]["outcome_control"]["baseline"]}
                    if "outcome_control" in config["policies"] else {}),
                 **({"delivery_repository": packet["delivery_repository"]}
@@ -1066,6 +1068,8 @@ class GitHubProjectAdapter:
         plan = config["policies"].get("dispatch")
 
         def check_authority():
+            if dispatch_check:
+                dispatch_check(config)
             if self.load_project_config() != config:
                 raise ConflictError("Project plan changed during dispatch")
             current_actor, current_registry = self._authenticate_actor(actor_credential, actor_id)
@@ -1128,6 +1132,8 @@ class GitHubProjectAdapter:
                 or expected_project is not None and packet["project_id"] != expected_project):
             raise PolicyViolation("Assignment does not belong to this Worker")
         event = self._require_ownership_event("assignment.created", assignment_id, issue_ref)
+        if event["payload"].get("rework_of") != packet.get("rework_of"):
+            raise ConflictError("Rework attempt differs from ownership event")
         if event["payload"].get("delivery_repository") != packet.get("delivery_repository"):
             raise ConflictError("Assignment delivery repository differs from ownership event")
         self._assert_marker_comments_consistent(
@@ -2020,6 +2026,11 @@ def _validate_assignment_packet(packet: dict[str, Any]) -> None:
         value = packet[key]
         if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
             raise PolicyViolation(f"Assignment Packet {key} must be an array of strings")
+    if "rework_of" in packet and not (
+        isinstance(packet["rework_of"], str)
+        and re.fullmatch(r"asg_[a-f0-9]{32}", packet["rework_of"])
+    ):
+        raise PolicyViolation("Invalid rework assignment reference")
     paths = packet.get("read_first", [])
     if not isinstance(paths, list) or any(
         not isinstance(path, str) or not path.strip()

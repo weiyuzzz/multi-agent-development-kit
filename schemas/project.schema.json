@@ -432,6 +432,29 @@
       "type": "object",
       "required": ["max_active_per_worker", "max_reserved_per_worker", "account_usage_index", "max_active_per_account_per_project", "cross_project_active_allowed", "leader_dispatch_mode", "unknown_session_releases_lease"],
       "properties": {
+        "lifecycle": {
+          "type": "object", "additionalProperties": false,
+          "required": ["mode", "baseline", "tasks", "feedback"],
+          "properties": {
+            "mode": {"enum": ["manual", "supervised", "auto_dispatch"]},
+            "baseline": {"type": "string", "minLength": 1},
+            "feedback": {
+              "type": "object", "propertyNames": {"pattern": "^asg_[a-f0-9]{32}$"},
+              "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 1000}
+            },
+            "tasks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object", "additionalProperties": false,
+                "required": ["tests", "read_first"],
+                "properties": {
+                  "tests": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                  "read_first": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+                }
+              }
+            }
+          }
+        },
         "outcome_control": { "$ref": "#/$defs/outcomeControl" },
         "dispatch": { "$ref": "#/$defs/dispatch" },
         "max_active_per_worker": { "const": 1 },

@@ -80,6 +80,12 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
                 validate_plan(policies["dispatch"])
             except PolicyViolation as exc:
                 errors.append(str(exc))
+        if "lifecycle" in policies:
+            from .lifecycle import validate
+            try:
+                validate(policies)
+            except (PolicyViolation, ValueError, TypeError, KeyError, AttributeError):
+                errors.append("Invalid lifecycle policy")
         if "outcome_control" in policies:
             from .control import project_state
             try:

@@ -165,11 +165,45 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _goal_digest(folder):
+    from ..lifecycle import digest
+    return digest([_read(folder / name) for name in ("goal.json", "goal-result.json")])
+
+
+def _revision_files(adapter, packet, repo, head):
+    """Reuse only reviewed text from a direct child of this exact base."""
+    key = packet["rework_of"]
+    batch = next(b for b in adapter.load_project_config()["policies"]["outcome_control"]["batches"]
+                 if b["id"] == "review-" + key)
+    sha = batch["decisions"][0]["sha"]
+    commit = adapter.client.get_json(f"/repos/{repo}/commits/{sha}")
+    require(commit["sha"] == sha, "Wrong rework checkpoint")
+    if [p["sha"] for p in commit["parents"]] != [head]:
+        return sha, []
+    entries = commit["files"]
+    require(0 < len(entries) < 30 and all(e["status"] in ("added", "modified")
+            and e["filename"] in packet["scope"] for e in entries),
+            "Reconcile previous changes before rework")
+    return sha, [
+        {"path": e["filename"],
+         "content": adapter.client.get_contents(repo, e["filename"], ref=sha).content}
+        for e in entries
+    ]
+
+
 def _usage(folder, packet):
     usage = {}
     events = folder / "events.jsonl"
     if events.is_file():
         validate_turn(events, usage=usage)
+    if (folder / "goal.json").exists():
+        binding = _read(folder / "goal.json")
+        result = _read(folder / "goal-result.json")
+        require(not events.exists() and result["status"] == "complete" and result["turns"]
+                and all(result[k] == binding[k] for k in ("thread", "binding")),
+                "Incomplete goal evidence")
+        usage.update(tokens=result["tokens"], goal_digest=_goal_digest(folder),
+                     turns=len(result["turns"]))
     tokens = usage.get("tokens")
     budget = packet.get("context_budget")
     if budget is not None and tokens is not None and tokens > budget:
@@ -182,6 +216,8 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
     work = folder / "work"
     evidence = verify(work, tests, timeout)
     recheck()
+    if "goal_digest" in usage:
+        require(_goal_digest(folder) == usage["goal_digest"], "Goal evidence changed during tests")
     require(worker._checklist(folder, packet) == checklist, "Acceptance checklist changed during tests")
     require(changes == _changes(root, work, packet), "Tested files changed")
     require(all(row["passes"] for row in checklist), "Review acceptance.json passes before delivery")
@@ -221,6 +257,8 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
         expected_checklist=checklist,
         publish=None,
     )
+    if "goal_digest" in usage:
+        submit.completed.append(f"Goal turns {usage['turns']} evidence {usage['goal_digest']}")
     preview = worker._deliver(submit, folder)
     require(
         not preview["existing_pr"] and set(preview["preview"]["changed_files"]) == changes.keys(),
@@ -363,6 +401,8 @@ def stage(adapter, credential, args, *, paired=None):
     work = folder / "work"
     receipt = folder / "execution.json"
     execute = args.action == "execute"
+    resume = execute and getattr(args, "resume_goal", False)
+    use_goal = execute and (resume or getattr(args, "codex_goal", False))
     recover = args.action == "recover"
 
     def check_claim():
@@ -415,7 +455,22 @@ def stage(adapter, credential, args, *, paired=None):
                 preview[field] = packet[field]
         if execute:
             preview["smoke_command"] = worker._smoke_command(adapter, repo, base)
-            require(not folder.exists(), "Existing session. Inspect before recovery.")
+            if packet.get("rework_of"):
+                preview["rework_of"] = packet["rework_of"]
+                feedback = adapter.load_project_config()["policies"]["lifecycle"]["feedback"]
+                preview["feedback"] = feedback[packet["rework_of"]]
+            if use_goal:
+                goal_config = adapter.load_project_config()
+                require(packet["issue_ref"] in goal_config["policies"]["lifecycle"]["tasks"],
+                        "Enable managed outcomes before requesting a goal")
+                preview.update(codex_goal=True, resume_goal=resume)
+            if resume:
+                require((folder / "goal.json").is_file() and not receipt.exists(),
+                        "No unfinished goal binding")
+                head = _read(folder / "context.json")["checkpoint"]
+                recheck()
+            else:
+                require(not folder.exists(), "Existing session. Inspect before recovery.")
         else:
             head = _read(folder / "context.json")["checkpoint"]
             recheck()
@@ -450,6 +505,8 @@ def stage(adapter, credential, args, *, paired=None):
                         events_sha256=_turn_digest(folder),
                     )
                     preview.update(recovery="operator_verified")
+                if saved.get("schema_version") == "1.2":
+                    expected.update(schema_version="1.2", goal_sha256=_goal_digest(folder))
                 require(saved == expected, "Execution receipt mismatch")
             preview["acceptance_checklist"] = worker._checklist(folder, packet)
             usage = _usage(folder, packet)
@@ -476,13 +533,38 @@ def stage(adapter, credential, args, *, paired=None):
                 expected_packet=packet,
                 expected_smoke=preview["smoke_command"],
             )
-            started = worker._start(start, folder)
+            started = ({"head": head, "smoke": "prior verified start"} if resume
+                       else worker._start(start, folder))
             head = started["head"]
             recheck()
             initial = _tree(root, checkout=True)
-            shutil.copytree(root, work, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            if not resume:
+                shutil.copytree(root, work, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            if packet.get("rework_of"):
+                sha, prior = _revision_files(adapter, packet, repo, head)
+                if prior and not resume:
+                    _host_write(work, initial, packet["scope"], prior)
+                for item in prior:
+                    initial[item["path"]] = hashlib.sha256(item["content"].encode()).hexdigest()
+                print(json.dumps({"previous_checkpoint": sha, "restored_files": len(prior)}),
+                      flush=True)
             require(_tree(work) == initial, "Copy mismatch")
-            proposed = develop(work, packet, args.timeout)
+            if use_goal:
+                from ..codex_session.goals import worker_goal
+
+                def verify_goal():
+                    recheck()
+                    require(adapter.load_project_config() == goal_config, "Goal plan changed")
+
+                proposed = worker_goal(folder, work, packet, goal_config, args.timeout,
+                                       verify_goal, resume=resume)
+            else:
+                task = packet
+                if packet.get("rework_of"):
+                    feedback = adapter.load_project_config()["policies"]["lifecycle"]["feedback"]
+                    require(feedback[packet["rework_of"]] == preview["feedback"], "Feedback changed")
+                    task = dict(packet, revision_request=preview["feedback"])
+                proposed = develop(work, task, args.timeout)
             if proposed is not None:
                 _host_write(work, initial, packet["scope"], proposed)
                 print(
@@ -490,6 +572,7 @@ def stage(adapter, credential, args, *, paired=None):
                     flush=True,
                 )
             recheck()
+            require(_tree(work) != initial, "Rework needs an actual correction")
             changes = _changes(root, work, packet)
             result = {
                 "schema_version": "1.0",
@@ -498,6 +581,8 @@ def stage(adapter, credential, args, *, paired=None):
                 "checkpoint": head,
                 "changes": changes,
             }
+            if use_goal:
+                result.update(schema_version="1.2", goal_sha256=_goal_digest(folder))
             worker._save_once(receipt, result)
             result = dict(
                 result,
@@ -513,6 +598,7 @@ def stage(adapter, credential, args, *, paired=None):
                 "Acceptance checklist changed during approval",
             )
             require(changes == _changes(root, work, packet), "Files changed during approval")
+            require(usage == _usage(folder, packet), "Usage evidence changed during approval")
             if recover:
                 require(
                     _recovery_evidence(

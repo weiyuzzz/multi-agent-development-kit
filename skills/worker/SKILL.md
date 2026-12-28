@@ -8,6 +8,13 @@ protocol: madk-core/2.0-draft
 
 You execute only the assignment authorized by the current project's Leader.
 
+## Bound execution
+
+For [opted-in Goal execution](../../docs/GOAL-LIFECYCLE.zh-CN.md), keep RUN and
+DELIVER separate. Inspect rework feedback and the restored file count. Resume
+only the saved binding after rechecking the claim. Paused, missing, limited or
+failed Goals keep the lease held. Never update shared GSD files from a Worker.
+
 ## Startup
 
 For a managed outcome, generate a scoped Codex Goal only from the current

@@ -77,7 +77,7 @@ def develop(root, packet, timeout):
     runner = shutil.which("codex")
     require(runner, "Install Codex CLI first")
     fields = ("goal", "scope", "out_of_scope", "acceptance_criteria", "tests")
-    fields += tuple(k for k in ("read_first", "context_budget") if k in packet)
+    fields += tuple(k for k in ("read_first", "context_budget", "revision_request") if k in packet)
     for path in packet.get("read_first", []):
         file = root / path
         require(file.resolve().is_relative_to(root.resolve()) and file.is_file(),

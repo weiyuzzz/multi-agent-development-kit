@@ -2,6 +2,8 @@
 
 [示例配置](../examples/leader/project.json) 默认暂停，使用虚构仓库和本分支 .planning 的七项要求。示例不授权真实派单。新命令均在项目根目录执行。为现有项目配置前先阅读 [权限和交接协议](LEADER-OPERATING-PROTOCOL.md)。
 
+[受监督自动派单、Codex Goal 与验收返工](GOAL-LIFECYCLE.zh-CN.md) 使用独立的 prepare、cycle、decide 入口。以下原有命令仍只做离线对账与文本生成。
+
 ## 最短路径
 
 ```sh

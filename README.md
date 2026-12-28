@@ -65,6 +65,10 @@ MADK is not a hosted coordinator or a GitHub App integration. GitHub App install
 
 ## Quick start
 
+For the opt-in [GSD and Codex Goal lifecycle](docs/GOAL-LIFECYCLE.zh-CN.md),
+start with a paused proposal. Use an authorized Leader to preview dispatch,
+then review and record evidence separately. Goal completion never releases a lease.
+
 For supervised outcome planning, start with the [Leader guide](docs/LEADER-OUTCOMES.zh-CN.md)
 and the paused [example](examples/leader/project.json). Use madk leader status, plan, gsd,
 goal or record. These commands produce reports or local proposals only. A missing
