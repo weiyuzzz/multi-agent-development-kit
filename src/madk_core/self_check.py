@@ -11,9 +11,14 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
+import re
 import shutil
+import stat
 import sys
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 # Commands the install guide walks a new user through. The guide test pins
 # this list against docs/INSTALL-GUIDE.md so docs and CLI cannot drift apart.
@@ -144,3 +149,141 @@ def self_check(args: argparse.Namespace) -> int:
         )
         print("Next: follow docs/INSTALL-GUIDE.md; run `madk doctor` for connectivity checks.")
     return 2 if failed else 0
+
+
+_MAP_REFERENCE = re.compile(
+    r"`(?P<code>[^`]+)`|(?:\]\(\s*|^\s*\[[^\]]+\]:\s*)(?:<([^>]+)>|([^\s)]+))"
+)
+
+
+def _references(text: str):
+    """Recognize the map's small Markdown subset without parsing example blocks."""
+    fence = None
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]).strip():
+                fence = None
+            continue
+        marker = re.match(r"`{3,}|~{3,}", stripped)
+        if marker:
+            fence = marker[0]
+            continue
+        for match in _MAP_REFERENCE.finditer(line):
+            code, angle, link = match.groups()
+            raw = code or angle or link
+            if raw.lower().startswith(("https://", "http://", "mailto:", "#")):
+                continue
+            if code and (
+                any(c.isspace() for c in code)
+                or not ("/" in code or re.search(r"\.[a-zA-Z][\w-]*$", code))
+            ):
+                continue
+            path = unquote(re.split(r"[?#]", raw, maxsplit=1)[0])
+            if path:
+                yield path
+
+
+def _local_entry(root: Path, name: str) -> Path | None:
+    """Reject absolute paths, parent traversal and links before visiting descendants."""
+    if name.startswith("/") or any(c in name for c in "\\:\x00"):
+        return None
+    path = root
+    for part in name.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            return None
+        path /= part
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return None
+    return path
+
+
+def _init_available(root: Path) -> bool:
+    names = ["init.sh", "init"]
+    if os.name == "nt":
+        names.extend(["init.ps1", "init.cmd"])
+    for name in names:
+        path = _local_entry(root, name)
+        try:
+            if not path or not path.is_file() or not os.access(path, os.X_OK):
+                continue
+            with path.open("rb") as stream:
+                first = stream.readline(512)
+                if path.suffix in (".ps1", ".cmd"):
+                    if first.strip() or stream.read(512).strip():
+                        return True
+                elif first.startswith(b"#!") and first[2:].strip() and b"\r" not in first:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def check_repo(root: Path) -> dict[str, Any]:
+    """Inspect only project knowledge entry points. Never run repository code."""
+    issues = []
+
+    def report(code, path, fix):
+        issues.append({"code": code, "path": path, "fix": fix})
+
+    try:
+        directory = root.is_dir()
+    except OSError:
+        directory = False
+    if not directory:
+        report("invalid_root", ".", "Pass an existing business repository directory.")
+        return {"ok": False, "issues": issues}
+
+    plans = "docs/exec-plans/"
+    for folder in ("active", "completed"):
+        entry = _local_entry(root, plans + folder)
+        if not entry or not entry.is_dir():
+            report(
+                "missing_directory",
+                plans + folder,
+                "Create this directory and track a file inside.",
+            )
+    debt = plans + "tech-debt-tracker.md"
+    tracker = _local_entry(root, debt)
+    if not tracker or not tracker.is_file():
+        report("missing_file", debt, "Create this file in the repository.")
+
+    if not _init_available(root):
+        report(
+            "invalid_init",
+            "init.sh",
+            "Add init.sh with a shebang and LF endings, then chmod +x init.sh. Windows also supports init.ps1 or init.cmd.",
+        )
+
+    guide = _local_entry(root, "AGENTS.md")
+    if not guide or not guide.is_file():
+        report(
+            "missing_file", "AGENTS.md", "Add a root AGENTS.md linking to project documentation."
+        )
+    else:
+        try:
+            text = guide.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            report("unreadable_map", "AGENTS.md", "Provide a readable UTF-8 file.")
+        else:
+            if not text.strip():
+                report("empty_map", "AGENTS.md", "Add a map linking to project documentation.")
+            if len(text.splitlines()) > 100:
+                report("long_map", "AGENTS.md", "Move details to docs/ and keep at most 100 lines.")
+            for name in dict.fromkeys(_references(text)):
+                if not _local_entry(root, name):
+                    report(
+                        "invalid_reference",
+                        name,
+                        "Fix AGENTS.md to point to an existing repository-relative path without symlinks or traversal.",
+                    )
+
+    return {"ok": not issues, "issues": issues}
