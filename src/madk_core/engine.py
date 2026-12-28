@@ -10,6 +10,9 @@ from copy import deepcopy
 from dataclasses import asdict
 from typing import Any
 
+from .decisions import check_outcome, overlap
+from .planning import require
+
 from .delivery import _validate as validate_report
 from .delivery import require_clean
 from .enums import (
@@ -59,6 +62,50 @@ class ProtocolEngine:
         self.leases: dict[str, ExecutionLease] = {}
         self.handoffs: dict[str, HandoffReport] = {}
         self.events: list[OwnershipEvent] = []
+
+        self._policies: dict[str, dict] = {}
+        self._baseline: dict[str, str] = {}
+
+    def bind_outcomes(self, config: dict, *, actor_id: str) -> None:
+        """Bind an already approved snapshot. No repository writes or permission grants."""
+        from .config import validate_project_config
+
+        project = self._get_project(config["project_id"])
+        require(actor_id == project.leader_agent_id == config["leader"]["agent_id"],
+                "current Leader required")
+        require("outcome_control" in config["policies"] and not validate_project_config(config),
+                "invalid approved baseline")
+        self._policies[project.project_id] = deepcopy(config["policies"])
+
+    def _check_outcome(self, assignment, *, reserve=False, creating=False):
+        policies = self._policies.get(assignment.project_id)
+        if policies is None:
+            return
+        control = policies["outcome_control"]
+        issue = assignment.issue_ref
+        if not creating:
+            require(self._baseline.get(assignment.assignment_id) == control["baseline"],
+                    "stale assignment")
+        state = check_outcome(policies, issue, assignment.agent_id, assignment.points)
+        others = [a for a in self.assignments.values() if a.project_id == assignment.project_id
+                  and a.assignment_id != assignment.assignment_id]
+        busy = [a for a in others if a.status in (AssignmentStatus.ACTIVE, AssignmentStatus.RESERVED)
+                or any(lease.assignment_id == a.assignment_id and lease.status != LeaseStatus.RELEASED
+                       for lease in self.leases.values())]
+        require(reserve or sum(a.status != AssignmentStatus.RESERVED for a in busy) <
+                control["concurrency"], "concurrency limit")
+        for a in busy:
+            require(a.issue_ref in control["tasks"] and not overlap(policies, issue, a.issue_ref),
+                    "overlapping scope")
+        rule = policies["dispatch"]["outcomes"][issue]
+        approved = tuple(rule["acceptance_criteria"])
+        if creating and not assignment.acceptance_criteria:
+            assignment.acceptance_criteria = approved
+        require(assignment.acceptance_criteria == approved, "acceptance criteria changed")
+        prior = sum(a.points for a in others if a.issue_ref == issue)
+        require(not prior or rule["split"] is not None, "missing split rationale")
+        require(2 * (max(prior, rule["spent"], state["spent"]) + assignment.points)
+                <= 3 * rule["budget"], "over budget")
 
     def _event(
         self,
@@ -242,6 +289,10 @@ class ProtocolEngine:
             parent_assignment_id=parent_assignment_id,
             acceptance_criteria=tuple(acceptance_criteria or ()),
         )
+        if project_id in self._policies:
+            require(actor_id == project.leader_agent_id, "current Leader required")
+            self._check_outcome(assignment, creating=True, reserve=True)
+            self._baseline[assignment.assignment_id] = self._policies[project_id]["outcome_control"]["baseline"]
         self.assignments[assignment.assignment_id] = assignment
         self._event(
             EventType.ASSIGNMENT_CREATED,
@@ -268,6 +319,7 @@ class ProtocolEngine:
         ensure_one_reserved_per_worker(
             self.assignments.values(), project_id=assignment.project_id, agent_id=assignment.agent_id
         )
+        self._check_outcome(assignment, reserve=True)
         assignment.status = AssignmentStatus.RESERVED
         assignment.reserved_session_id = assignment.session_id
         assignment.updated_at = utc_now()
@@ -313,6 +365,7 @@ class ProtocolEngine:
         if is_pre_authorized_reserved and assignment.reserved_session_id != assignment.session_id:
             raise PolicyViolation("Reserved work must resume in the Session that received authorization")
 
+        self._check_outcome(assignment)
         assignment.status = AssignmentStatus.ACTIVE
         assignment.updated_at = utc_now()
         lease = ExecutionLease(

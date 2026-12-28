@@ -92,10 +92,14 @@ class Api(FakeGitHubClient):
 
 
 @pytest.fixture
-def fixture(tmp_path, monkeypatch):
+def fixture(tmp_path, monkeypatch, request):
     client = Api()
     client.remote = tmp_path / "remote.git"
     adapter = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    if hasattr(request, "param"):
+        from test_outcome_context import install
+
+        install(client, request.param)
     packet = assignment_packet()
     adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
     git(tmp_path, "init", "--bare", str(client.remote))

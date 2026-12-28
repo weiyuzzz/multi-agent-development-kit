@@ -10,7 +10,8 @@ from ..device import ReadExhausted
 from ..dispatch_watch import _digest, _notifications
 from ..errors import AssignmentCommentMissing, AssignmentPacketMissing, PolicyViolation
 from ..github_adapter import GitHubProjectAdapter, _validate_id
-from ..planning import check_dispatch, validate_plan
+from ..planning import validate_plan
+from ..decisions import gate, _closed
 from ..worker import _current
 from .store import HostAlreadyRunning, StateStore
 
@@ -32,36 +33,6 @@ def _head(adapter):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise PolicyViolation("Invalid project revision")
     return revision
-
-
-def _closed(events, leader):
-    """Delivery alone leaves the slot occupied until a matching Leader release."""
-    closed = set()
-    delivered = {}
-    for event in events:
-        key, kind, data = event["aggregate_id"], event["event_type"], event["payload"]
-        if kind == "lease.released":
-            assignment = data["assignment_id"]
-            report = delivered.get(assignment)
-            if (
-                not report
-                or event["actor_id"] != leader
-                or event["aggregate_type"] != "execution_lease"
-                or key != "delivery-" + assignment
-                or data
-                != dict(report, reason="pr_created", stopped_session=report["from_session_id"])
-            ):
-                raise PolicyViolation("Unverified release")
-            closed.add(assignment)
-        elif event["aggregate_type"] == "assignment":
-            if kind == "assignment.delivered":
-                delivered[key] = data
-            elif kind == "assignment.handed_off" or (
-                kind in ("assignment.completed", "assignment.cancelled")
-                and event["actor_id"] == leader
-            ):
-                closed.add(key)
-    return closed
 
 
 def _candidate(pinned, identity):
@@ -102,7 +73,7 @@ def _candidate(pinned, identity):
     packet, previous = _current(pinned, notice["issue_ref"], identity)
     if packet["assignment_id"] != notice["assignment_id"]:
         raise PolicyViolation("Assignment changed")
-    check_dispatch(plan, packet, events)
+    gate(config, packet, events, registry, starting=True)
     if previous or packet["dependencies"]:
         return "manual_review", packet, events
     return "would_claim", packet, events

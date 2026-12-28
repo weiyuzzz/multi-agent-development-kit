@@ -343,7 +343,8 @@ def leader_status(
         _require(identity["is_leader"])
         project = identity["project_id"]
         _validate_id(project, "project")
-        repos = [item["full_name"] for item in pinned.load_project_config()["repositories"]]
+        config = pinned.load_project_config()
+        repos = [item["full_name"] for item in config["repositories"]]
         _require(
             all(
                 re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,49}/[a-zA-Z0-9_.-]{1,100}", r)
@@ -352,21 +353,18 @@ def leader_status(
             )
         )
         registry = pinned.load_agents_registry()
+        events = pinned.read_events()
         result = _ownership(
-            pinned.read_events(),
+            events,
             project,
             identity["agent_id"],
             registry,
-            limit,
+            max(limit, len(events) + len(registry["agents"])),
         )
         if quota_snapshot is not None:
             _attach_quota_snapshot(result["workers"]["items"], registry["agents"], quota_snapshot)
         elif global_registry is not None:
             _attach_quota(result["workers"]["items"], registry["agents"], global_registry)
-        if quota_snapshot is not None or global_registry is not None:
-            scheduling = suggest_schedule(result["workers"]["items"])
-            scheduling["truncated"] = result["workers"]["omitted"] > 0
-            result["scheduling"] = scheduling
         repos = list({r.casefold(): r for r in repos}.values())
         result.update(_open_work(client, repos, limit))
         result["open_prs"] = _pulls(client, repos, limit)
@@ -380,11 +378,24 @@ def leader_status(
                 "freshness": "unknown",
                 "heartbeat_observed_at": None,
             }
+        if quota_snapshot is not None or global_registry is not None:
+            scheduling = suggest_schedule(result["workers"]["items"], accounts={
+                a["agent_id"]: a["account_id"] for a in registry["agents"]
+            })
+            scheduling["truncated"] = len(result["workers"]["items"]) > limit
+            for group in ("available", "pause", "verify", "busy", "unavailable", "reassign"):
+                scheduling[group] = scheduling[group][:limit]
+            result["scheduling"] = scheduling
         quota_source = "unavailable"
         if quota_snapshot is not None:
             quota_source = "synced_snapshot"
         elif global_registry is not None:
             quota_source = "registry_snapshot"
+        if "outcome_control" in config.get("policies", {}):
+            from .decisions import recommend
+            result["outcomes"] = recommend(config, events, registry, result["workers"]["items"])
+        for key in ("workers","awaiting_review","recent_events"):
+            result[key]=_bounded(result[key]["items"],limit)
         result.update(
             observed_at=now.isoformat(),
             sources={

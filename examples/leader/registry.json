@@ -1,0 +1,9 @@
+{
+  "agents": [
+    {
+      "agent_id": "worker-a",
+      "account_id": "offline",
+      "status": "enabled"
+    }
+  ]
+}

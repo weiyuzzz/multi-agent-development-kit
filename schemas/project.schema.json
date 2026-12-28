@@ -2,6 +2,274 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://madk.dev/schemas/project-1.0.schema.json",
   "$defs": {
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "weight",
+        "proof"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proof": {
+          "enum": [
+            "product",
+            "release",
+            "device"
+          ]
+        }
+      }
+    },
+    "work": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "priority",
+        "points",
+        "depends",
+        "workers",
+        "resources",
+        "criteria"
+      ],
+      "properties": {
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "points": {
+          "enum": [
+            1,
+            2,
+            3,
+            5,
+            8,
+            13
+          ]
+        },
+        "depends": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/criterion"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "result",
+        "evidence",
+        "sha",
+        "environment"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "result": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "revoked"
+          ]
+        },
+        "evidence": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "environment": {
+          "enum": [
+            "ci",
+            "simulation",
+            "device"
+          ]
+        }
+      }
+    },
+    "batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "issue",
+        "kind",
+        "spent",
+        "remaining",
+        "bug",
+        "decisions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "issue": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"
+        },
+        "kind": {
+          "enum": [
+            "delivery",
+            "simulation",
+            "failure",
+            "fixed",
+            "replan"
+          ]
+        },
+        "spent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bug": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/verdict"
+          },
+          "minItems": 0
+        }
+      }
+    },
+    "outcomeControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "baseline",
+        "milestone",
+        "candidate",
+        "reviewing",
+        "concurrency",
+        "tasks",
+        "batches"
+      ],
+      "properties": {
+        "version": {
+          "const": "1.0"
+        },
+        "baseline": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "milestone": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewing": {
+          "type": "boolean"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tasks": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"
+          },
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/work"
+          }
+        },
+        "batches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/batch"
+          },
+          "minItems": 0
+        }
+      }
+    },
     "dispatch": {
       "type": "object",
       "additionalProperties": false,
@@ -164,6 +432,7 @@
       "type": "object",
       "required": ["max_active_per_worker", "max_reserved_per_worker", "account_usage_index", "max_active_per_account_per_project", "cross_project_active_allowed", "leader_dispatch_mode", "unknown_session_releases_lease"],
       "properties": {
+        "outcome_control": { "$ref": "#/$defs/outcomeControl" },
         "dispatch": { "$ref": "#/$defs/dispatch" },
         "max_active_per_worker": { "const": 1 },
         "max_reserved_per_worker": { "const": 1 },

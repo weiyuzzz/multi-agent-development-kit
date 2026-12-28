@@ -85,6 +85,16 @@ def setup_run(monkeypatch, *, public=False, split=True, same_user=False):
     registry["agents"][1]["github_user_id"] = uid
     registry["agents"][2]["status"] = "disabled"
     files = FakeGitHubClient().files
+    config = json.loads(files[PROJECT, ".madk/project.json"].content)
+    outcome = next(iter(config["policies"]["dispatch"]["outcomes"].values()))
+    outcome.update(
+        goal="Validate the real GitHub Assignment and Handoff lifecycle.",
+        scope=["disposable live acceptance only"],
+        acceptance_criteria=[
+            "The adapter persists the Assignment and Handoff and reconciles their Issue markers."
+        ],
+    )
+    files[PROJECT, ".madk/project.json"] = GitHubFile(json.dumps(config), "config")
     files[PROJECT, ".madk/agents.json"] = GitHubFile(json.dumps(registry), "agents")
     project = {
         "project_repository": PROJECT,

@@ -1,0 +1,12 @@
+{
+  "workers": [
+    {
+      "worker": "worker-a",
+      "registration": "enabled",
+      "counts": {},
+      "quota": {
+        "state": "unknown"
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from .decisions import gate
 from .delivery import _business, _pull, _pulls, _require, pr_text, predecessor, require_clean
 from .device import GhClient, device_secret
 from .errors import AssignmentCommentMissing, PolicyViolation
@@ -203,8 +204,15 @@ def _start(args, folder):
     adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
     secret = device_secret(adapter, args.device)
     actor, _ = adapter._authenticate_actor(secret, args.device)
+
+    def verify_start(packet):
+        cfg = adapter.load_project_config()
+        gate(cfg, packet, adapter.read_events(), adapter.load_agents_registry(), starting=True)
+        _require(not packet["dependencies"] or "outcome_control" in cfg["policies"],
+                 "A verified dependency baseline is required")
     packet, prev = _current(adapter, issue, actor)
     _require(packet == getattr(args, "expected_packet", packet), "Claim changed before start")
+    verify_start(packet)
     _require(
         not prev or args.previous_stopped,
         "Leader must confirm the prior session stopped. Use --previous-stopped after confirmation.",
@@ -259,6 +267,7 @@ def _start(args, folder):
         _require(report["checkpoint_commit"] == head, "Checkout differs from verified handoff")
         _save_once(folder / "report.json", report)
     _require(_current(adapter, issue, actor) == (packet, prev), "Assignment changed during startup")
+    verify_start(packet)
     _save_once(folder / "packet.json", packet)
     _remember(_binding(packet), root)
     checklist = folder / "acceptance.json"

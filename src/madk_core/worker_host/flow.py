@@ -22,6 +22,9 @@ def add_commands(sub):
         commands = sub.add_parser(role, help=f"Supervised {role} workflow").add_subparsers(
             dest="action", required=True
         )
+        if role == "leader":
+            from ..leader_tools import add_commands as add_outcomes
+            add_outcomes(commands)
         for action in (*actions, "resident"):
             parser = commands.add_parser(action, allow_abbrev=False)
             parser.add_argument("--project-repository", required=True)
