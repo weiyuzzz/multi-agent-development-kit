@@ -15,6 +15,45 @@ from .enums import (
     MembershipStatus,
     SessionStatus,
 )
+from .errors import PolicyViolation
+
+
+def acceptance_checklist(packet: dict, passed=()) -> list[dict]:
+    """Position is stable within one immutable packet, even for duplicate descriptions."""
+    selected = set(passed)
+    rows = [
+        {"id": f"ac-{i}", "description": text, "passes": f"ac-{i}" in selected}
+        for i, text in enumerate(packet["acceptance_criteria"], 1)
+    ]
+    if selected.difference(row["id"] for row in rows):
+        raise PolicyViolation("Unknown acceptance ID. Use IDs from this assignment.")
+    return rows
+
+
+def validate_checklist(rows, packet=None):
+    if not isinstance(rows, list) or not rows:
+        raise PolicyViolation("Expected a non-empty acceptance_checklist array")
+    for i, row in enumerate(rows, 1):
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"id", "description", "passes"}
+            or row["id"] != f"ac-{i}"
+            or not isinstance(row["description"], str)
+            or not row["description"].strip()
+            or type(row["passes"]) is not bool
+        ):
+            raise PolicyViolation(f"Invalid acceptance_checklist item {i}. Only edit passes as a boolean.")
+    if packet is not None:
+        expected = acceptance_checklist(packet, [r["id"] for r in rows if r["passes"]])
+        if rows != expected:
+            raise PolicyViolation("Restore acceptance_checklist from the original Packet. Only passes may change.")
+
+
+def validate_handoff_notes(report):
+    for key in ("next_steps", "known_pitfalls"):
+        values = report.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+            raise PolicyViolation(f"{key} must be an array of non-empty strings")
 
 
 def utc_now() -> str:
@@ -78,6 +117,11 @@ class Assignment:
     reserved_session_id: str | None = None
     created_at: str = field(default_factory=utc_now)
     updated_at: str = field(default_factory=utc_now)
+    acceptance_criteria: tuple[str, ...] = ()
+
+    @property
+    def acceptance_checklist(self):
+        return acceptance_checklist({"acceptance_criteria": self.acceptance_criteria})
 
 
 @dataclass(slots=True)
@@ -122,6 +166,12 @@ class HandoffReport:
     tests_run: list[dict[str, Any]]
     blockers: list[str]
     created_at: str = field(default_factory=utc_now)
+    next_steps: list[str] = field(default_factory=list)
+    known_pitfalls: list[str] = field(default_factory=list)
+    acceptance_checklist: list[dict] = field(default_factory=list)
+
+    def __post_init__(self):
+        validate_handoff_notes({"next_steps": self.next_steps, "known_pitfalls": self.known_pitfalls})
 
 
 @dataclass(slots=True)

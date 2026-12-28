@@ -29,6 +29,7 @@ from .models import (
     ProjectAgent,
     ProjectRuntime,
     Session,
+    acceptance_checklist,
     new_id,
     utc_now,
 )
@@ -207,8 +208,14 @@ class ProtocolEngine:
         points: int,
         actor_id: str,
         parent_assignment_id: str | None = None,
+        acceptance_criteria: list[str] | None = None,
     ) -> Assignment:
         ensure_points(points)
+        if acceptance_criteria is not None and (
+            not isinstance(acceptance_criteria, list) or not acceptance_criteria
+            or any(not isinstance(c, str) or not c.strip() for c in acceptance_criteria)
+        ):
+            raise PolicyViolation("Expected non-empty acceptance criteria")
         validate_issue_ref(issue_ref)
         project = self._get_project(project_id)
         if agent_id == project.leader_agent_id and project.leader_worker_mode is LeaderWorkerMode.MANAGER_ONLY:
@@ -230,6 +237,7 @@ class ProtocolEngine:
             session_id=session_id,
             points=points,
             parent_assignment_id=parent_assignment_id,
+            acceptance_criteria=tuple(acceptance_criteria or ()),
         )
         self.assignments[assignment.assignment_id] = assignment
         self._event(
@@ -429,6 +437,7 @@ class ProtocolEngine:
             points=previous.points,
             actor_id=actor_id,
             parent_assignment_id=previous.assignment_id,
+            acceptance_criteria=list(previous.acceptance_criteria) or None,
         )
         self.start_assignment(new_assignment.assignment_id, actor_id=actor_id)
         previous.status = AssignmentStatus.SUPERSEDED
@@ -472,6 +481,9 @@ class ProtocolEngine:
         changed_files: list[str],
         tests_run: list[dict[str, Any]],
         blockers: list[str] | None = None,
+        next_steps: list[str] | None = None,
+        known_pitfalls: list[str] | None = None,
+        passed_ids: tuple[str, ...] = (),
     ) -> HandoffReport:
         assignment = self._get_assignment(assignment_id)
         if assignment.status is not AssignmentStatus.ACTIVE or assignment.pr_url:
@@ -493,6 +505,11 @@ class ProtocolEngine:
             changed_files=changed_files,
             tests_run=tests_run,
             blockers=blockers or [],
+            next_steps=[] if next_steps is None else next_steps,
+            known_pitfalls=[] if known_pitfalls is None else known_pitfalls,
+            acceptance_checklist=acceptance_checklist(
+                {"acceptance_criteria": assignment.acceptance_criteria}, passed_ids
+            ),
         )
         self.handoffs[report.handoff_id] = report
         assignment.status = AssignmentStatus.HANDED_OFF

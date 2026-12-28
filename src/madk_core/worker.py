@@ -11,6 +11,7 @@ from .device import GhClient, device_secret
 from .errors import AssignmentCommentMissing, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_handoff_report, _validate_id
 from .issue_ref import validate_issue_ref
+from .models import acceptance_checklist, validate_checklist, validate_handoff_notes
 from .workspace import _binding, _check_origin, _check_tip, _git, _remember
 
 
@@ -44,6 +45,8 @@ def add_worker_commands(commands):
             deliver.add_argument(
                 "--context-tokens", type=int, help="Measured task input + output tokens (default unknown)"
             )
+            deliver.add_argument("--next-step", action="append", default=[])
+            deliver.add_argument("--known-pitfall", action="append", default=[])
             deliver.add_argument("--remaining", action="append", required=True)
             deliver.add_argument("--blocker", action="append", default=[])
 
@@ -144,6 +147,18 @@ def _checkout(root, repo, branch):
     return _git(root, "rev-parse", "--verify", "HEAD")
 
 
+def _checklist(folder, packet):
+    path = folder / "acceptance.json"
+    if not path.exists() and not path.is_symlink():
+        context = json.loads((folder / "context.json").read_text(encoding="utf-8"))
+        if "checklist_version" not in context:
+            return acceptance_checklist(packet)
+    _require(not path.is_symlink() and path.is_file(), "Restore the session acceptance.json")
+    rows = json.loads(path.read_text(encoding="utf-8-sig"))
+    validate_checklist(rows, packet)
+    return rows
+
+
 def _start(args, folder):
     issue = validate_issue_ref(args.issue)
     adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
@@ -175,10 +190,15 @@ def _start(args, folder):
     }
     context_path = folder / "context.json"
     if context_path.exists():
+        existing = json.loads(context_path.read_text(encoding="utf-8"))
+        if "checklist_version" in existing:
+            context["checklist_version"] = "1.0"
         _require(
-            json.loads(context_path.read_text(encoding="utf-8")) == context,
+            existing == context,
             "Session already bound to another checkout or commit",
         )
+    else:
+        context["checklist_version"] = "1.0"
     adapter.register_session(args.session, actor_credential=secret, actor_id=args.device)
     report = None
     if prev:
@@ -190,8 +210,14 @@ def _start(args, folder):
     _require(_current(adapter, issue, actor) == (packet, prev), "Assignment changed during startup")
     _save_once(folder / "packet.json", packet)
     _remember(_binding(packet), root)
+    checklist = folder / "acceptance.json"
+    if not checklist.exists() and (not context_path.exists() or "checklist_version" not in context):
+        _save_once(checklist, acceptance_checklist(packet))
+    rows = _checklist(folder, packet)
     _save_once(context_path, context)
     return {
+        "acceptance_checklist": rows,
+        "checklist_path": str(checklist),
         "workspace": str(root),
         "packet": str(folder / "packet.json"),
         "session": args.session,
@@ -267,8 +293,18 @@ def _deliver(args, folder):
         "completed": args.completed,
         "tests_run": tests,
     }
+    # Old receipts retain their exact shape on retry.
+    if saved is None or "acceptance_checklist" in saved:
+        rows = _checklist(folder, packet)
+        _require(rows == getattr(args, "expected_checklist", rows), "Acceptance checklist changed")
+        report["acceptance_checklist"] = rows
     handoff = args.command == "handoff"
     if handoff:
+        if args.next_step:
+            report["next_steps"] = args.next_step
+        if args.known_pitfall:
+            report["known_pitfalls"] = args.known_pitfall
+        validate_handoff_notes(report)
         tokens = getattr(args, "context_tokens", None)
         _require(tokens is None or tokens >= 0, "Provide nonnegative measured context tokens")
         # Keep pre-upgrade receipts byte-for-byte retryable.

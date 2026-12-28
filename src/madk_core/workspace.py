@@ -14,6 +14,7 @@ from uuid import uuid4
 from .device import retry_reads_enabled
 from .errors import PolicyViolation
 from .github_adapter import _validate_assignment_packet, _validate_handoff_report, _validate_id
+from .models import acceptance_checklist
 
 
 def add_workspace_commands(commands):
@@ -40,7 +41,7 @@ def add_workspace_commands(commands):
         else:
             parser.add_argument("--session-id", required=True)
             parser.add_argument("--output", required=True, type=Path)
-            for flag in ("completed", "remaining", "changed-file", "blocker"):
+            for flag in ("completed", "remaining", "changed-file", "blocker", "next-step", "known-pitfall", "passed"):
                 parser.add_argument("--" + flag, action="append", default=[])
             parser.add_argument(
                 "--test", nargs=2, metavar=("COMMAND", "RESULT"), action="append", default=[]
@@ -204,6 +205,9 @@ def run_workspace_command(args):
             changed_files=args.changed_file,
             tests_run=[{"command": c, "result": r} for c, r in args.test],
             blockers=args.blocker,
+            acceptance_checklist=acceptance_checklist(packet, args.passed),
+            next_steps=args.next_step,
+            known_pitfalls=args.known_pitfall,
             created_at=datetime.now(UTC).isoformat(),
         )
         _validate_handoff_report(report)

@@ -912,6 +912,52 @@ class GitHubProjectAdapterTests(unittest.TestCase):
             ["assignment.created", "session.registered"],
         )
 
+    def test_checklist_bound_to_original_packet(self) -> None:
+        from pathlib import Path
+
+        import jsonschema
+
+        packet = assignment_packet()
+        packet["acceptance_criteria"] = ["One", "Two", "Two"]
+        rows = self.publish_assignment(packet)["acceptance_checklist"]
+        self.assertEqual(rows, [
+            {"id": f"ac-{i}", "description": text, "passes": False}
+            for i, text in enumerate(packet["acceptance_criteria"], 1)
+        ])
+        root = Path(__file__).parents[1] / "schemas"
+        schema = json.loads((root / "acceptance-checklist.schema.json").read_text())
+        jsonschema.validate(rows, schema)
+        for name in ("handoff-report", "delivery-report", "worker-delivery"):
+            report_schema = json.loads((root / f"{name}.schema.json").read_text())
+            self.assertEqual(report_schema["properties"]["acceptance_checklist"],
+                             {k: v for k, v in schema.items() if k not in ("$schema", "title")})
+        self.register_worker_session()
+        before = self.adapter.read_events()
+        for invalid in (
+            None, [], rows[:-1], rows[::-1], rows + [rows[0]],
+            [dict(rows[0], id="ac-2"), *rows[1:]],
+            [dict(rows[0], description="easier"), *rows[1:]],
+            [dict(rows[0], passes=1), *rows[1:]],
+            [dict(rows[0], extra=True), *rows[1:]],
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(PolicyViolation):
+                self.publish_handoff(dict(handoff_report(), acceptance_checklist=invalid))
+        self.assertEqual(before, self.adapter.read_events())
+        rows[1]["passes"] = True
+        doc = dict(handoff_report(), acceptance_checklist=rows,
+                   next_steps=["Run CLI"], known_pitfalls=["Use a fresh checkout"])
+        jsonschema.validate(doc, json.loads((root / "handoff-report.schema.json").read_text()))
+        self.publish_handoff(doc)
+        self.assertEqual(self.adapter.get_handoff_report(doc["handoff_id"]), doc)
+
+    def test_invalid_handoff_notes(self) -> None:
+        from madk_core.github_adapter import _validate_handoff_report
+
+        for key in ("next_steps", "known_pitfalls"):
+            for invalid in (None, "text", [""], ["   "], [True]):
+                with self.assertRaisesRegex(PolicyViolation, key):
+                    _validate_handoff_report(dict(handoff_report(), **{key: invalid}))
+
     def test_handoff_report_is_persisted_and_published(self) -> None:
         self.publish_assignment(assignment_packet())
         report = handoff_report()

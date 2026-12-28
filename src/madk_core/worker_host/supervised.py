@@ -177,11 +177,12 @@ def _usage(folder, packet):
     return usage
 
 
-def _publish(folder, packet, session, head, changes, tests, timeout, recheck, usage):
+def _publish(folder, packet, session, head, changes, tests, timeout, recheck, usage, checklist):
     root = folder / "repo"
     work = folder / "work"
     evidence = verify(work, tests, timeout)
     recheck()
+    require(worker._checklist(folder, packet) == checklist, "Acceptance checklist changed during tests")
     require(changes == _changes(root, work, packet), "Tested files changed")
     approved = {}
     for name, digest in changes.items():
@@ -211,6 +212,7 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
         completed=["Implemented " + packet["issue_ref"],
                    f"Codex turn tokens (input + output): {usage.get('tokens', 'unknown')}"],
         test=evidence,
+        expected_checklist=checklist,
         publish=None,
     )
     preview = worker._deliver(submit, folder)
@@ -306,7 +308,7 @@ def api_failure(exc):
 def _recovery_evidence(folder, packet, adapter, credential, device, session, repo):
     """Only accept an interrupted turn before any testing or publication."""
     require(
-        {p.name for p in folder.iterdir()}
+        {p.name for p in folder.iterdir()} - {"acceptance.json"}
         == {"context.json", "packet.json", "events.jsonl", "events.stderr", "repo", "work"},
         "Unexpected session files or existing receipt. Inspect the session.",
     )
@@ -442,6 +444,7 @@ def stage(adapter, credential, args, *, paired=None):
                     )
                     preview.update(recovery="operator_verified")
                 require(saved == expected, "Execution receipt mismatch")
+            preview["acceptance_checklist"] = worker._checklist(folder, packet)
             usage = _usage(folder, packet)
             preview.update(changes=changes, checkpoint=head, turn_tokens=usage.get("tokens", "unknown"))
             if "notice" in usage:
@@ -488,9 +491,18 @@ def stage(adapter, credential, args, *, paired=None):
                 "changes": changes,
             }
             worker._save_once(receipt, result)
-            result = dict(result, status="local_changes_ready_for_review", workspace=str(work))
+            result = dict(
+                result,
+                status="local_changes_ready_for_review",
+                workspace=str(work),
+                checklist_path=str(folder / "acceptance.json"),
+            )
         else:
             recheck()
+            require(
+                worker._checklist(folder, packet) == preview["acceptance_checklist"],
+                "Acceptance checklist changed during approval",
+            )
             require(changes == _changes(root, work, packet), "Files changed during approval")
             if recover:
                 require(
@@ -511,7 +523,8 @@ def stage(adapter, credential, args, *, paired=None):
                         _turn_digest(folder) == expected["events_sha256"], "Model evidence changed"
                     )
                 result = _publish(
-                    folder, packet, session, head, changes, tests, args.timeout, recheck, usage
+                    folder, packet, session, head, changes, tests, args.timeout, recheck, usage,
+                    preview["acceptance_checklist"],
                 )
         print(json.dumps(result), flush=True)
         return 0

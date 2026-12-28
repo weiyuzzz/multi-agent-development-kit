@@ -79,6 +79,10 @@ Review measured usage or unknown in the Handoff before planning follow-up. Verif
 Issue comment ID. For uncertain writes read back first, then resume the same
 packet and ID only if safe. Manual notices alone never create formal leases.
 
+Compare acceptance_checklist against the original Packet and the supporting
+tests. Read next_steps and known_pitfalls alongside remaining and blockers.
+Do not carry pass flags forward or treat missing legacy fields as success.
+
 For a transfer verify the pushed checkpoint, persisted report and comment,
 prior session stop, safe release and capacity. Record old assignment and
 handoff IDs. Use a new Active packet on the same branch. Require transfer

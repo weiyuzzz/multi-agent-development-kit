@@ -36,3 +36,16 @@
 ## Safe continuation notes
 
 - ...
+
+## Acceptance checklist
+
+Use the original assignment order and IDs. Change only the boolean passes.
+Include evidence in the test results above. Leave unverified items false.
+
+## Next steps (next_steps)
+
+- <Concrete action for the successor>
+
+## Known pitfalls (known_pitfalls)
+
+- <Reproducible constraint or workaround>
