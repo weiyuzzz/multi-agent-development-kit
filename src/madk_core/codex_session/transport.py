@@ -56,8 +56,10 @@ def connect(root, *, goal_workspace=None):
     env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
     env.update(HOME=str(root), USERPROFILE=str(root), CODEX_HOME=str(root / "home"))
     if goal_workspace is not None:
+        # Windows shell caches can otherwise land under a literal
+        # %SystemDrive% directory in the read-only Goal workspace.
         for name in ("HOME", "USERPROFILE", "CODEX_HOME", "APPDATA", "LOCALAPPDATA",
-                     "TEMP", "TMP", "COMSPEC", "PATHEXT", "WINDIR"):
+                     "TEMP", "TMP", "COMSPEC", "PATHEXT", "WINDIR", "SYSTEMDRIVE"):
             env.pop(name, None)
             if name in os.environ:
                 env[name] = os.environ[name]

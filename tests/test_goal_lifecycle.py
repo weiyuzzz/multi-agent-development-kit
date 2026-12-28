@@ -12,8 +12,8 @@ from test_github_adapter import BUSINESS_REPOSITORY as REPO
 from test_github_adapter import CHECKPOINT_SHA as SHA
 from test_github_adapter import LEADER_CREDENTIAL as LEADER
 from test_github_adapter import PROJECT_REPOSITORY as PROJECT
+from test_github_adapter import WORKER_B_CREDENTIAL, handoff_report
 from test_github_adapter import WORKER_CREDENTIAL as WORKER
-from test_github_adapter import handoff_report
 from test_leader_outcomes import A, B, setup
 from test_outcome_context import install
 from test_supervised import pilot  # noqa: F401
@@ -34,6 +34,7 @@ class Remote(Client):
         super().__init__()
         self.refs = {"main": "b" * 40}
         self.ci = "success"
+        self.second_issue = Client()
 
     def get_json(self, path, *, params=None):
         if path == f"/repos/{PROJECT}/commits/HEAD":
@@ -51,7 +52,7 @@ class Remote(Client):
         if path.endswith("/status"):
             return {"total_count": 1, "sha": SHA, "state": self.ci}
         if "/issues/99" in path:
-            response = super().get_json(path.replace("/issues/99", "/issues/12"), params=params)
+            response = self.second_issue.get_json(path.replace("/issues/99", "/issues/12"), params=params)
             return dict(response, number=99) if path.endswith("/99") else response
         return super().get_json(path, params=params)
 
@@ -61,7 +62,9 @@ class Remote(Client):
             assert name not in self.refs
             self.refs[name] = payload["sha"]
             return {}
-        return super().post_json(path.replace("/issues/99", "/issues/12"), payload)
+        if "/issues/99" in path:
+            return self.second_issue.post_json(path.replace("/issues/99", "/issues/12"), payload)
+        return super().post_json(path, payload)
 
 
 def validate(name, obj):
@@ -118,13 +121,15 @@ def managed(tmp_path, monkeypatch):
     return adapter, args
 
 
-def submit(adapter, packet, sid):
+def submit(adapter, packet, sid, credential=WORKER):
     key = packet["assignment_id"]
-    adapter.register_session(sid, actor_credential=WORKER)
+    adapter.register_session(sid, actor_credential=credential)
     report = handoff_report()
     for field in ("handoff_id", "quota_observation_id", "created_at", "checkpoint_pushed"):
         del report[field]
     report.update(
+        issue_ref=packet["issue_ref"],
+        changed_files=packet["scope"],
         assignment_id=key,
         branch=packet["branch"],
         from_session_id=sid,
@@ -146,7 +151,7 @@ def submit(adapter, packet, sid):
         "base": {"ref": "main"},
         "head": {"sha": SHA, "ref": packet["branch"], "repo": {"full_name": REPO}},
     }
-    adapter.publish_delivery(report, url, "main", actor_credential=WORKER)
+    adapter.publish_delivery(report, url, "main", actor_credential=credential)
 
 
 def release(adapter, key, sid):
@@ -155,6 +160,12 @@ def release(adapter, key, sid):
 
 def test_reject_rework_accept_unlock(managed):
     adapter, args = managed
+    config = adapter.load_project_config()
+    tasks = config["policies"]["outcome_control"]["tasks"]
+    tasks[A]["workers"] = ["worker-a"]
+    tasks[B]["workers"] = ["worker-b"]
+    tasks[B]["criteria"][0]["proof"] = "product"
+    install(adapter.client, config)
     identity = adapter.check_identity(WORKER, "worker-a")
     prior = None
     for index, result in enumerate(("rejected", "accepted")):
@@ -193,9 +204,20 @@ def test_reject_rework_accept_unlock(managed):
         prior = key
     assert "[x] **AC-0**" in (args.planning / "REQUIREMENTS.md").read_text()
     assert "Keep this" in (args.planning / "STATE.md").read_text(encoding="utf8")
-    assert host.cycle(adapter, LEADER, args)["issue"] == B
-    status, packet, _ = _candidate(adapter, identity)
+    downstream = host.cycle(adapter, LEADER, args)
+    assert downstream["issue"] == B and downstream["worker"] == "worker-b"
+    identity_b = adapter.check_identity(WORKER_B_CREDENTIAL, "worker-b")
+    status, packet, _ = _candidate(adapter, identity_b)
     assert status == "would_claim" and packet["dependencies"] == [A]
+    submit(adapter, packet, "session-b", WORKER_B_CREDENTIAL)
+    assert host.cycle(adapter, LEADER, args)["status"] == "awaiting_review"
+    args.assignment_id = packet["assignment_id"]
+    args.decision = [["AC-1", "accepted", "ci", "review-b"]]
+    release(adapter, args.assignment_id, "session-b")
+    adapter.client.pr.update(state="closed", merged_at="now", merged=True)
+    assert host.decide(adapter, LEADER, args)["status"] == "accepted"
+    assert (args.planning / "REQUIREMENTS.md").read_text().count("[x]") == 2
+    assert host.cycle(adapter, LEADER, args)["status"] == "idle"
 
 
 def test_repair_after_lost_comment(managed):
@@ -523,6 +545,7 @@ def test_review_goal_cannot_approve_or_release(managed, server):
     args.codex_goal = True
     server.reply = '{"inspect":["AC-0"]}'
     result = host.cycle(adapter, LEADER, args)
+    assert "update_goal" in server.objective and "Never call tools" not in server.objective
     assert result["review"]["approval_required"]
     assert result["review"]["inspect"] == ["AC-0"]
     assert not result["review"]["lease_released"]
