@@ -1,5 +1,6 @@
 """Shared gates and deterministic, capacity-limited Leader recommendations."""
 
+import re
 from collections import Counter
 from pathlib import PurePosixPath
 
@@ -24,12 +25,21 @@ def _paths(rule):
     return paths
 
 
-def overlap(policies, a, b):
+def _target(issue, source):
+    repo = source.get("delivery_repository", issue.split("#")[0])
+    require(
+        isinstance(repo, str) and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo),
+        "unresolved delivery repository",
+    )
+    return repo.casefold()
+
+
+def overlap(policies, a, b, *, target_a=None, target_b=None):
     rules = policies["dispatch"]["outcomes"]
     tasks = policies["outcome_control"]["tasks"]
     if a == b or set(tasks[a]["resources"]).intersection(tasks[b]["resources"]):
         return True
-    if a.split("#")[0].casefold() != b.split("#")[0].casefold():
+    if (target_a or _target(a, tasks[a])) != (target_b or _target(b, tasks[b])):
         return False
     return any(
         p == q or p in q.parents or q in p.parents
@@ -38,14 +48,60 @@ def overlap(policies, a, b):
     )
 
 
+def verify_handoff_release(event, handoff, leader):
+    """Bind a Leader stop attestation to one immutable GitHub handoff."""
+    assignment = handoff["aggregate_id"]
+    report = handoff["payload"]
+    require(
+        event["event_type"] == "lease.released"
+        and event["aggregate_type"] == "execution_lease"
+        and event["aggregate_id"] == "handoff-" + assignment
+        and event["actor_id"] == leader
+        and event["project_id"] == handoff["project_id"]
+        and event["idempotency_key"] == "lease.released:" + assignment
+        and report.get("from_session_id")
+        and report.get("handoff_id")
+        and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", report.get("checkpoint_commit", ""))
+        and event["payload"]
+        == dict(
+            report,
+            assignment_id=assignment,
+            reason="handoff",
+            stopped_session=report["from_session_id"],
+        ),
+        "unverified handoff release",
+    )
+
+
 def _closed(events, leader):
     """Delivery alone leaves the slot occupied until a matching Leader release."""
     closed = set()
     delivered = {}
+    handoffs = {}
+    created = {}
     for event in events:
         key, kind, data = event["aggregate_id"], event["event_type"], event["payload"]
         if kind == "lease.released":
             assignment = data["assignment_id"]
+            require(assignment not in closed, "duplicate release")
+            if assignment in handoffs:
+                original = created.get(assignment)
+                handoff = handoffs[assignment]
+                require(
+                    original
+                    and original["actor_id"] == leader
+                    and original["project_id"] == handoff["project_id"]
+                    and original["payload"].get("preferred_worker_agent_id") == handoff["actor_id"]
+                    and original["payload"].get("assignment_type") == "active"
+                    and all(
+                        original["payload"].get(k) == handoff["payload"][k]
+                        for k in ("branch", "issue_ref")
+                    ),
+                    "inconsistent handoff ownership",
+                )
+                verify_handoff_release(event, handoff, leader)
+                closed.add(assignment)
+                continue
             report = delivered.get(assignment)
             if (
                 not report
@@ -58,12 +114,23 @@ def _closed(events, leader):
                 raise PolicyViolation("Unverified release")
             closed.add(assignment)
         elif event["aggregate_type"] == "assignment":
-            if kind == "assignment.delivered":
+            if kind == "assignment.created":
+                require(key not in created and key not in handoffs, "duplicate assignment")
+                created[key] = event
+            elif kind == "assignment.delivered":
+                require(key not in handoffs, "handoff awaits release")
                 delivered[key] = data
-            elif kind == "assignment.handed_off" or (
+            elif kind == "assignment.handed_off":
+                require(
+                    key not in handoffs and key not in delivered and key not in closed,
+                    "duplicate handoff",
+                )
+                handoffs[key] = event
+            elif (
                 kind in ("assignment.completed", "assignment.cancelled")
                 and event["actor_id"] == leader
             ):
+                require(key not in handoffs or key in closed, "handoff awaits release")
                 closed.add(key)
     return closed
 
@@ -90,15 +157,23 @@ def occupied(project, events, registry, skip=None):
             "unreconciled ownership",
         )
         mode = "active" if e["aggregate_id"] in started else p["assignment_type"]
-        result.append((accounts[name], p["issue_ref"], name, mode))
+        result.append((accounts[name], p["issue_ref"], name, mode, _target(p["issue_ref"], p)))
     return result
 
 
-def check_outcome(policies, issue, worker, points, *, projection=None):
+def check_outcome(
+    policies, issue, worker, points, *, projection=None, continuing_reservation=False
+):
     """Shared project-level admission for the adapter and in-process engine."""
     control = policies["outcome_control"]
     require(issue in control["tasks"], "outside approved milestone")
-    state = (projection or project_state(policies))["items"][issue]
+    state = (
+        projection
+        or project_state(
+            policies,
+            continuing_reservation=continuing_reservation,
+        )
+    )["items"][issue]
     task = control["tasks"][issue]
     require(state["reason"] in ("ready", "resume"), state["reason"])
     require(worker in task["workers"], "worker not approved for outcome")
@@ -111,18 +186,41 @@ def gate(project, packet, events, registry=None, *, starting=False, _projection=
     policies = project["policies"]
     plan = policies.get("dispatch")
     result = check_dispatch(plan, packet, events)
+    old = next(
+        (
+            e
+            for e in events
+            if e["event_type"] == "assignment.created"
+            and e["aggregate_id"] == packet["assignment_id"]
+        ),
+        None,
+    )
+    control = policies.get("outcome_control")
+    closed = _closed(events, project["leader"]["agent_id"])
     if starting:
         require(
-            any(
-                e["event_type"] == "assignment.created"
-                and e["aggregate_id"] == packet["assignment_id"]
+            old
+            and packet["assignment_id"] not in closed
+            and not any(
+                e["aggregate_id"] == packet["assignment_id"]
+                and e["event_type"] in ("assignment.handed_off", "assignment.delivered")
                 for e in events
-            )
-            and packet["assignment_id"] not in _closed(events, project["leader"]["agent_id"]),
+            ),
             "no current assignment",
         )
-    control = policies.get("outcome_control")
     if control is None:
+        # A rollback must not turn a managed attempt into a legacy authorization.
+        require(
+            not any(
+                e["event_type"] == "assignment.created"
+                and "baseline" in e["payload"]
+                and (
+                    e["aggregate_id"] not in closed or e["aggregate_id"] == packet["assignment_id"]
+                )
+                for e in events
+            ),
+            "restore the approved baseline before dispatch",
+        )
         return dict(result, manual_review=bool(packet.get("dependencies")))
     issue = packet["issue_ref"]
     task = control["tasks"][issue]
@@ -147,33 +245,30 @@ def gate(project, packet, events, registry=None, *, starting=False, _projection=
         project["leader"]["agent_id"] != worker or project["leader"]["mode"] != "manager_only",
         "leader is not a worker",
     )
-    old = next(
-        (
-            e
-            for e in events
-            if e["event_type"] == "assignment.created"
-            and e["aggregate_id"] == packet["assignment_id"]
-        ),
-        None,
-    )
     if starting:
         require(old and old["payload"].get("baseline") == control["baseline"], "stale assignment")
     if old:
         require(old["payload"].get("baseline") == control["baseline"], "changed baseline")
+    target = _target(issue, packet)
+    if "delivery_repository" in task:
+        require(target == _target(issue, task), "delivery repository changed")
     busy = occupied(project, events, registry, packet["assignment_id"])
     reserved = packet["assignment_type"] == "reserved" and not starting
     require(
-        reserved or sum(mode != "reserved" for _, _, _, mode in busy) < control["concurrency"],
+        reserved or sum(mode != "reserved" for _, _, _, mode, _ in busy) < control["concurrency"],
         "concurrency limit",
     )
-    for account, other, name, mode in busy:
+    for account, other, name, mode, other_target in busy:
         if reserved:
             require(mode != "reserved" or name != worker, "reservation occupied")
         else:
             require(
                 mode == "reserved" or agents[worker]["account_id"] != account, "account occupied"
             )
-        require(not overlap(policies, issue, other), "overlapping scope")
+        require(
+            not overlap(policies, issue, other, target_a=target, target_b=other_target),
+            "overlapping scope",
+        )
     floor = max(state["spent"], plan["outcomes"][issue]["spent"])
     require(
         2 * (floor + (0 if old else packet["points"])) <= 3 * plan["outcomes"][issue]["budget"],
@@ -208,7 +303,7 @@ def recommend(project, events, registry, workers):
         available[name] = row["remaining_percent"]
     unlocks = Counter(d for task in tasks.values() for d in task["depends"])
     current = occupied(project, events, registry)
-    slots = c["concurrency"] - sum(mode != "reserved" for _, _, _, mode in current)
+    slots = c["concurrency"] - sum(mode != "reserved" for _, _, _, mode, _ in current)
     choices = {}
     selected = {}
 
@@ -227,7 +322,7 @@ def recommend(project, events, registry, workers):
     for issue, row in report["items"].items():
         if row["reason"] not in ("ready", "resume"):
             continue
-        if any(other == issue for _, other, _, _ in current):
+        if any(other == issue for _, other, _, _, _ in current):
             row["reason"] = "occupied"
             continue
         t = tasks[issue]
@@ -241,6 +336,7 @@ def recommend(project, events, registry, workers):
                 issue_ref=issue,
                 project_id=project["project_id"],
                 assignment_id=None,
+                delivery_repository=t.get("delivery_repository", issue.split("#")[0]),
                 assignment_type="active",
                 points=t["points"],
                 preferred_worker_agent_id=name,

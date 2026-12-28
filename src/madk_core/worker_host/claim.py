@@ -50,6 +50,7 @@ def _candidate(pinned, identity):
     worker = pinned._registered_agent(registry, identity["agent_id"])
     peers = {a["agent_id"] for a in registry["agents"] if a["account_id"] == worker["account_id"]}
     closed = _closed(events, leader)
+    handed_off = {e["aggregate_id"] for e in events if e["event_type"] == "assignment.handed_off"}
     active = {
         e["aggregate_id"]
         for e in events
@@ -57,7 +58,8 @@ def _candidate(pinned, identity):
         and e["payload"].get("preferred_worker_agent_id") in peers
         and e["payload"]["assignment_type"] == "active"
     } - closed
-    candidates = [n for n in pending if n["assignment_id"] in active]
+    runnable = active - handed_off
+    candidates = [n for n in pending if n["assignment_id"] in runnable]
     if not candidates:
         return "idle", None, events
     if len(active) != 1:

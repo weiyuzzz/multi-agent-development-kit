@@ -169,6 +169,7 @@ def _ownership(events, project, leader, registry, limit):
     tasks = {}
     reviews = {}
     deliveries = {}
+    handoffs = {}
     seen = set()
     for event in events:
         _require(event["project_id"] == project and event["event_id"] not in seen)
@@ -198,6 +199,8 @@ def _ownership(events, project, leader, registry, limit):
             if kind == "assignment.delivered":
                 _require(payload["assignment_id"] == key)
                 deliveries[key] = payload
+            else:
+                handoffs[key] = event
         elif kind == "lease.released":
             assignment = payload["assignment_id"]
             task = tasks[assignment]
@@ -212,6 +215,11 @@ def _ownership(events, project, leader, registry, limit):
                         "stopped_session": reviews[assignment]["session"],
                     }
                 )
+            elif task["state"] == "handed_off":
+                from .decisions import verify_handoff_release
+                verify_handoff_release(event, handoffs[assignment], leader)
+            else:
+                _require(False)
             task["state"] = "released"
             reviews.pop(assignment, None)
         elif kind in (
@@ -220,6 +228,7 @@ def _ownership(events, project, leader, registry, limit):
             "assignment.cancelled",
             "assignment.completed",
         ):
+            _require(tasks[key]["state"] != "handed_off")
             tasks[key]["state"] = "active" if kind == "assignment.started" else kind.split(".")[1]
             reviews.pop(key, None)
 

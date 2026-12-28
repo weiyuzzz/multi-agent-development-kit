@@ -31,6 +31,14 @@ madk leader record --project examples/leader/project.json --baseline sample-1 --
 4. 通过现有 github leader-status 加载经验证的管理仓、身份、全部占用和额度，再截断显示。建议从未授予权限。除控制策略外仍须检查设备、当前会话、成员、配额和人工确认。发布经过 Leader 身份、计划、账户、租约、冲突、CAS 复核。自动认领保留依赖和交接人工核验。madk start 在启动前及保存会话前再次核对。旧版自由文本依赖不能直接当成已完成的前置证明。对于独立使用 ProtocolEngine 的集成，注册项目后用 bind_outcomes(config, actor_id=当前Leader) 绑定可信快照；每次操作前同步，未绑定仍为基础参考状态机。
 5. 通过原项目审批流程核对 evidence 对应的受保护验收记录、环境、提交和 CI。将经批准的批次追加到管理仓。record 输出前后对比，使用基线号与批次 ID 去重。写回前核对管理仓 HEAD，已变化则重读重算，禁止覆盖并发修改。程序验证结构与一致性，不能凭一个字符串证明实机测试确已发生。Web 仅展示经过裁剪的结果，不传原始证据、账户 ID、允许名单或测试日志。
 
+## 派单、交接和回退
+
+- 当前 Leader 才能创建和预留任务，只有当前 Leader 或原指定 Worker 可以启动。未绑定成果策略的 ProtocolEngine 也检查身份。返工必须经 Leader 授权创建新尝试。
+- 启用验收基线后，只要还有带 baseline 的派单未结束，删除 outcome_control 会阻止新派、重试、认领和启动。请恢复原批准基线并核对占用。一直使用 dispatch 1.0 的项目保留原有流程。
+- 交接报告仅表示等待核实。原账号和范围继续占用，原任务不可再次认领。在独立核实原会话停止、分支和测试后，当前 Leader 才能[手工确认交接释放](GITHUB-ADAPTER.md#explicit-handoff-release)。缺少清单或证据的历史交接交由人工对账，保留原记录。
+- 通用状态机默认允许原会话在评审期间启动已有 Reserved。仍要验证基线、依赖、预算、成员、账号、暂停和租约。严格串行项目按示例设置 `policies.outcome_control.allow_reserved_during_review` 为 `false`。评审期间禁止新派和新预留，自动认领仍只处理 Active。
+- 跨仓任务建议在 `tasks` 的任务项声明已登记的 `delivery_repository`。预排按该目标计算，未声明时默认使用 Issue 所在仓。正式派单和回放按 Packet 和事件中的实际交付仓计算，显式声明的计划目标必须匹配。仓库名和路径忽略大小写，路径统一目录分隔符，父子目录互斥。共享资源跨仓互斥。
+
 ## 字段和决策
 
 - baseline 与 milestone 是稳定短标识。candidate 是候选完整小写 SHA 或 null。reviewing 为 Leader 串行评审状态，必须随评审事实更新。concurrency 为当前项目 Active 上限，不能突破每 Worker、每项目账号一份 Active 的限制。用户暂停优先，不会释放旧租约。

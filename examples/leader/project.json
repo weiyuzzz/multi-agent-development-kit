@@ -59,6 +59,7 @@
       "milestone": "leader-p0-p1",
       "candidate": null,
       "reviewing": false,
+      "allow_reserved_during_review": false,
       "concurrency": 2,
       "tasks": {
         "demo/kit#51": {

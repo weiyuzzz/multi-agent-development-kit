@@ -18,5 +18,35 @@
     "expected_revision": { "type": ["integer", "null"], "minimum": 0 },
     "payload": { "type": "object" }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": { "const": "lease.released" },
+          "aggregate_id": { "pattern": "^handoff-" }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": { "const": "execution_lease" },
+          "payload": {
+            "type": "object",
+            "required": ["assignment_id", "handoff_id", "issue_ref", "branch", "checkpoint_commit", "from_session_id", "stopped_session", "reason"],
+            "properties": {
+              "assignment_id": { "type": "string", "minLength": 1 },
+              "handoff_id": { "type": "string", "minLength": 1 },
+              "issue_ref": { "type": "string", "minLength": 1 },
+              "branch": { "type": "string", "minLength": 1 },
+              "checkpoint_commit": { "type": "string", "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$" },
+              "from_session_id": { "type": "string", "minLength": 1 },
+              "stopped_session": { "type": "string", "minLength": 1 },
+              "reason": { "const": "handoff" }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  ],
   "additionalProperties": false
 }

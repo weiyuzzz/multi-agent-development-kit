@@ -87,6 +87,11 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
                 allowed = {r["full_name"] for r in data["repositories"]}
                 if any(i.split("#")[0] not in allowed for i in policies["dispatch"]["outcomes"]):
                     errors.append("Foreign outcome repository")
+                targets = {repo.casefold() for repo in allowed}
+                if any(task["delivery_repository"].casefold() not in targets
+                       for task in policies["outcome_control"]["tasks"].values()
+                       if "delivery_repository" in task):
+                    errors.append("Foreign outcome delivery repository")
             except (PolicyViolation, ValueError, TypeError, KeyError, AttributeError):
                 errors.append("Invalid outcome control")
         expected = {

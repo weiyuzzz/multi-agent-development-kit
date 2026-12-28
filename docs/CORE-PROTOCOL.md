@@ -112,7 +112,12 @@ A Worker MAY automatically continue Reserved work only when all conditions hold:
 
 An Active lease held by the same account in a different project does not block this transition.
 
-A Reserved task may start while the Leader is reviewing a PR because it was already authorized. The Leader MUST NOT issue a new delegation during its serial PR-review phase.
+Only the current Leader may create or reserve an assignment. Only the current
+Leader or the assigned Worker may start it. A Reserved task may start while
+the Leader is reviewing a PR because it was already authorized. All other
+conditions still apply. A project may prohibit this continuation by setting
+`policies.outcome_control.allow_reserved_during_review` to `false`.
+The Leader MUST NOT issue a new delegation during its serial PR-review phase.
 
 If the Session has ended or is waiting for user input, user action is required to resume it.
 

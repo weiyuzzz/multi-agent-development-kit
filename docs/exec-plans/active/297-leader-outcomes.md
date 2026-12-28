@@ -24,3 +24,13 @@
 复验入口为 `python init`、`python -m pytest -q`、`python -m compileall -q src tests`
 以及 web 目录中的 `npm run build` 和 `npm test -- --workers=2`。
 仅在独立的受信任环境中使用真实配置。不要将管理仓资料写入示例。
+
+## #298 复审修正
+
+- R1 交接后继续占用，核实会话停止和完整检查点后由 Leader 显式释放。用模拟 GitHub 验证重复确认、写入前分支变化、证据缺失和状态回放。
+- R2 移除验收基线时阻止在途任务降级，保留原有 dispatch 项目的兼容路径。
+- R3 核验创建、预留、启动的身份，拒绝后不创建租约或写入任务事件。
+- R4 按实际交付仓核对目录重叠，规划可显式指定目标。
+- R5 已授权预留按原会话续接，严格串行配置可禁止。暂停、依赖和复盘要求仍有效。
+
+回归入口为 `python -m pytest -q tests/test_outcome_authority.py`。未执行真实派单或租约释放。

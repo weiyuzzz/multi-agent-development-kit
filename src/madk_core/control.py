@@ -11,8 +11,12 @@ SHA = r"[a-f0-9]{40}"
 LIMITS = {"stalled": 2, "simulation_rounds": 3, "forecast_rises": 2, "failures": 3}
 
 
-def _shape(obj, keys):
-    require(isinstance(obj, dict) and set(obj) == set(keys.split()), "invalid control fields")
+def _shape(obj, keys, optional=()):
+    required = set(keys.split())
+    require(
+        isinstance(obj, dict) and required <= obj.keys() <= required.union(optional),
+        "invalid control fields",
+    )
 
 
 def _number(n, minimum=0):
@@ -25,7 +29,15 @@ def _matches(value, pattern=ID):
 
 def validate_control(plan, control):
     validate_plan(plan)
-    _shape(control, "version baseline milestone candidate reviewing concurrency tasks batches")
+    _shape(
+        control,
+        "version baseline milestone candidate reviewing concurrency tasks batches",
+        ("allow_reserved_during_review",),
+    )
+    require(
+        type(control.get("allow_reserved_during_review", True)) is bool,
+        "invalid reservation policy",
+    )
     tasks = control["tasks"]
     require(
         control["version"] == "1.0"
@@ -43,7 +55,12 @@ def validate_control(plan, control):
     owners = {}
     weights = set()
     for issue, task in tasks.items():
-        _shape(task, "priority points depends workers resources criteria")
+        _shape(task, "priority points depends workers resources criteria", ("delivery_repository",))
+        if "delivery_repository" in task:
+            require(
+                _matches(task["delivery_repository"], r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+"),
+                "invalid delivery repository",
+            )
         require(
             _number(task["priority"])
             and task["priority"] <= 3
@@ -126,7 +143,7 @@ def validate_control(plan, control):
             ids.add(d["id"])
 
 
-def project_state(policies):
+def project_state(policies, *, continuing_reservation=False):
     plan = policies["dispatch"]
     c = policies["outcome_control"]
     validate_control(plan, c)
@@ -243,7 +260,9 @@ def project_state(policies):
         ]
         if plan["paused"]:
             reason = "paused"
-        elif c["reviewing"]:
+        elif c["reviewing"] and not (
+            continuing_reservation and c.get("allow_reserved_during_review", True)
+        ):
             reason = "review"
         elif r["complete"] and rule["state"] == "accepted" and not deps:
             reason = "accepted"
