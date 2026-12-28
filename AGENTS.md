@@ -2,6 +2,21 @@
 
 Start with the [Issue workflow](docs/ISSUE-MANAGEMENT.zh-CN.md). Search before filing, link the parent, and record acceptance evidence on the child Issue.
 
+## Repository map
+
+- [Project goal and prerequisites](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/decisions/)
+- [Core Protocol](docs/CORE-PROTOCOL.md) · [Leader](skills/leader/SKILL.md) · [Worker](skills/worker/SKILL.md)
+- [Current pilot and acceptance](docs/exec-plans/active/277-pilot.md) · [Accepted plans](docs/exec-plans/completed/)
+- [Known pitfalls and technical debt](docs/exec-plans/tech-debt-tracker.md) · [Knowledge ownership](docs/BUSINESS-REPO.zh-CN.md)
+- Run `python init` from the root for the [offline CLI smoke check](init).
+  Use Python 3.11+ with the dev extra installed. Expect `MADK smoke passed`.
+  For an offline review, use only local files and skip GitHub triage and writes.
+
+Keep complex task goals, checks, session progress and decisions in
+[active plans](docs/exec-plans/active/). Small changes still need Issue or Packet criteria.
+
+## Delivery rules
+
 Before work, check dependencies, owner priority and assignment authority. Use an
 independent branch and `Refs #number`. Test, push a checkpoint, report the full SHA,
 CI, remaining acceptance and handoff on the child, then wait for required approval.
@@ -17,7 +32,7 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 5. Update JSON Schemas and documentation whenever persisted data changes.
 6. Do not claim GitHub integration, Web functionality, quota reading, or session wake-up is implemented unless working code and tests exist.
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
-8. Run \`python -m pytest -q\` and \`python -m compileall -q src tests\` before delivery.
+8. Run `python -m pytest -q` and `python -m compileall -q src tests` before delivery.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
 
 For MADK development the V1 baseline is #19 (#20–30). Track #51 extensions separately.

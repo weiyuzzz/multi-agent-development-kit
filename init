@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Offline smoke for this checkout. Run with the project's dev interpreter."""
+
+import os
+import subprocess
+import sys
+import tempfile
+from importlib.util import find_spec
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+if sys.version_info < (3, 11):  # noqa: UP036 - can run before package installation
+    sys.exit("Use Python 3.11 or newer, then run python init again.")
+if not find_spec("pytest"):
+    sys.exit('Missing pytest. Install dev dependencies with python -m pip install -e ".[dev]"')
+
+with tempfile.TemporaryDirectory(prefix="madk-init-") as temp:
+    env = dict(
+        os.environ,
+        PYTHONPATH=str(root / "src"),
+        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+        HOME=temp,
+        USERPROFILE=temp,
+        TEMP=temp,
+        TMP=temp,
+        TMPDIR=temp,
+    )
+    env.pop("PYTEST_ADDOPTS", None)
+    for args, fix in [
+        (["madk_core.cli", "check-repo", "."], "Apply the reported fixes to this checkout."),
+        (
+            [
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "--basetemp",
+                str(Path(temp) / "tests"),
+                "tests/test_cli.py::CliBootstrapTests::test_init_creates_valid_project_structure",
+                "tests/test_protocol_engine.py::ProtocolEngineTests::test_assignment_criteria_and_handoff_snapshot",
+            ],
+            'Check the failed test above and reinstall dependencies with python -m pip install -e ".[dev]".',
+        ),
+    ]:
+        result = subprocess.run([sys.executable, "-B", "-m", *args], cwd=root, env=env, check=False)
+        if result.returncode:
+            sys.exit(f"MADK smoke failed. {fix} Retry python init.")
+
+print("MADK smoke passed")
