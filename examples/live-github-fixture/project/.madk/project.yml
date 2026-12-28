@@ -16,3 +16,20 @@ policies:
   cross_project_active_allowed: true
   leader_dispatch_mode: serial_during_pr_review
   unknown_session_releases_lease: false
+  # Keep paused until the disposable run and exact new Issue are approved.
+  dispatch:
+    version: "1.0"
+    paused: true
+    outcomes:
+      "OWNER/madk-live-business#1":
+        goal: Validate the real GitHub Assignment and Handoff lifecycle.
+        scope: ["disposable live acceptance only"]
+        acceptance_criteria:
+          - The adapter persists the Assignment and Handoff and reconciles their Issue markers.
+        budget: 1
+        state: ready
+        split: null
+        spent: 0
+        stalled: 0
+        simulation_rounds: 0
+        forecast_rises: 0

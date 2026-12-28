@@ -53,7 +53,7 @@ class ProtocolEngineTests(unittest.TestCase):
             session_id=session,
             points=points,
             acceptance_criteria=["review"],
-            actor_id="leader-a",
+            actor_id=self.engine.projects[project].leader_agent_id,
         )
 
     def test_leader_cannot_take_worker_task_without_user_authorization(self) -> None:
@@ -118,9 +118,9 @@ class ProtocolEngineTests(unittest.TestCase):
         )
         first = self.assignment("owner/backend#101")
         second = self.assignment("owner/backend#102", session="session-a2", agent="agent-a-alias")
-        self.engine.start_assignment(first.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(first.assignment_id, actor_id="leader-agent")
         with self.assertRaises(PolicyViolation):
-            self.engine.start_assignment(second.assignment_id, actor_id="leader-a")
+            self.engine.start_assignment(second.assignment_id, actor_id="leader-agent")
 
     def test_issue_reference_must_be_repository_qualified(self) -> None:
         with self.assertRaises(PolicyViolation):
@@ -162,7 +162,7 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_pr_requires_verified_delivery_and_leader_stop(self) -> None:
         assignment = self.assignment()
-        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent")
         self.engine.create_pr(
             assignment.assignment_id,
             pr_url="https://github.com/owner/backend/pull/10",
@@ -181,7 +181,7 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_unknown_session_does_not_release_lease(self) -> None:
         assignment = self.assignment()
-        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent")
         self.engine.mark_session_unknown("session-a1", actor_id="system")
         self.assertEqual(self.engine.get_assignment(assignment.assignment_id).status, AssignmentStatus.ACTIVE)
         leases = self.engine.get_leases_for_account("acct-codex-a")
@@ -190,21 +190,21 @@ class ProtocolEngineTests(unittest.TestCase):
     def test_reserved_can_continue_during_leader_pr_review(self) -> None:
         active = self.assignment("owner/backend#101")
         reserved = self.assignment("owner/backend#102")
-        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-a")
-        self.engine.start_assignment(active.assignment_id, actor_id="leader-a")
+        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-agent")
+        self.engine.start_assignment(active.assignment_id, actor_id="leader-agent")
         self.engine.create_pr(active.assignment_id, pr_url="https://github.com/o/r/pull/1", actor_id="agent-a")
         with self.assertRaises(PolicyViolation):
             self.engine.start_assignment(reserved.assignment_id, actor_id="agent-a")
         self.confirm(active)
-        self.engine.start_assignment(reserved.assignment_id, actor_id="worker-a", leader_reviewing_pr=True)
+        self.engine.start_assignment(reserved.assignment_id, actor_id="agent-a", leader_reviewing_pr=True)
         self.assertEqual(self.engine.get_assignment(reserved.assignment_id).status, AssignmentStatus.ACTIVE)
 
     def test_new_delegation_is_blocked_while_leader_reviews_pr(self) -> None:
         assignment = self.assignment()
         with self.assertRaises(PolicyViolation):
-            self.engine.reserve_assignment(assignment.assignment_id, actor_id="leader-a", leader_reviewing_pr=True)
+            self.engine.reserve_assignment(assignment.assignment_id, actor_id="leader-agent", leader_reviewing_pr=True)
         with self.assertRaises(PolicyViolation):
-            self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a", leader_reviewing_pr=True)
+            self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent", leader_reviewing_pr=True)
 
     def test_same_account_can_run_active_work_in_different_projects(self) -> None:
         self.engine.register_project(ProjectRuntime(project_id="project-b", leader_agent_id="leader-b"))
@@ -228,7 +228,7 @@ class ProtocolEngineTests(unittest.TestCase):
         )
         a = self.assignment("owner/backend#101")
         b = self.assignment("owner/mobile#201", session="session-b1", agent="agent-b", project="project-b")
-        self.engine.start_assignment(a.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(a.assignment_id, actor_id="leader-agent")
         self.engine.start_assignment(b.assignment_id, actor_id="leader-b")
         active_leases = self.engine.get_active_leases_for_account("acct-codex-a")
         self.assertEqual(len(active_leases), 2)
@@ -238,11 +238,11 @@ class ProtocolEngineTests(unittest.TestCase):
         criteria = ["Check CLI", "Verify output"]
         task = self.engine.create_assignment(
             project_id="project-a", issue_ref="owner/backend#101", agent_id="agent-a",
-            session_id="session-a1", points=3, actor_id="leader-a", acceptance_criteria=criteria,
+            session_id="session-a1", points=3, actor_id="leader-agent", acceptance_criteria=criteria,
         )
         criteria.clear()
         self.assertEqual([row["passes"] for row in task.acceptance_checklist], [False, False])
-        self.engine.start_assignment(task.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(task.assignment_id, actor_id="leader-agent")
         evidence = {
             "actor_id": "worker-a",
             "checkpoint_commit": "abc1234567890",
@@ -260,7 +260,7 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_handoff_requires_pushed_checkpoint_and_report(self) -> None:
         assignment = self.assignment()
-        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent")
         with self.assertRaises(PolicyViolation):
             self.engine.handoff(
                 assignment.assignment_id,
@@ -302,7 +302,7 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_retiring_member_cannot_start_and_cannot_be_removed_while_lease_held(self) -> None:
         assignment = self.assignment()
-        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent")
         self.engine.request_member_retirement("project-a", "agent-a", actor_id="web-admin")
         self.assertEqual(self.engine.memberships[("project-a", "agent-a")].status, MembershipStatus.RETIRING)
         with self.assertRaises(PolicyViolation):
@@ -346,7 +346,7 @@ class ProtocolEngineTests(unittest.TestCase):
         )
         assignment_a = self.assignment("owner/backend#101")
         assignment_b = self.assignment("owner/mobile#201", session="session-b1", agent="agent-b", project="project-b")
-        self.engine.start_assignment(assignment_a.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment_a.assignment_id, actor_id="leader-agent")
         self.engine.start_assignment(assignment_b.assignment_id, actor_id="leader-b")
         self.engine.request_account_suspension("acct-codex-a")
         self.assertEqual(self.engine.accounts["acct-codex-a"].status, AccountStatus.SUSPENDING)
@@ -387,27 +387,27 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_rework_does_not_preempt_original_workers_active_task(self) -> None:
         original = self.assignment()
-        self.engine.start_assignment(original.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(original.assignment_id, actor_id="leader-agent")
         self.engine.create_pr(original.assignment_id, pr_url="https://github.com/o/r/pull/10", actor_id="agent-a")
         self.confirm(original)
-        self.engine.request_changes(original.assignment_id, actor_id="leader-a", reason="Add missing validation")
+        self.engine.request_changes(original.assignment_id, actor_id="leader-agent", reason="Add missing validation")
 
         other = self.assignment("owner/backend#102")
-        self.engine.start_assignment(other.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(other.assignment_id, actor_id="leader-agent")
         assignment_count_before = len(self.engine.assignments)
         with self.assertRaises(PolicyViolation):
-            self.engine.start_rework(original.assignment_id, session_id="session-a1", actor_id="leader-a")
+            self.engine.start_rework(original.assignment_id, session_id="session-a1", actor_id="leader-agent")
         self.assertEqual(self.engine.get_assignment(original.assignment_id).status, AssignmentStatus.REWORK_QUEUED)
         self.assertEqual(len(self.engine.assignments), assignment_count_before)
 
     def test_assignment_cannot_complete_before_pr_merge(self) -> None:
         assignment = self.assignment()
-        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
+        self.engine.start_assignment(assignment.assignment_id, actor_id="leader-agent")
         self.engine.create_pr(assignment.assignment_id, pr_url="https://github.com/o/r/pull/11", actor_id="agent-a")
         self.confirm(assignment)
         with self.assertRaises(PolicyViolation):
-            self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-a", merged=False)
-        self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-a", merged=True)
+            self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-agent", merged=False)
+        self.engine.complete_after_merge(assignment.assignment_id, actor_id="leader-agent", merged=True)
         self.assertEqual(self.engine.get_assignment(assignment.assignment_id).status, AssignmentStatus.COMPLETED)
 
     def test_ended_session_cannot_be_reactivated(self) -> None:
@@ -417,20 +417,20 @@ class ProtocolEngineTests(unittest.TestCase):
 
     def test_disabling_member_revokes_reserved_authorization(self) -> None:
         reserved = self.assignment("owner/backend#108")
-        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-a")
-        self.engine.disable_member("project-a", "agent-a", actor_id="leader-a")
+        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-agent")
+        self.engine.disable_member("project-a", "agent-a", actor_id="leader-agent")
         self.assertEqual(self.engine.memberships[("project-a", "agent-a")].status, MembershipStatus.DISABLED)
         self.assertEqual(self.engine.get_assignment(reserved.assignment_id).status, AssignmentStatus.CANCELLED)
 
     def test_retirement_revokes_reserved_authorization(self) -> None:
         reserved = self.assignment("owner/backend#109")
-        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-a")
+        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-agent")
         self.engine.request_member_retirement("project-a", "agent-a", actor_id="web-admin")
         self.assertEqual(self.engine.get_assignment(reserved.assignment_id).status, AssignmentStatus.CANCELLED)
 
     def test_account_suspension_revokes_reserved_authorization(self) -> None:
         reserved = self.assignment("owner/backend#110")
-        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-a")
+        self.engine.reserve_assignment(reserved.assignment_id, actor_id="leader-agent")
         self.engine.request_account_suspension("acct-codex-a")
         self.assertEqual(self.engine.get_assignment(reserved.assignment_id).status, AssignmentStatus.CANCELLED)
 

@@ -92,10 +92,14 @@ class Api(FakeGitHubClient):
 
 
 @pytest.fixture
-def fixture(tmp_path, monkeypatch):
+def fixture(tmp_path, monkeypatch, request):
     client = Api()
     client.remote = tmp_path / "remote.git"
     adapter = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    if hasattr(request, "param"):
+        from test_outcome_context import install
+
+        install(client, request.param)
     packet = assignment_packet()
     adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
     git(tmp_path, "init", "--bare", str(client.remote))
@@ -256,6 +260,19 @@ def test_dirty_and_concurrent_push(fixture, capsys, tmp_path):
     assert main(HANDOFF + ["--publish", head]) == 2
     assert "Remote branch moved" in capsys.readouterr().err
     assert len(fixture.client.comments) == 1
+
+
+def test_missing_plan_stops_before_smoke_and_session(fixture, monkeypatch, capsys):
+    from test_outcome_context import install, project
+
+    config = project()
+    del config["policies"]["dispatch"]
+    install(fixture.client, config)
+    writes = fixture.client.put_count
+    monkeypatch.setattr(worker, "_smoke", lambda *args: pytest.fail("unexpected smoke"))
+    assert main(start("a")) == 2
+    assert "policies.dispatch" in capsys.readouterr().err
+    assert fixture.client.put_count == writes
 
 
 def test_existing_pr_blocks_start(fixture):

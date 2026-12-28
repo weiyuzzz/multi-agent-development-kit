@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0",
+  "project_id": "leader-demo",
+  "name": "Offline Leader example",
+  "leader": {
+    "agent_id": "leader",
+    "mode": "manager_only"
+  },
+  "repositories": [
+    {
+      "full_name": "demo/kit",
+      "role": "primary",
+      "default_branch": "main"
+    }
+  ],
+  "policies": {
+    "max_active_per_worker": 1,
+    "max_reserved_per_worker": 1,
+    "account_usage_index": "global_registry",
+    "max_active_per_account_per_project": 1,
+    "cross_project_active_allowed": true,
+    "leader_dispatch_mode": "serial_during_pr_review",
+    "unknown_session_releases_lease": false,
+    "dispatch": {
+      "version": "1.0",
+      "paused": true,
+      "outcomes": {
+        "demo/kit#51": {
+          "goal": "Deliver supervised outcome decisions",
+          "scope": [
+            "src/madk_core/",
+            "tests/",
+            "web/",
+            "docs/",
+            "schemas/"
+          ],
+          "acceptance_criteria": [
+            "Recompute accepted criteria against approved baseline and release revision.",
+            "Batch matching without worker, account or write conflicts.",
+            "Share dispatch checks across preview, publish, claim and execution.",
+            "Detect drift and restore the interrupted outcome.",
+            "Map GSD roadmap and requirements to approved work.",
+            "Prepare bounded Codex Goals for Leader and Worker.",
+            "Show progress, blockers and decision reasons on paired Web."
+          ],
+          "state": "ready",
+          "budget": 13,
+          "spent": 0,
+          "stalled": 0,
+          "simulation_rounds": 0,
+          "forecast_rises": 0,
+          "split": null
+        }
+      }
+    },
+    "outcome_control": {
+      "version": "1.0",
+      "baseline": "sample-1",
+      "milestone": "leader-p0-p1",
+      "candidate": null,
+      "reviewing": false,
+      "allow_reserved_during_review": false,
+      "concurrency": 2,
+      "tasks": {
+        "demo/kit#51": {
+          "priority": 1,
+          "points": 8,
+          "depends": [],
+          "workers": [
+            "worker-a"
+          ],
+          "resources": [
+            "dispatch"
+          ],
+          "criteria": [
+            {
+              "id": "MADK-01",
+              "title": "Recompute accepted criteria against approved baseline and release revision.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-02",
+              "title": "Batch matching without worker, account or write conflicts.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-03",
+              "title": "Share dispatch checks across preview, publish, claim and execution.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-04",
+              "title": "Detect drift and restore the interrupted outcome.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-05",
+              "title": "Map GSD roadmap and requirements to approved work.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-06",
+              "title": "Prepare bounded Codex Goals for Leader and Worker.",
+              "weight": null,
+              "proof": "product"
+            },
+            {
+              "id": "MADK-07",
+              "title": "Show progress, blockers and decision reasons on paired Web.",
+              "weight": null,
+              "proof": "product"
+            }
+          ]
+        }
+      },
+      "batches": []
+    }
+  }
+}

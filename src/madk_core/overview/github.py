@@ -67,6 +67,7 @@ def _project(config, registry, packets, events):
     tasks = {}
     sessions = {}
     delivered = {}
+    pending_handoffs = {}
     states = {}
     leases = {}
     for event in events:
@@ -95,6 +96,12 @@ def _project(config, registry, packets, events):
             _check(event["aggregate_type"] == "execution_lease")
             key = data["assignment_id"]
             row = tasks[key]
+            if row["status"] == "handed_off":
+                from ..decisions import verify_handoff_release
+                _check(row["lease_status"] != "released")
+                verify_handoff_release(event, pending_handoffs[key], config["leader"]["agent_id"])
+                row["lease_status"] = "released"
+                continue
             _check(
                 event["aggregate_id"] == leases.get(key, "delivery-" + key)
                 and key in delivered
@@ -168,6 +175,7 @@ def _project(config, registry, packets, events):
             row["session_id"] = sid
             if kind == "assignment.handed_off":
                 row["status"] = "handed_off"
+                pending_handoffs[key] = event
             else:
                 _check(data["assignment_id"] == key)
                 delivered[key] = data
@@ -253,6 +261,18 @@ def github_snapshot(client, repository, previous=None, handoffs=None):
             # Kept outside the browser projection, cached with this revision only.
             handoffs.clear()
             handoffs.update(reports)
+        if "outcome_control" in config.get("policies", {}):
+            from ..control import project_state
+            report = project_state(config["policies"])
+            for assignment in data["assignments"]:
+                item = report["items"].get(assignment["issue_ref"])
+                if assignment["lease_status"] == "released":
+                    continue
+                if item and item["reason"] in ("ready", "resume") and assignment["status"] in (
+                    "active", "reserved", "delivered", "handed_off"
+                ):
+                    item["reason"] = "occupied"
+            data["outcomes"] = report
         dispatch = config.get("policies", {}).get("dispatch", {}).get("paused")
         return dict(
             data,

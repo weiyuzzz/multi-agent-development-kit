@@ -120,7 +120,11 @@ def context(adapter, credential, cache, *, issue=None, assignment_id=None, budge
         if "delivery_repository" in packet:
             result["task"]["delivery_repository"] = snapshot.delivery_repository(packet)
     else:
-        plan = snapshot.load_project_config()["policies"].get("dispatch")
+        policies = snapshot.load_project_config()["policies"]
+        plan = policies.get("dispatch")
+        if "outcome_control" in policies:
+            from .control import project_state
+            result["decision"] = project_state(policies)
         result["paused"] = plan["paused"] if plan else None
         result["outcomes"] = {k: v["state"] for k, v in plan["outcomes"].items()} if plan else {}
         events = snapshot.read_events()

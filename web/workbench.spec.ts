@@ -19,6 +19,29 @@ for (const width of [1440, 390, 320]) {
             lease_status: "unknown",
         };
         const snapshot = {
+            outcomes: {
+                milestone: "V1",
+                baseline: "B1",
+                candidate: "c".repeat(40),
+                release_missing: ["QA-2"],
+                accepted: 1,
+                total: 3,
+                percent: 40,
+                execution_authorized: false,
+                items: {
+                    "owner/repo#1": {
+                        priority: 1,
+                        budget: 8,
+                        reason: "dependency",
+                        missing: ["AUTH-1"],
+                        stale: ["QA-2"],
+                        dependencies: ["owner/repo#8"],
+                        alerts: ["stalled"],
+                        spent: 4,
+                        remaining: null,
+                    },
+                },
+            },
             project_id: "project-test",
             revision: "a".repeat(40),
             checked_at: new Date().toISOString(),
@@ -54,6 +77,18 @@ for (const width of [1440, 390, 320]) {
         await page.getByText("申请工作台配对").click();
         await page.getByText("读取项目").click();
         await expect(page.getByText(/有多条活跃派单/)).toBeVisible();
+        const outcomes = page.getByRole("region", { name: "验收与决策" });
+        for (const text of [
+            "加权 40%",
+            "候选版本 cccccccccc",
+            "等待前置验收",
+            "AUTH-1",
+            "QA-2",
+            "验收停滞",
+            "剩余 未知",
+        ]) {
+            await expect(outcomes).toContainText(text);
+        }
         await expect(page.locator(".plot span")).toHaveCount(60);
         await page.getByLabel("派单状态").selectOption("blocked");
         await expect(page.locator("details summary").first()).toContainText(

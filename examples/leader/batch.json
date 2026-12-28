@@ -1,0 +1,9 @@
+{
+  "id": "sample-01",
+  "issue": "demo/kit#51",
+  "kind": "simulation",
+  "spent": 1,
+  "remaining": null,
+  "bug": null,
+  "decisions": []
+}

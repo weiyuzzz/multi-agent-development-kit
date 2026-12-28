@@ -344,29 +344,95 @@ def _history(adapter, events, doc, worker, leader, payload):
         and created["payload"].get("issue_ref") == issue,
         "Invalid Active ownership",
     )
+    transfer = "handoff_id" in payload
+    kind = "assignment.handed_off" if transfer else "assignment.delivered"
     expected = [
-        ("assignment.delivered", "assignment", key, worker["agent_id"], payload),
+        (kind, "assignment", key, worker["agent_id"], payload),
         (
             "lease.released",
             "execution_lease",
-            "delivery-" + key,
+            ("handoff-" if transfer else "delivery-") + key,
             leader,
-            dict(payload, reason="pr_created", stopped_session=sid),
+            dict(payload, assignment_id=key, reason="handoff" if transfer else "pr_created",
+                 stopped_session=sid),
         ),
     ]
     if len(current) > 3:
         raise ConflictError("New ownership events after delivery")
     for e, spec in zip(current[1:], expected):
+        expected_key = (f"handoff:{payload['handoff_id']}:recorded"
+                        if transfer and spec[0] == kind else f"{spec[0]}:{key}")
         if (
             tuple(
                 e[k]
                 for k in ("event_type", "aggregate_type", "aggregate_id", "actor_id", "payload")
             )
             != spec
-            or e["idempotency_key"] != f"{spec[0]}:{key}"
+            or e["idempotency_key"] != expected_key
         ):
             raise ConflictError("Stale ownership or conflicting delivery")
     return len(current) - 1, expected
+
+
+def release_handoff(adapter, handoff_id, credential, stopped_session, checkpoint):
+    """Record an explicit Leader attestation. A handoff alone never frees capacity."""
+    adapter.require_private_project()
+    actor, registry = adapter._authenticate_actor(credential)
+    config = adapter.load_project_config()
+    leader = config["leader"]["agent_id"]
+    _require(actor["agent_id"] == leader, "Only the current Leader can release")
+    doc = adapter.get_handoff_report(handoff_id)
+    key, issue = doc["assignment_id"], doc["issue_ref"]
+    packet = adapter.get_assignment_packet(issue, key)
+    worker = adapter._registered_agent(registry, packet.get("preferred_worker_agent_id"))
+    _require(
+        packet["project_id"] == doc["project_id"] == config["project_id"]
+        and packet["branch"] == doc["branch"]
+        and packet["created_by_leader"] == leader != worker["agent_id"]
+        and packet["assignment_type"] == "active"
+        and doc["checkpoint_pushed"] is True
+        and stopped_session == doc["from_session_id"]
+        and checkpoint == doc["checkpoint_commit"]
+        and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", checkpoint),
+        "Confirm assigned Worker, stopped Session and full pushed checkpoint",
+    )
+    require_clean(doc, packet, transfer=True)
+    payload = {k: doc[k] for k in (
+        "handoff_id", "issue_ref", "branch", "checkpoint_commit", "from_session_id"
+    )}
+
+    def check(events):
+        stage, expected = _history(adapter, events, doc, worker, leader, payload)
+        _require(stage >= 1, "Missing handoff event")
+        _require(adapter.reconcile_issue_comments(issue)["status"] == "clean",
+                 "Reconcile Issue comments first")
+        repo = adapter.delivery_repository(packet, config)
+        tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], checkpoint)
+        _require(tip == checkpoint and status == "identical", "Handoff branch moved")
+        return stage, expected
+
+    def guard(events):
+        _require(
+            adapter._authenticate_actor(credential) == (actor, registry)
+            and adapter.load_project_config() == config
+            and adapter.get_assignment_packet(issue, key) == packet
+            and adapter.get_handoff_report(handoff_id) == doc,
+            "Handoff authority or evidence changed",
+        )
+        check(events)
+
+    stage, expected = check(adapter.read_events())
+    if stage == 1:
+        kind, aggregate, identifier, author, data = expected[1]
+        event = OwnershipEvent.create(
+            event_type=kind, project_id=doc["project_id"], aggregate_type=aggregate,
+            aggregate_id=identifier, actor_id=author, idempotency_key=f"{kind}:{key}",
+            payload=data,
+        )
+        adapter._append_event(event.to_dict(), guard=guard)
+        stage, _ = check(adapter.read_events())
+        _require(stage == 2, "Unconfirmed handoff release")
+    return {"handoff_id": handoff_id, "assignment_id": key, "lease_released": True}
 
 
 def process(adapter, key, credential, *, document=None, confirmation=None):

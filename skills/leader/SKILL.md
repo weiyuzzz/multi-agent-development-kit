@@ -41,6 +41,14 @@ Record which checks were manual. A shared login cannot establish capacity.
 
 ## Plan one demonstrable outcome
 
+When outcome_control is configured use madk leader status and the full pinned
+github leader-status projection. Compare the GSD mapping with madk leader gsd.
+Use madk leader goal for the current chat only. Never run an autonomous
+dispatcher alongside MADK. Confirm dependencies, account occupancy and overlap
+again before publication. Treat madk leader record output as a local proposal
+requiring review against the original baseline and latest repository revision.
+See [the decision guide](../../docs/LEADER-OUTCOMES.zh-CN.md).
+
 - Define what the user can do, the requirement, acceptance demonstration,
   original budget and dependencies. Bundle implementation, integration,
   tests, docs and ordinary fixes. Keep internal steps with the Worker.

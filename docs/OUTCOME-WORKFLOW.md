@@ -15,7 +15,8 @@
 
 ## 计划检查
 
-新建项目默认暂停。旧版项目保留兼容读取与发布行为，管理员应在已授权的 Project MADK 配置中加入
+新建项目默认暂停。旧版项目保留读取与同 ID 对账。缺少计划时禁止新派和启动，只有原事件与不可变派单包同时可核实时才能补发缺失的通知。
+见[验收、调度与目标接入](LEADER-OUTCOMES.zh-CN.md)。管理员应在已授权的 Project MADK 配置中加入
 `policies.dispatch` 后再恢复派单。先备份配置和事件版本，校验配置，再审核计划差异。
 下面是独立示例，不代表本仓库或其他项目已获得派单授权。
 
@@ -54,6 +55,7 @@ madk validate-project project.yml
 madk check-dispatch --project project.yml --packet packet.json --events history.jsonl
 ```
 
+启用 `policies.outcome_control` 的项目还需给 `check-dispatch` 提供同一版本的 `--registry registry.json`，用于核实成员和账号占用。
 人工监督派单也应先用对应的完整事件导出和结构化包执行离线检查。输入必须来自同一可信项目。
 本地命令只做计划预检，不能验证导出的新鲜度，不能授予执行权，也无法拦截直接发布的 GitHub 评论。
 缺少可靠历史时先对账。正式适配器在发布前和每次追加尝试时检查已配置的计划。

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from madk_core.decisions import gate
 from madk_core.errors import PolicyViolation
 from madk_core.github_adapter import GitHubProjectAdapter
 from madk_core.github_client import GitHubClient
@@ -234,6 +235,35 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
         pytest.fail("Fixture diverged_checkpoint_commit must be outside the handoff branch ancestry (compare status 'diverged').")
 
     run_id = uuid.uuid4().hex[:16]
+    # Do not create disposable state for a missing, paused or incompatible plan.
+    # Only the Issue actually created below can receive this run's assignment.
+    plan = config["policies"].get("dispatch")
+    if not plan or len(plan["outcomes"]) != 1:
+        pytest.fail("The disposable fixture requires a single approved dispatch outcome.")
+    approved_issue = next(iter(plan["outcomes"]))
+    if approved_issue.split("#")[0] != business_repository:
+        pytest.fail("The disposable dispatch outcome must target the Business fixture.")
+    packet = {
+        "schema_version": "1.0",
+        "assignment_id": f"asg_live_{run_id}",
+        "project_id": config["project_id"],
+        "issue_ref": approved_issue,
+        "assignment_type": "active",
+        "goal": "Validate the real GitHub Assignment and Handoff lifecycle.",
+        "scope": ["disposable live acceptance only"],
+        "out_of_scope": ["production source changes"],
+        "acceptance_criteria": ["The adapter persists the Assignment and Handoff and reconciles their Issue markers."],
+        "dependencies": [],
+        "points": 1,
+        "branch": handoff_branch,
+        "tests": ["MADK live GitHub integration acceptance; no product test is claimed."],
+        "delivery": ["Persist the synthetic handoff report and verify reconciliation."],
+        "reserved_continuation_authorized": False,
+        "preferred_worker_agent_id": worker_id,
+        "created_by_leader": leader_id,
+    }
+
+    gate(config, packet, adapter.read_events(), registry)
     issue_number: int | None = None
     temporary_comment_ids: set[int] = set()
     try:
@@ -252,6 +282,8 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
             pytest.fail("GitHub did not return a numeric Issue number for the disposable live test.")
 
         issue_ref = f"{business_repository}#{issue_number}"
+        if issue_ref != approved_issue:
+            pytest.fail("The new disposable Issue differs from the approved dispatch outcome.")
         adapter.get_issue(issue_ref, allow_closed=False)
 
         session_id = f"live-session-{run_id}"
@@ -261,26 +293,6 @@ def test_real_github_leader_worker_assignment_handoff_and_reconciliation() -> No
             actor_id=worker_id,
         )
         assert session_result["created"] is True
-
-        packet = {
-            "schema_version": "1.0",
-            "assignment_id": f"asg_live_{run_id}",
-            "project_id": config["project_id"],
-            "issue_ref": issue_ref,
-            "assignment_type": "active",
-            "goal": "Validate the real GitHub Assignment and Handoff lifecycle.",
-            "scope": ["disposable live acceptance only"],
-            "out_of_scope": ["production source changes"],
-            "acceptance_criteria": ["The adapter persists the Assignment and Handoff and reconciles their Issue markers."],
-            "dependencies": [],
-            "points": 1,
-            "branch": handoff_branch,
-            "tests": ["MADK live GitHub integration acceptance; no product test is claimed."],
-            "delivery": ["Persist the synthetic handoff report and verify reconciliation."],
-            "reserved_continuation_authorized": False,
-            "preferred_worker_agent_id": worker_id,
-            "created_by_leader": leader_id,
-        }
 
         with pytest.raises(PolicyViolation):
             worker.register_session(

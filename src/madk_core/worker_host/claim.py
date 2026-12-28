@@ -6,11 +6,12 @@ import sys
 import time
 from itertools import count
 
+from ..decisions import _closed, gate
 from ..device import ReadExhausted
 from ..dispatch_watch import _digest, _notifications
 from ..errors import AssignmentCommentMissing, AssignmentPacketMissing, PolicyViolation
 from ..github_adapter import GitHubProjectAdapter, _validate_id
-from ..planning import check_dispatch, validate_plan
+from ..planning import validate_plan
 from ..worker import _current
 from .store import HostAlreadyRunning, StateStore
 
@@ -34,36 +35,6 @@ def _head(adapter):
     return revision
 
 
-def _closed(events, leader):
-    """Delivery alone leaves the slot occupied until a matching Leader release."""
-    closed = set()
-    delivered = {}
-    for event in events:
-        key, kind, data = event["aggregate_id"], event["event_type"], event["payload"]
-        if kind == "lease.released":
-            assignment = data["assignment_id"]
-            report = delivered.get(assignment)
-            if (
-                not report
-                or event["actor_id"] != leader
-                or event["aggregate_type"] != "execution_lease"
-                or key != "delivery-" + assignment
-                or data
-                != dict(report, reason="pr_created", stopped_session=report["from_session_id"])
-            ):
-                raise PolicyViolation("Unverified release")
-            closed.add(assignment)
-        elif event["aggregate_type"] == "assignment":
-            if kind == "assignment.delivered":
-                delivered[key] = data
-            elif kind == "assignment.handed_off" or (
-                kind in ("assignment.completed", "assignment.cancelled")
-                and event["actor_id"] == leader
-            ):
-                closed.add(key)
-    return closed
-
-
 def _candidate(pinned, identity):
     config = pinned.load_project_config()
     plan = config["policies"].get("dispatch")
@@ -79,6 +50,7 @@ def _candidate(pinned, identity):
     worker = pinned._registered_agent(registry, identity["agent_id"])
     peers = {a["agent_id"] for a in registry["agents"] if a["account_id"] == worker["account_id"]}
     closed = _closed(events, leader)
+    handed_off = {e["aggregate_id"] for e in events if e["event_type"] == "assignment.handed_off"}
     active = {
         e["aggregate_id"]
         for e in events
@@ -86,7 +58,8 @@ def _candidate(pinned, identity):
         and e["payload"].get("preferred_worker_agent_id") in peers
         and e["payload"]["assignment_type"] == "active"
     } - closed
-    candidates = [n for n in pending if n["assignment_id"] in active]
+    runnable = active - handed_off
+    candidates = [n for n in pending if n["assignment_id"] in runnable]
     if not candidates:
         return "idle", None, events
     if len(active) != 1:
@@ -102,7 +75,7 @@ def _candidate(pinned, identity):
     packet, previous = _current(pinned, notice["issue_ref"], identity)
     if packet["assignment_id"] != notice["assignment_id"]:
         raise PolicyViolation("Assignment changed")
-    check_dispatch(plan, packet, events)
+    gate(config, packet, events, registry, starting=True)
     if previous or packet["dependencies"]:
         return "manual_review", packet, events
     return "would_claim", packet, events

@@ -80,6 +80,20 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
                 validate_plan(policies["dispatch"])
             except PolicyViolation as exc:
                 errors.append(str(exc))
+        if "outcome_control" in policies:
+            from .control import project_state
+            try:
+                project_state(policies)
+                allowed = {r["full_name"] for r in data["repositories"]}
+                if any(i.split("#")[0] not in allowed for i in policies["dispatch"]["outcomes"]):
+                    errors.append("Foreign outcome repository")
+                targets = {repo.casefold() for repo in allowed}
+                if any(task["delivery_repository"].casefold() not in targets
+                       for task in policies["outcome_control"]["tasks"].values()
+                       if "delivery_repository" in task):
+                    errors.append("Foreign outcome delivery repository")
+            except (PolicyViolation, ValueError, TypeError, KeyError, AttributeError):
+                errors.append("Invalid outcome control")
         expected = {
             "max_active_per_worker": 1,
             "max_reserved_per_worker": 1,

@@ -64,6 +64,12 @@ def agent_registry() -> dict:
 
 
 def project_config() -> dict:
+    packet = assignment_packet()
+    outcome = {k: packet[k] for k in ("goal", "scope", "acceptance_criteria")}
+    outcome.update(
+        state="ready", budget=13, spent=0, stalled=0, forecast_rises=0, simulation_rounds=0,
+        split={"reason": "handoff", "impact": "supervised transfer in integration test"},
+    )
     return {
         "schema_version": "1.0",
         "project_id": "project-a",
@@ -78,6 +84,7 @@ def project_config() -> dict:
             }
         ],
         "policies": {
+            "dispatch": {"version": "1.0", "paused": False, "outcomes": {ISSUE_REF: outcome}},
             "max_active_per_worker": 1,
             "max_reserved_per_worker": 1,
             "account_usage_index": "global_registry",
@@ -924,6 +931,13 @@ class GitHubProjectAdapterTests(unittest.TestCase):
 
         packet = assignment_packet()
         packet["acceptance_criteria"] = ["One", "Two", "Two"]
+        config = project_config()
+        config["policies"]["dispatch"]["outcomes"][ISSUE_REF]["acceptance_criteria"] = (
+            packet["acceptance_criteria"]
+        )
+        self.adapter.client.files[PROJECT_REPOSITORY, ".madk/project.json"] = GitHubFile(
+            json.dumps(config), "checklist-baseline"
+        )
         rows = self.publish_assignment(packet)["acceptance_checklist"]
         self.assertEqual(rows, [
             {"id": f"ac-{i}", "description": text, "passes": False}

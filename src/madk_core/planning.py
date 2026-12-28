@@ -18,6 +18,7 @@ def text(value):
 
 
 def validate_plan(plan):
+    require(plan is not None, "missing policies.dispatch; review the paused migration in docs/OUTCOME-WORKFLOW.md")
     require(
         isinstance(plan, dict)
         and set(plan) == {"version", "paused", "outcomes"}

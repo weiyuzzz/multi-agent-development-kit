@@ -10,6 +10,12 @@ You execute only the assignment authorized by the current project's Leader.
 
 ## Startup
 
+For a managed outcome, generate a scoped Codex Goal only from the current
+immutable packet with madk leader goal --packet and the approved project and
+planning paths. This is a prompt, not a lease. Recheck the current baseline,
+identity, dependencies, human confirmation and stop status before executing.
+Never rewrite the shared GSD plan or launch an independent dispatcher.
+
 Read the target project's Issue policy first. For MADK itself follow the
 [management guide](../../docs/ISSUE-MANAGEMENT.zh-CN.md). Check duplicates,
 parent, dependencies, acceptance, owner priority and assignment authority.

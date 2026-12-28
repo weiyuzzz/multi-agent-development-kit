@@ -15,7 +15,7 @@
 MADK is intentionally platform-neutral. Codex, Claude Code, Gemini CLI, and other agents can participate if they can read the project protocol and report state using the same contract.
 
 For development of MADK itself, follow the [outcome and context workflow](docs/OUTCOME-WORKFLOW.md).
-Fresh `madk init` projects start with dispatch paused. Existing projects must opt in.
+Fresh `madk init` projects start with dispatch paused. Existing projects need a reviewed dispatch plan before new assignments or starts.
 The reference engine now holds execution until confirmed delivery. See the
 [migration notes](docs/OUTCOME-WORKFLOW.md#protocol-migration) before upgrading.
 
@@ -64,6 +64,11 @@ MADK is not a hosted coordinator or a GitHub App integration. GitHub App install
 ~~~
 
 ## Quick start
+
+For supervised outcome planning, start with the [Leader guide](docs/LEADER-OUTCOMES.zh-CN.md)
+and the paused [example](examples/leader/project.json). Use madk leader status, plan, gsd,
+goal or record. These commands produce reports or local proposals only. A missing
+dispatch plan blocks new assignments and Worker starts.
 
 New here? Follow the one-page [install and enable guide](docs/INSTALL-GUIDE.md)
 (install → Leader init → Worker enroll → auto-claim → Dashboard), and run
