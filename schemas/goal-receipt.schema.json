@@ -11,6 +11,11 @@
     "response": {"$ref": "#/$defs/sha"},
     "status": {"const": "complete"},
     "tokens": {"type": "integer", "minimum": 0},
+    "empty_interrupted": {
+      "description": "Ordered prefix of turns verified empty with zero Goal usage before explicit Worker recovery. Never counted as successful output.",
+      "type": "array", "uniqueItems": true, "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
     "turns": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "minLength": 1}}
   },
   "oneOf": [{"maxProperties": 3}, {"required": ["status", "tokens", "turns", "response"]}],

@@ -28,7 +28,42 @@ def _thread(server, tid, root):
     return thread
 
 
-def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False):
+def _empty_interrupt(turn):
+    return (
+        turn.get("status") == "interrupted"
+        and turn.get("itemsView") == "full"
+        and turn.get("items") == []
+        and "error" in turn and turn["error"] is None
+        and isinstance(turn.get("id"), str) and bool(turn["id"])
+    )
+
+
+def _worker_history(server, tid, root, objective):
+    # Read before resume: App Server can schedule an active goal immediately on
+    # attachment. Never infer zero usage from the absence of messages alone.
+    goal = server.call("thread/goal/get", {"threadId": tid})["goal"]
+    require(
+        goal and goal["threadId"] == tid and goal["objective"] == objective
+        and goal["status"] in ("active", "complete"),
+        "Goal changed or held before recovery",
+    )
+    thread = _thread(server, tid, root)
+    turns = thread["turns"]
+    if not any(t["status"] == "interrupted" for t in turns):
+        return []
+    require(
+        thread["status"]["type"] == "notLoaded" and goal["status"] == "active"
+        and type(goal["tokensUsed"]) is int and goal["tokensUsed"] == 0
+        and all(_empty_interrupt(t) for t in turns)
+        and len({t["id"] for t in turns}) == len(turns)
+        and server.call("thread/goal/get", {"threadId": tid})["goal"] == goal,
+        "Incomplete goal turn requires manual review",
+    )
+    return [t["id"] for t in turns]
+
+
+def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False,
+             worker_recovery=False):
     """One explicitly requested goal per private directory. Reopen never creates a turn."""
     require(0 < len(objective) <= 4000, "Goal exceeds the Codex objective limit")
     path = folder / "goal.json"
@@ -38,10 +73,13 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False)
     verify()
     with connect(folder, goal_workspace=root) as server:
         params = {"cwd": str(root.resolve()), "sandbox": "read-only", "approvalPolicy": "never"}
+        interrupted = []
         if resume:
             saved = _read(path)
             require(saved["binding"] == identity, "Goal binding changed")
             params["threadId"] = saved["thread"]
+            if worker_recovery:
+                interrupted = _worker_history(server, saved["thread"], root, objective)
         thread = server.call("thread/resume" if resume else "thread/start", params)["thread"]
         tid = thread["id"]
         require(tid and Path(thread["cwd"]).resolve() == root.resolve(), "Wrong goal workspace")
@@ -66,6 +104,7 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False)
             require(response["goal"]["objective"] == objective, "Goal not bound")
         started = resume
         next_check = 0
+        first_read = True
         while time.monotonic() < deadline:
             goal = server.call("thread/goal/get", {"threadId": tid})["goal"]
             require(
@@ -80,14 +119,29 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False)
             turns = thread["turns"]
             idle = thread["status"]["type"] == "idle"
             require(thread["status"]["type"] in ("active", "idle"), "Unknown goal thread state")
+            prefix = turns[:len(interrupted)]
             require(
-                all(t["status"] in ("completed", "inProgress") for t in turns),
+                [t["id"] for t in prefix] == interrupted and all(_empty_interrupt(t) for t in prefix),
+                "Interrupted goal history changed",
+            )
+            current_turns = turns[len(interrupted):]
+            # A newly scheduled turn can briefly look interrupted. Re-read once,
+            # never resubmit or accept that turn as completed.
+            if first_read and status == "active" and len(current_turns) == 1 and (
+                _empty_interrupt(current_turns[0]) and goal.get("tokensUsed") == 0
+            ):
+                first_read = False
+                time.sleep(min(2.5, max(0, deadline - time.monotonic())))
+                continue
+            first_read = False
+            require(
+                all(t["status"] in ("completed", "inProgress") for t in current_turns),
                 "Incomplete goal turn",
             )
             if status == "complete" and idle:
                 require(
-                    turns
-                    and all(t["status"] == "completed" for t in turns)
+                    current_turns
+                    and all(t["status"] == "completed" for t in current_turns)
                     and len({t["id"] for t in turns}) == len(turns),
                     "Incomplete goal history",
                 )
@@ -117,6 +171,8 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False)
                     "tokens": goal["tokensUsed"],
                     "response": digest(result),
                 }
+                if interrupted:
+                    evidence["empty_interrupted"] = interrupted
                 receipt = folder / "goal-result.json"
                 if receipt.exists():
                     require(_read(receipt) == evidence, "Goal receipt changed")
@@ -179,7 +235,8 @@ def worker_goal(folder, work, packet, config, timeout, verify, *, resume=False):
         + json.dumps(task, ensure_ascii=False)
     )
     result = run_goal(
-        folder, work, objective, [packet, control["baseline"]], timeout, verify, resume=resume
+        folder, work, objective, [packet, control["baseline"]], timeout, verify,
+        resume=resume, worker_recovery=resume,
     )
     require(
         isinstance(result, dict)

@@ -70,6 +70,8 @@ madk worker execute @worker --assignment-id ASSIGNMENT --resume-goal --confirm
 
 只重新连接原线程，不重发首次执行，不自动重置预算或恢复已暂停的 Goal。修改、清除目标，线程失联，已有部分文件写入，目标阻塞、预算或额度受限时停止并保留租约。已完成但回执不明时先对账。没有可验证的线程绑定或持续无法取得最终结构化响应时使用人工恢复流程。
 
+Worker 通过人工确认的 `--resume-goal` 重连时，若原线程未加载、目标仍 active 且总用量为整数 0，历史全部是具有完整视图、空内容、无错误的中断轮次，可等待 App Server 自行继续原目标。重连前后核对这段历史，保留所有轮次 ID，在目标结果的 `empty_interrupted` 中单列中断前缀。只有后续轮次完成并返回可核对的结构化结果才可交付。首次读到空中断会短暂等待并复查一次，持续中断、用量未知、已有内容或混合历史须停下核对。Leader 不自动跳过中断。
+
 ## 4. 逐项验收或退回
 
 交付后 Leader 使用 [受监督审核](WORKER-QUICKSTART.md#leader-verification-and-release) 核实独立停工、完整 SHA、原始验收标准、逐项证据及测试。若使用 [合并确认命令](LEADER-AUTO-REVIEW.md)，必须在手工释放前选择这条路径。退回不合并，先由 Leader 独立确认停工并按原协议 release-delivery。通过时须对具体 SHA 获得合并批准，保留源分支直到 decide 成功。

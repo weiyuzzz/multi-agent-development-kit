@@ -360,6 +360,59 @@ def test_goal_reconnect_and_binding(tmp_path, server):
         run(resume=True)
 
 
+@pytest.mark.parametrize("case", ["resume", "used", "partial", "output", "changed", "held", "error"])
+def test_worker_empty_interrupt_recovery(tmp_path, server, case):
+    objective = "bounded recovery"
+    identity = goals.digest(["key", str(tmp_path.resolve()), objective])
+    goals._save(tmp_path / "goal.json", {"version": 1, "binding": identity, "thread": "t"})
+    server.cwd, server.objective = str(tmp_path), objective
+    server.status = "paused" if case == "held" else "active"
+    previous = {
+        "id": "original", "status": "interrupted", "itemsView": "partial" if case == "partial" else "full",
+        "items": [{"type": "agentMessage"}] if case == "output" else [],
+        "error": {} if case == "error" else None,
+    }
+    original = server.call
+
+    def observe(method, params):
+        if method == "thread/resume":
+            server.status = "complete"
+        result = original(method, params)
+        if method == "thread/goal/get" and server.status == "active":
+            result["goal"]["tokensUsed"] = 1 if case == "used" else 0
+        if method == "thread/read":
+            thread = result["thread"]
+            if "thread/resume" not in server.calls:
+                thread["status"]["type"] = "notLoaded"
+            elif case == "changed":
+                previous["id"] = "replaced"
+            thread["turns"].insert(0, dict(previous))
+        return result
+
+    server.call = observe
+
+    def resume():
+        return goals.run_goal(
+            tmp_path, tmp_path, objective, "key", 20, lambda: None,
+            resume=True, worker_recovery=True,
+        )
+
+    receipt = tmp_path / "goal-result.json"
+    if case == "resume":
+        assert resume()["proceed"]
+        result = json.loads(receipt.read_text())
+        validate("goal-receipt", result)
+        assert result["empty_interrupted"] == ["original"]
+        assert result["turns"] == ["original", "0", "1"]
+    else:
+        with pytest.raises(PolicyViolation):
+            resume()
+        assert not receipt.exists()
+        if case != "changed":
+            assert "thread/resume" not in server.calls
+    assert not set(server.calls) & {"thread/goal/set", "turn/start"}
+
+
 @pytest.mark.parametrize("status", ["blocked", "paused", "budgetLimited", "usageLimited"])
 def test_goal_hold_stops_dispatch(managed, server, status):
     adapter, args = managed
