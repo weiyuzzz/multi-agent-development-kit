@@ -6,9 +6,12 @@ Session adapters should call these transitions rather than inventing their own.
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import asdict
 from typing import Any
 
 from .delivery import _validate as validate_report
+from .delivery import require_clean
 from .enums import (
     AccountStatus,
     AssignmentStatus,
@@ -380,6 +383,7 @@ class ProtocolEngine:
             and (task.branch is None or task.branch == report["branch"])
         ):
             raise PolicyViolation("Unconfirmed delivery, stoppage or checkpoint")
+        require_clean(report, {"acceptance_criteria": task.acceptance_criteria})
         self._release_lease_for_assignment(assignment_id, reason="pr_created", actor_id=actor_id)
         task.status = AssignmentStatus.IN_REVIEW
         task.updated_at = utc_now()
@@ -511,10 +515,10 @@ class ProtocolEngine:
                 {"acceptance_criteria": assignment.acceptance_criteria}, passed_ids
             ),
         )
-        self.handoffs[report.handoff_id] = report
+        require_clean(asdict(report), {"acceptance_criteria": assignment.acceptance_criteria}, transfer=True)
+        self.handoffs[report.handoff_id] = deepcopy(report)
         assignment.status = AssignmentStatus.HANDED_OFF
         assignment.updated_at = utc_now()
-        self._release_lease_for_assignment(assignment_id, reason="handoff", actor_id=actor_id)
         self._event(
             EventType.ASSIGNMENT_HANDED_OFF,
             project_id=assignment.project_id,
@@ -524,6 +528,26 @@ class ProtocolEngine:
             payload={"handoff_id": report.handoff_id, "checkpoint_commit": checkpoint_commit},
         )
         return report
+
+    def confirm_handoff(
+        self, handoff_id: str, *, actor_id: str, stopped_session: str, checkpoint: str,
+    ) -> None:
+        """Leader confirms stoppage and the independently checked remote SHA."""
+        report = self.handoffs[handoff_id]
+        task = self._get_assignment(report.assignment_id)
+        if actor_id != self.projects[task.project_id].leader_agent_id:
+            raise PolicyViolation("Only the project Leader can confirm handoff")
+        if (
+            task.status is not AssignmentStatus.HANDED_OFF
+            or self._get_session(task.session_id).status is SessionStatus.UNKNOWN
+            or stopped_session != task.session_id or stopped_session != report.from_session_id
+            or report.checkpoint_pushed is not True or not checkpoint
+            or report.checkpoint_commit != checkpoint
+            or report.project_id != task.project_id or report.issue_ref != task.issue_ref
+        ):
+            raise PolicyViolation("Confirm stopped Session and pushed handoff checkpoint")
+        require_clean(asdict(report), {"acceptance_criteria": task.acceptance_criteria}, transfer=True)
+        self._release_lease_for_assignment(task.assignment_id, reason="handoff", actor_id=actor_id)
 
     def reassign_after_handoff(
         self,
@@ -536,6 +560,11 @@ class ProtocolEngine:
         previous = self._get_assignment(assignment_id)
         if previous.status is not AssignmentStatus.HANDED_OFF:
             raise InvalidTransition("Only a handed-off assignment can be reassigned")
+        if any(
+            lease.assignment_id == assignment_id and lease.status is not LeaseStatus.RELEASED
+            for lease in self.leases.values()
+        ):
+            raise PolicyViolation("Leader must confirm handoff before reassignment")
         session = self._get_session(new_session_id)
         if session.project_id != previous.project_id or session.agent_id != new_agent_id:
             raise PolicyViolation("New Session does not match the requested project Agent")
@@ -547,6 +576,7 @@ class ProtocolEngine:
             points=previous.points,
             actor_id=actor_id,
             parent_assignment_id=previous.assignment_id,
+            acceptance_criteria=list(previous.acceptance_criteria),
         )
 
     def mark_session_unknown(self, session_id: str, *, actor_id: str) -> None:

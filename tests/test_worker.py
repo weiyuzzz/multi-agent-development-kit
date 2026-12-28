@@ -101,7 +101,7 @@ def fixture(tmp_path, monkeypatch):
     git(tmp_path, "init", "--bare", str(client.remote))
     git(tmp_path, "init", "-b", packet["branch"], str(tmp_path / "initial"))
     git(tmp_path / "initial", "commit", "--allow-empty", "-m", "base")
-    git(tmp_path / "initial", "push", str(client.remote), "HEAD")
+    git(tmp_path / "initial", "push", str(client.remote), "HEAD", "HEAD:refs/heads/main")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
     monkeypatch.setattr(worker, "GhClient", lambda *, background=False: client)
     monkeypatch.setattr(
@@ -149,7 +149,7 @@ HANDOFF = [
     "manual",
     "checked",
 ]
-SUBMIT = ["submit", "session-b", "--completed", "tests", "--test", "pytest", "passed"]
+SUBMIT = ["submit", "session-b", "--completed", "tests", "--test", "python -m pytest -q", "passed"]
 
 
 def test_supervised_end_to_end(fixture, capsys):
@@ -208,6 +208,8 @@ def test_supervised_end_to_end(fixture, capsys):
     assert second["acceptance_checklist"][0]["passes"] is False
     assert not second["lease_granted"]
     final = commit(Path(second["workspace"]), "tests/test_api.py")
+    second["acceptance_checklist"][0]["passes"] = True
+    Path(second["checklist_path"]).write_text(json.dumps(second["acceptance_checklist"]))
     assert main(SUBMIT) == 0
     assert not client.pulls
     client.lose_response = True

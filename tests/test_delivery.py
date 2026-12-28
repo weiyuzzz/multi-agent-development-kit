@@ -48,13 +48,14 @@ def project():
     report = handoff_report()
     for k in (
         "handoff_id",
-        "remaining",
-        "blockers",
         "quota_observation_id",
         "created_at",
         "checkpoint_pushed",
     ):
         del report[k]
+    from madk_core.models import acceptance_checklist
+
+    report.update(remaining=[], blockers=[], acceptance_checklist=acceptance_checklist(assignment_packet(), ["ac-1"]))
     title, body = pr_text(report)
     client.pr = {
         "title": title,
@@ -559,3 +560,36 @@ def test_delivery_checklist_is_verified_against_the_packet(project):
     row["description"] = assignment_packet()["acceptance_criteria"][0]
     publish(project)
     assert adapter.verify_delivery(KEY, **LEADER)["report"]["acceptance_checklist"] == [row]
+
+
+@pytest.mark.parametrize(("fault", "message"), [
+    ("failed", "Tests must pass"),
+    ("unknown", "Tests must pass"),
+    ("wrong-suite", "Missing passing evidence"),
+    ("checkpoint", "Remote branch moved"),
+    ("handoff", "Incomplete Handoff"),
+    ("unchecked", "Confirm passes"),
+    ("legacy", "acceptance_checklist"),
+    ("blocked", "Resolve remaining"),
+])
+def test_clean_release_requires_all_evidence(project, fault, message):
+    adapter, report = project
+    if fault in ("failed", "unknown"):
+        report["tests_run"][0]["result"] = fault
+    elif fault == "wrong-suite":
+        report["tests_run"][0]["command"] = "echo ok"
+    elif fault == "handoff":
+        del report["remaining"]
+    elif fault == "legacy":
+        del report["acceptance_checklist"]
+    elif fault == "blocked":
+        report["blockers"] = ["Pending review"]
+    elif fault == "unchecked":
+        report["acceptance_checklist"][0]["passes"] = False
+    adapter.client.pr["body"] = pr_text(report)[1]
+    publish(project)
+    if fault == "checkpoint":
+        adapter.client.branch_head_sha = "b" * 40
+    with pytest.raises(PolicyViolation, match=message):
+        adapter.release_delivery(KEY, **LEADER, **STOP)
+    assert counts(adapter) == (1, 0)

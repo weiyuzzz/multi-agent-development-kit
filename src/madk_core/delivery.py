@@ -111,7 +111,9 @@ def _text(value):
 
 def _validate(doc, key):
     _require(
-        isinstance(doc, dict) and set(doc) - {"acceptance_checklist"} == {*_FIELDS, "base", "pr_url"},
+        isinstance(doc, dict) and set(doc) - {
+            "acceptance_checklist", "remaining", "blockers"
+        } == {*_FIELDS, "base", "pr_url"},
         "Incomplete delivery report",
     )
     _require(
@@ -123,6 +125,10 @@ def _validate(doc, key):
     )
     if "acceptance_checklist" in doc:
         validate_checklist(doc["acceptance_checklist"])
+    for field in ("remaining", "blockers"):
+        if field in doc:
+            values = doc[field]
+            _require(isinstance(values, list) and all(map(_text, values)), f"Invalid {field}")
     validate_issue_ref(doc["issue_ref"])
     for field in ("changed_files", "completed", "tests_run"):
         values = doc[field]
@@ -137,6 +143,50 @@ def _validate(doc, key):
                 )
             else:
                 _require(_text(value), f"Invalid {field}")
+
+
+def _suite(command):
+    # Only the exact invocations supported by the supervised runner are equivalent.
+    return {
+        "python -B -m pytest -q -p no:cacheprovider": "python -m pytest -q",
+        "pytest -q": "python -m pytest -q",
+        "python -B -m unittest -v": "python -m unittest",
+        "python -m unittest -v": "python -m unittest",
+    }.get(command, command)
+
+
+def require_clean(report, packet, *, transfer=False):
+    """Check evidence before release. Caller independently verifies the remote checkpoint."""
+    for field in ("completed", "changed_files", "remaining", "blockers"):
+        values = report.get(field)
+        _require(
+            isinstance(values, list) and all(map(_text, values))
+            and (values or field in ("remaining", "blockers")),
+            f"Incomplete Handoff: supply {field}",
+        )
+    tests = report.get("tests_run")
+    _require(isinstance(tests, list) and tests, "Missing passing test evidence")
+    passed = set()
+    for test in tests:
+        _require(
+            isinstance(test, dict) and _text(test.get("command")) and _text(test.get("result"))
+            and re.fullmatch(r"(?:[1-9][0-9]* )?passed", test["result"].strip(), re.IGNORECASE),
+            "Tests must pass. Report passed or N passed for each command",
+        )
+        passed.add(_suite(test["command"]))
+    for command in packet.get("tests", []):
+        _require(_suite(command) in passed, f"Missing passing evidence for {command}")
+    rows = report.get("acceptance_checklist")
+    _require(rows, "Supply acceptance_checklist from the original Packet and verify passes")
+    validate_checklist(rows, packet)
+    if transfer:
+        _require(
+            all(row["passes"] for row in rows) or report["remaining"],
+            "Describe remaining work for unchecked acceptance items",
+        )
+    else:
+        _require(all(row["passes"] for row in rows), "Confirm passes for every acceptance item")
+        _require(not report["remaining"] and not report["blockers"], "Resolve remaining work and blockers")
 
 
 def predecessor(history, created):
@@ -395,7 +445,12 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
             "PR or base changed",
         )
         tip, status = adapter._verify_checkpoint_branch_ancestry(repo, doc["branch"], head)
-        _require(tip == head and status == "identical", "Remote branch moved")
+        _require(
+            tip == head and status == "identical",
+            "Remote branch moved. Push and verify the reviewed checkpoint before release",
+        )
+        if confirmation and stage == 1:
+            require_clean(doc, packet)
         return stage, expected
 
     stage, expected = check(adapter.read_events())

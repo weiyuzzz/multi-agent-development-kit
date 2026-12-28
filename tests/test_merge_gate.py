@@ -154,3 +154,15 @@ def test_audit_failure_stops_before_next_write(ready, monkeypatch, failure):
         gate.merge_gate(ready, LEADER_CREDENTIAL, KEY, True)
     assert ready.client.put_json.call_count == int(failure == "merged")
     assert counts(ready) == (1, 0)
+
+
+def test_incomplete_acceptance_blocks_before_merge(request):
+    delivery = request.getfixturevalue("project")
+    adapter, report = delivery
+    report["acceptance_checklist"][0]["passes"] = False
+    publish(delivery)
+    adapter.client.put_json = Mock()
+    with pytest.raises(PolicyViolation, match="Confirm passes"):
+        gate._review(adapter, LEADER_CREDENTIAL, KEY)
+    adapter.client.put_json.assert_not_called()
+    assert counts(adapter) == (1, 0)

@@ -81,7 +81,7 @@ A handoff to a different Worker creates a new Assignment ID for the same Issue a
 
 A lease is acquired when an assignment becomes Active. It is released only after:
 
-- a valid pushed-code handoff; or
+- the Leader confirms the stopped Session and verified pushed checkpoint of a valid handoff; or
 - the Leader verifies persisted PR delivery, confirms the exact stopped Session and checkpoint, and explicitly releases; or
 - an explicitly authorized cancellation after safe cleanup.
 
@@ -157,7 +157,32 @@ Handoffs also accept optional `next_steps` and `known_pitfalls` arrays of
 nonblank strings alongside `completed`, `remaining` and `blockers`. Old Packets,
 reports and retry receipts remain readable. Missing evidence means unknown.
 A check mark records a Worker assertion only. Reviewers still verify evidence.
-This extension does not change release authority or add a release gate.
+### Start and release checks
+
+After claim and execution approval, before development, the Worker MUST run
+the trusted project repository entry's `smoke_command` against a clean copy
+of the target default branch. Missing configuration, drift, timeout or failure
+blocks start. Report the failed baseline and retry after correction. See
+[setup and trust requirements](WORKER-QUICKSTART.md#start-on-device-a).
+
+Before releasing a delivered assignment, the Leader MUST confirm the stopped
+Session and reviewed commit. Check all four conditions again at the write.
+
+1. Every reported test passed and the Packet's required commands are covered.
+2. The remote branch tip equals the reviewed PR checkpoint.
+3. The persisted final report contains the handoff summary, including explicit
+   empty `remaining` and `blockers`. A separate transfer is unnecessary.
+4. The checklist matches the Packet and all flags are true. Tests and changed
+   files are shared evidence for the checklist. Review each claim against the
+   diff and test output. The gate cannot prove semantic correctness.
+
+Read-only verification still accepts historical reports. Missing evidence
+blocks a new release. Preserve the original receipt and request Leader
+reconciliation. Never edit history or infer a pass. In the reference engine,
+`handoff` records partial work and retains the lease. `confirm_handoff`
+requires Leader confirmation of stoppage and independently verified push.
+Unchecked transfer items require explicit remaining work. Reassignment
+preserves the original criteria and resets the flags.
 
 ## 8. Event envelope
 

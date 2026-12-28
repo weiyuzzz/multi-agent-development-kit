@@ -4,6 +4,7 @@ import json
 import re
 import sys
 
+from .delivery import require_clean
 from .errors import PolicyViolation
 from .leader_auto_review import _in_scope, recommend
 from .leader_status import _ci
@@ -33,6 +34,7 @@ def _review(adapter, credential, key):
     _require(not delivery["lease_released"], "Delivery already released")
     report = delivery["report"]
     packet = adapter.get_assignment_packet(report["issue_ref"], key)
+    require_clean(report, packet)
     repo = adapter.delivery_repository(packet)
     match = re.fullmatch(
         rf"https://github\.com/{re.escape(repo)}/pull/([1-9][0-9]*)", report["pr_url"]

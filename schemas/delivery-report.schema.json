@@ -3,6 +3,8 @@
   "$id": "https://madk.dev/schemas/delivery-report-1.0.schema.json",
   "type": "object",
   "properties": {
+    "remaining": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "blockers": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "acceptance_checklist": {
       "type": "array", "minItems": 1,
       "items": {
