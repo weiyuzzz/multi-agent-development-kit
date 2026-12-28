@@ -99,6 +99,21 @@ def test_resume_and_refuse_drift(pilot):
     assert not api.pulls and approvals == ["execute"]
 
 
+def test_checklist_drift_during_tests_blocks_publication(pilot, monkeypatch):
+    api, approvals, run = pilot
+
+    def change_flags(work, tests, timeout):
+        path = work.parent / "acceptance.json"
+        rows = json.loads(path.read_text())
+        rows[0]["passes"] = True
+        path.write_text(json.dumps(rows))
+        return [("pytest", "passed")]
+
+    monkeypatch.setattr(s, "verify", change_flags)
+    assert run("run", "--interactive")[0] != 0
+    assert approvals == ["execute", "deliver"] and not api.pulls
+
+
 def test_reject_unapproved_file(pilot, monkeypatch):
     api, approvals, run = pilot
     monkeypatch.setattr(s, "develop", lambda root, *a: (root / "unrelated").touch())

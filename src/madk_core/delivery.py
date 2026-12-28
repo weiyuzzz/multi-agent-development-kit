@@ -6,7 +6,7 @@ import re
 
 from .errors import ConflictError, PolicyViolation
 from .issue_ref import validate_issue_ref
-from .models import OwnershipEvent
+from .models import OwnershipEvent, validate_checklist
 
 
 def _require(condition, message):
@@ -111,7 +111,7 @@ def _text(value):
 
 def _validate(doc, key):
     _require(
-        isinstance(doc, dict) and set(doc) == {*_FIELDS, "base", "pr_url"},
+        isinstance(doc, dict) and set(doc) - {"acceptance_checklist"} == {*_FIELDS, "base", "pr_url"},
         "Incomplete delivery report",
     )
     _require(
@@ -121,6 +121,8 @@ def _validate(doc, key):
         and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", doc["checkpoint_commit"]),
         "Invalid delivery identity or checkpoint",
     )
+    if "acceptance_checklist" in doc:
+        validate_checklist(doc["acceptance_checklist"])
     validate_issue_ref(doc["issue_ref"])
     for field in ("changed_files", "completed", "tests_run"):
         values = doc[field]
@@ -338,6 +340,8 @@ def process(adapter, key, credential, *, document=None, confirmation=None):
     if confirmation is not None:
         _require(confirmation == (sid, head), "Confirm stopped Session and reviewed checkpoint")
     packet = adapter.get_assignment_packet(issue, key)
+    if "acceptance_checklist" in doc:
+        validate_checklist(doc["acceptance_checklist"], packet)
     worker = adapter._registered_agent(registry, packet.get("preferred_worker_agent_id"))
     _require(
         packet["project_id"] == doc["project_id"] == config["project_id"]

@@ -20,12 +20,35 @@ or an existing trusted, clean checkout at the remote tip. If omitted, MADK
 clones into the session directory. Work only in the printed workspace after
 Leader authorization. Start does not grant a lease, launch an agent or isolate code.
 
+## Record acceptance
+
+The JSON from `madk start` includes `checklist_path` and `acceptance_checklist`.
+Keep the local `acceptance.json` in its private session directory outside the
+checkout. An initial example for a single criterion is
+
+```json
+[{"id":"ac-1","description":"Greeting appears in the CLI","passes":false}]
+```
+
+Change only `passes` to true for criteria with supporting evidence. Repeating
+start preserves progress. Restore missing or damaged rows from the original
+Packet in order and recheck the evidence before marking them. The supervised
+execution receipt output also identifies the path for review before delivery.
+The CLI includes the checklist in the handoff or delivery report. Keep it
+unchanged on retries. The next assignment starts from all false. Review the
+previous handoff separately.
+
+For a standalone `madk checkpoint` draft, repeat `--passed ac-1` with each
+verified ID. Unspecified items start false. Both checkpoint and handoff accept
+repeatable `--next-step` and `--known-pitfall` flags. Use concrete actions and
+reproducible constraints. Never include secrets in report text.
+
 ## Hand off
 
 Commit locally and run the tests yourself. Preview the report first.
 
 ```sh
-madk handoff s1 --completed "Added greeting" --remaining "Add tests" --test "Manual check" "Passed"
+madk handoff s1 --completed "Added greeting" --remaining "Add tests" --next-step "Test empty input" --known-pitfall "Use UTF-8" --test "Manual check" "Passed"
 ```
 
 Review the full diff against the assignment, including every commit being pushed.
@@ -33,7 +56,7 @@ Check for secrets in files and evidence. Replace FULL_SHA with the complete
 checkpoint_commit from the preview. This publishes to GitHub.
 
 ```sh
-madk handoff s1 --completed "Added greeting" --remaining "Add tests" --test "Manual check" "Passed" --publish FULL_SHA
+madk handoff s1 --completed "Added greeting" --remaining "Add tests" --next-step "Test empty input" --known-pitfall "Use UTF-8" --test "Manual check" "Passed" --publish FULL_SHA
 ```
 
 Stop work. The Leader verifies the handoff and prior session stoppage, then

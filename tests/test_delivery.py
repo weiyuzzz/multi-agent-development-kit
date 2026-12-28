@@ -548,3 +548,14 @@ def test_report_disappears_after_event_write(project, backfill, monkeypatch):
     with pytest.raises(NotFoundError):
         adapter.release_delivery(KEY, **LEADER, **STOP)
     assert counts(adapter) == (1, 0) and client.put_count == writes
+
+def test_delivery_checklist_is_verified_against_the_packet(project):
+    adapter, report = project
+    row = {"id": "ac-1", "description": "changed", "passes": True}
+    report["acceptance_checklist"] = [row]
+    with pytest.raises(PolicyViolation, match="acceptance_checklist"):
+        publish(project)
+    assert counts(adapter) == (0, 0)
+    row["description"] = assignment_packet()["acceptance_criteria"][0]
+    publish(project)
+    assert adapter.verify_delivery(KEY, **LEADER)["report"]["acceptance_checklist"] == [row]

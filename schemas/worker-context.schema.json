@@ -3,6 +3,7 @@
   "$id": "https://madk.dev/schemas/worker-context-1.0.schema.json",
   "type": "object",
   "properties": {
+    "checklist_version": { "const": "1.0" },
     "schema_version": {
       "const": "1.0"
     },

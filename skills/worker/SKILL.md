@@ -57,6 +57,11 @@ Reserved is preauthorization, not remote wake-up. Continue it only in the same s
 
 ## PR delivery
 
+Use the private checklist_path from madk start. Preserve all IDs, descriptions
+and ordering. Only set passes from verified evidence. At handoff use repeatable
+--next-step and --known-pitfall for the successor. Preserve remaining and
+blockers separately. On takeover use the new assignment's own checklist.
+
 Before PR creation, verify acceptance criteria and tests. Publish test evidence, known limitations, and the Issue reference. Persist the report and stop work. Give the Leader the full checkpoint and stopped
 Session. The Leader verifies and releases the lease. PR creation alone leaves
 the execution slot occupied. Do not begin Reserved work until safe release.

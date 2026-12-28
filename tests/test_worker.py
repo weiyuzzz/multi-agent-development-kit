@@ -157,10 +157,21 @@ def test_supervised_end_to_end(fixture, capsys):
     assert main(start("a")) == 0
     first = json.loads(capsys.readouterr().out)
     root = Path(first["workspace"])
+    checklist = Path(first["checklist_path"])
+    rows = first["acceptance_checklist"]
+    assert rows[0]["passes"] is False and not checklist.is_relative_to(root)
+    rows[0]["passes"] = True
+    checklist.write_text(json.dumps(rows))
     assert main(start("a")) == 0
-    capsys.readouterr()
+    assert json.loads(capsys.readouterr().out)["acceptance_checklist"] == rows
     checkpoint = commit(root, "src/api.py")
     writes = client.put_count
+    checklist.unlink()
+    assert main(HANDOFF) == 2
+    checklist.write_text("[]")
+    assert main(HANDOFF + ["--publish", checkpoint]) == 2
+    assert client.put_count == writes
+    checklist.write_text(json.dumps(rows))
     assert main(HANDOFF) == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview["preview"]["changed_files"] == ["src/api.py"]
@@ -175,8 +186,9 @@ def test_supervised_end_to_end(fixture, capsys):
     assert main(HANDOFF + ["--publish", ""]) == 2
     assert main(HANDOFF + ["--completed", " ", "--publish", checkpoint]) == 2
     assert not list(Path.home().rglob("delivery.json"))
-    assert main(HANDOFF + ["--publish", checkpoint]) == 0
-    assert main(HANDOFF + ["--publish", checkpoint]) == 0
+    notes = ["--next-step", "Run CLI", "--next-step", "Inspect output", "--known-pitfall", "Use UTF-8"]
+    assert main(HANDOFF + notes + ["--publish", checkpoint]) == 0
+    assert main(HANDOFF + notes + ["--publish", checkpoint]) == 0
     assert len(client.comments) == 2
     assert main(HANDOFF + ["--publish", checkpoint, "--remaining", "different"]) == 2
     fixture.publish_assignment(
@@ -190,6 +202,10 @@ def test_supervised_end_to_end(fixture, capsys):
     assert main(start("b") + ["--previous-stopped"]) == 0
     second = json.loads(capsys.readouterr().out)
     assert second["handoff"]["checkpoint_commit"] == second["head"] == checkpoint
+    assert second["handoff"]["next_steps"] == ["Run CLI", "Inspect output"]
+    assert second["handoff"]["known_pitfalls"] == ["Use UTF-8"]
+    assert second["handoff"]["acceptance_checklist"] == rows
+    assert second["acceptance_checklist"][0]["passes"] is False
     assert not second["lease_granted"]
     final = commit(Path(second["workspace"]), "tests/test_api.py")
     assert main(SUBMIT) == 0
@@ -201,6 +217,7 @@ def test_supervised_end_to_end(fixture, capsys):
     review = fixture.verify_delivery("replacement", actor_credential=LEADER_CREDENTIAL)
     assert review["delivery_persisted"] and not review["lease_released"]
     assert review["report"]["checkpoint_commit"] == final
+    assert review["report"]["acceptance_checklist"] == second["acceptance_checklist"]
     assert len(client.pulls) == 1
     assert client.pulls[0]["head"]["sha"] == final
     for path in Path.home().glob(".madk/runs/*/*.json"):
@@ -244,3 +261,14 @@ def test_existing_pr_blocks_start(fixture):
     writes = fixture.client.put_count
     assert main(start("a")) == 2
     assert fixture.client.put_count == writes
+
+def test_legacy_session_and_missing_checklist(tmp_path):
+    from madk_core.errors import PolicyViolation
+    from madk_core.worker import _checklist
+
+    path = tmp_path / "context.json"
+    path.write_text('{"schema_version": "1.0"}')
+    assert _checklist(tmp_path, assignment_packet())[0]["passes"] is False
+    path.write_text('{"schema_version": "1.0", "checklist_version": "1.0"}')
+    with pytest.raises(PolicyViolation, match="acceptance.json"):
+        _checklist(tmp_path, assignment_packet())

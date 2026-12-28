@@ -15,7 +15,7 @@ from .errors import AssignmentPacketMissing, ConflictError, NotFoundError, Polic
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
 from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
-from .models import OwnershipEvent
+from .models import OwnershipEvent, acceptance_checklist, validate_checklist, validate_handoff_notes
 from .token_broker.server import installation_for
 
 _LEGACY_EVENT_PATH = ".madk/events/events.jsonl"
@@ -1094,6 +1094,7 @@ class GitHubProjectAdapter:
             "issue_ref": issue_ref,
             "event_revision": revision,
             "assignment_path": assignment_path,
+            "acceptance_checklist": acceptance_checklist(packet),
             "comment_id": comment_id,
             "comment_created": created,
             "comment_status": comment_report["status"],
@@ -1156,6 +1157,8 @@ class GitHubProjectAdapter:
             raise PolicyViolation(
                 f"Cannot publish handoff for unknown Assignment {report['assignment_id']}"
             ) from exc
+        if "acceptance_checklist" in report:
+            validate_checklist(report["acceptance_checklist"], assignment_packet)
         if assignment_packet["project_id"] != config["project_id"]:
             raise PolicyViolation("Stored Assignment Packet belongs to another project")
         if assignment_packet["branch"] != report["branch"]:
@@ -1451,6 +1454,9 @@ class GitHubProjectAdapter:
         if value.get("handoff_id") != handoff_id:
             raise PolicyViolation("Stored Handoff Report ID does not match its file path")
         issue_ref = value["issue_ref"]
+        if "acceptance_checklist" in value:
+            packet = self.get_assignment_packet(issue_ref, value["assignment_id"])
+            validate_checklist(value["acceptance_checklist"], packet)
         self._require_ownership_event(
             "assignment.handed_off",
             value["assignment_id"],
@@ -2068,6 +2074,9 @@ def _validate_handoff_report(report: dict[str, Any]) -> None:
     validate_issue_ref(report["issue_ref"])
     if "delivery_repository" in report:
         raise PolicyViolation("Only the Assignment Packet may specify delivery_repository")
+    validate_handoff_notes(report)
+    if "acceptance_checklist" in report:
+        validate_checklist(report["acceptance_checklist"])
     if report["checkpoint_pushed"] is not True:
         raise PolicyViolation("Handoff requires checkpoint_pushed=true")
     if not isinstance(report["checkpoint_commit"], str) or not _COMMIT_PATTERN.fullmatch(report["checkpoint_commit"]):

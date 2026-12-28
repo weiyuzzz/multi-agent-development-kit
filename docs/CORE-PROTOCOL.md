@@ -141,6 +141,24 @@ A valid handoff MUST include:
 
 A Worker MUST NOT release its lease until the checkpoint is pushed and the report is persisted to the Issue thread and Project MADK Repository history. If pushing is impossible, the Worker reports the blocker and retains the lease until a safe handoff is completed by an authorized recovery process.
 
+### Assignment acceptance and continuation notes
+
+The original Packet remains immutable. Publication derives the
+[acceptance checklist](../schemas/acceptance-checklist.schema.json) in
+`acceptance_criteria` order, with assignment-local IDs `ac-1`, `ac-2`, …,
+verbatim descriptions and every `passes` set to false. Identical descriptions
+keep distinct IDs. Workers MAY change only the boolean `passes`. The adapter
+MUST compare every supplied checklist with the original Packet at publication
+and verified readback. Schema validation alone cannot check that binding.
+A new assignment always gets fresh flags, including after a transfer.
+
+Version 1.0 handoff and delivery reports MAY include `acceptance_checklist`.
+Handoffs also accept optional `next_steps` and `known_pitfalls` arrays of
+nonblank strings alongside `completed`, `remaining` and `blockers`. Old Packets,
+reports and retry receipts remain readable. Missing evidence means unknown.
+A check mark records a Worker assertion only. Reviewers still verify evidence.
+This extension does not change release authority or add a release gate.
+
 ## 8. Event envelope
 
 Every state-changing event MUST include:

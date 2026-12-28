@@ -231,6 +231,30 @@ class ProtocolEngineTests(unittest.TestCase):
         self.assertEqual(len(active_leases), 2)
         self.assertEqual({lease.project_id for lease in active_leases}, {"project-a", "project-b"})
 
+    def test_assignment_criteria_and_handoff_snapshot(self):
+        criteria = ["Check CLI", "Verify output"]
+        task = self.engine.create_assignment(
+            project_id="project-a", issue_ref="owner/backend#101", agent_id="agent-a",
+            session_id="session-a1", points=3, actor_id="leader-a", acceptance_criteria=criteria,
+        )
+        criteria.clear()
+        self.assertEqual([row["passes"] for row in task.acceptance_checklist], [False, False])
+        self.engine.start_assignment(task.assignment_id, actor_id="leader-a")
+        evidence = {
+            "actor_id": "worker-a",
+            "checkpoint_commit": "abc1234567890",
+            "checkpoint_pushed": True,
+            "completed": ["CLI"],
+            "remaining": ["Output"],
+            "changed_files": ["cli.py"],
+            "tests_run": [],
+        }
+        with self.assertRaises(PolicyViolation):
+            self.engine.handoff(task.assignment_id, passed_ids=("ac-3",), **evidence)
+        self.assertEqual(task.status, AssignmentStatus.ACTIVE)
+        report = self.engine.handoff(task.assignment_id, passed_ids=("ac-1",), **evidence)
+        self.assertEqual([r["passes"] for r in report.acceptance_checklist], [True, False])
+
     def test_handoff_requires_pushed_checkpoint_and_report(self) -> None:
         assignment = self.assignment()
         self.engine.start_assignment(assignment.assignment_id, actor_id="leader-a")
@@ -254,7 +278,11 @@ class ProtocolEngineTests(unittest.TestCase):
             remaining=["API"],
             changed_files=["src/schema.py"],
             tests_run=[{"command": "pytest", "result": "passed"}],
+            next_steps=["Run integration tests"],
+            known_pitfalls=["Use a separate checkout"],
         )
+        self.assertEqual(report.next_steps, ["Run integration tests"])
+        self.assertEqual(report.known_pitfalls, ["Use a separate checkout"])
         self.assertTrue(report.checkpoint_pushed)
         self.assertEqual(self.engine.get_assignment(assignment.assignment_id).status, AssignmentStatus.HANDED_OFF)
         self.assertEqual(self.engine.get_leases_for_account("acct-codex-a")[0].status.value, "released")

@@ -57,6 +57,9 @@ def test_two_clones(tmp_path, monkeypatch, capsys):
     report = tmp_path / "handoff.json"
     checkpoint = [
         "checkpoint",
+        "--next-step", "Run regression",
+        "--known-pitfall", "Fresh checkout",
+        "--passed", "ac-1",
         "--workspace",
         str(a),
         "--packet",
@@ -84,6 +87,10 @@ def test_two_clones(tmp_path, monkeypatch, capsys):
     git(a, "push", "origin", "HEAD")
     assert main(checkpoint) == 0
     original = report.read_bytes()
+    doc = json.loads(original)
+    assert doc["next_steps"] == ["Run regression"]
+    assert doc["known_pitfalls"] == ["Fresh checkout"]
+    assert doc["acceptance_checklist"][0]["passes"] is True
     schema = Path(__file__).resolve().parents[1] / "schemas/handoff-report.schema.json"
     jsonschema.validate(json.loads(original), json.loads(schema.read_text()))
     assert main(checkpoint) == 2 and report.read_bytes() == original
