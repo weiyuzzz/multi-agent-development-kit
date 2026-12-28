@@ -262,6 +262,19 @@ def test_dirty_and_concurrent_push(fixture, capsys, tmp_path):
     assert len(fixture.client.comments) == 1
 
 
+def test_missing_plan_stops_before_smoke_and_session(fixture, monkeypatch, capsys):
+    from test_outcome_context import install, project
+
+    config = project()
+    del config["policies"]["dispatch"]
+    install(fixture.client, config)
+    writes = fixture.client.put_count
+    monkeypatch.setattr(worker, "_smoke", lambda *args: pytest.fail("unexpected smoke"))
+    assert main(start("a")) == 2
+    assert "policies.dispatch" in capsys.readouterr().err
+    assert fixture.client.put_count == writes
+
+
 def test_existing_pr_blocks_start(fixture):
     fixture.client.pulls.append({"state": "closed"})
     writes = fixture.client.put_count

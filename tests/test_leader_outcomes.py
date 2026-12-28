@@ -375,6 +375,37 @@ def test_record_is_append_only_proposal(tmp_path, capsys):
     assert main(args) == 2 and not Path(args[-1]).exists()
 
 
+def test_control_requires_dispatch_but_legacy_read_is_supported():
+    cfg, _ = setup()
+    schema = json.loads((Path(__file__).parents[1] / "schemas/project.schema.json").read_text())
+    validator = Draft202012Validator(schema)
+    del cfg["policies"]["dispatch"]
+    assert validate_project_config(cfg) and not validator.is_valid(cfg)
+    del cfg["policies"]["outcome_control"]
+    assert not validate_project_config(cfg) and validator.is_valid(cfg)
+
+
+def test_started_reservation_counts_toward_account_and_project_limits():
+    cfg, control = setup()
+    client = FakeGitHubClient()
+    install(client, cfg)
+    adapter = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    packet = dict(assignment_packet(), assignment_type="reserved")
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    history = adapter.read_events()
+
+    def second():
+        return recommend(cfg, history, agent_registry(), workers())["items"][B]
+
+    assert second()["worker"] == "worker-a"
+    history.append(dict(history[0], event_type="assignment.started", payload={}))
+    assert second()["reason"] == "account occupied"
+    control["tasks"][B]["workers"] = ["worker-b"]
+    assert second()["worker"] == "worker-b"
+    control["concurrency"] = 1
+    assert second()["reason"] == "concurrency limit"
+
+
 def test_path_overlap_concurrency_and_recommendations():
     cfg, c = setup()
     rules = cfg["policies"]["dispatch"]["outcomes"]
@@ -391,13 +422,13 @@ def test_path_overlap_concurrency_and_recommendations():
     assert rows()[B]["reason"] == "concurrency"
 
 
-def test_real_planning_mapping(capsys):
+def test_example_planning_mapping(capsys):
     root = Path(__file__).resolve().parents[1]
     args = [
         "--project",
         str(root / "examples/leader/project.json"),
         "--planning",
-        str(root / ".planning"),
+        str(root / "examples/leader/planning"),
     ]
     assert main(["leader", "gsd", *args]) == 0
     result = json.loads(capsys.readouterr().out)
@@ -410,6 +441,28 @@ def test_device_requires_device_receipt():
     cfg, c = setup()
     c["batches"] = [batch(1, B, decisions=[accept(1)])]
     assert validate_project_config(cfg)
+
+
+def test_cli_and_web_share_the_same_acceptance_snapshot(tmp_path, capsys):
+    from test_overview_github import Reads
+
+    from madk_core.overview.github import github_snapshot
+
+    cfg, control = setup()
+    control["batches"] = [
+        batch(1, decisions=[accept(0)]),
+        batch(2, B, decisions=[accept(1, "device")]),
+    ]
+    control["candidate"] = "b" * 40
+    client = FakeGitHubClient()
+    install(client, cfg)
+    source = tmp_path / "project.json"
+    source.write_text(json.dumps(cfg), encoding="utf-8")
+    assert main(["leader", "status", "--project", str(source)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report == github_snapshot(Reads(client), PROJECT_REPOSITORY)["outcomes"]
+    assert report["accepted"] == 1 and report["percent"] == 60
+    assert report["release_missing"] == ["AC-1"] and not report["execution_authorized"]
 
 
 def test_web_projection_has_no_secrets_or_worker_allowlist():

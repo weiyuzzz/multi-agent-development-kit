@@ -1060,7 +1060,13 @@ class GitHubProjectAdapter:
         else:
             try:
                 stored = self.get_assignment_packet(issue_ref, assignment_id)
-            except NotFoundError:
+            except AssignmentPacketMissing:
+                # A legacy event does not contain scope, tests or acceptance criteria.
+                # Without an approved plan or the original packet we cannot bind a retry.
+                if "dispatch" not in config["policies"]:
+                    raise PolicyViolation(
+                        "Missing legacy packet and policies.dispatch; reconcile the original plan"
+                    ) from None
                 self._check_read_first(target, packet.get("read_first", []))
             else:
                 if stored != packet:
@@ -1079,7 +1085,10 @@ class GitHubProjectAdapter:
 
         def check(current):
             check_authority()
-            if plan is None and any(e["idempotency_key"] == event.idempotency_key for e in current):
+            if plan is None and any(
+                e["idempotency_key"] == event.idempotency_key and "baseline" not in e["payload"]
+                for e in current
+            ):
                 return  # Only repair an already committed legacy write.
             decisions.gate(config, packet, current, registry)
 
@@ -1270,6 +1279,14 @@ class GitHubProjectAdapter:
     ) -> dict[str, Any]:
         _validate_id(assignment_id, "assignment_id")
         return delivery.process(self, assignment_id, actor_credential)
+
+    def release_handoff(
+        self, handoff_id: str, *, stopped_session: str, checkpoint: str, actor_credential: str
+    ) -> dict[str, Any]:
+        _validate_id(handoff_id, "handoff_id")
+        return delivery.release_handoff(
+            self, handoff_id, actor_credential, stopped_session, checkpoint
+        )
 
     def release_delivery(
         self, assignment_id: str, *, stopped_session: str, checkpoint: str, actor_credential: str

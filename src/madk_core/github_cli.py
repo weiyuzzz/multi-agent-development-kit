@@ -135,11 +135,12 @@ def add_github_subcommands(subparsers: Any) -> None:
     gate.add_argument("--assignment-id", required=True)
     gate.add_argument("--confirm", action="store_true", help="Prompt for human confirmation")
 
-    for name in ("verify-delivery", "release-delivery"):
+    for name in ("verify-delivery", "release-delivery", "release-handoff"):
         command = commands.add_parser(name, help="Check delivery or attest stoppage and release")
         _add_connection_arguments(command)
-        command.add_argument("--assignment-id", required=True)
-        if name == "release-delivery":
+        command.add_argument("--handoff-id" if name == "release-handoff" else "--assignment-id",
+                             required=True)
+        if name.startswith("release-"):
             command.add_argument("--stopped-session", required=True, help="Session confirmed stopped by Leader")
             command.add_argument("--checkpoint", required=True, help="Reviewed full commit SHA")
 
@@ -322,7 +323,7 @@ def run_github_command(args: argparse.Namespace) -> int:
         print(json.dumps(data, ensure_ascii=False))
         return 0
 
-    if args.github_command in {"publish-delivery", "verify-delivery", "release-delivery"}:
+    if args.github_command in {"publish-delivery", "verify-delivery", "release-delivery", "release-handoff"}:
         if not credential:
             raise ValueError("Missing private Agent credential")
         if args.github_command == "publish-delivery":
@@ -331,6 +332,11 @@ def run_github_command(args: argparse.Namespace) -> int:
             )
             # Keep local evidence out of command logs.
             result = {k: v for k, v in result.items() if k != "report"}
+        elif args.github_command == "release-handoff":
+            result = adapter.release_handoff(
+                args.handoff_id, stopped_session=args.stopped_session,
+                checkpoint=args.checkpoint, actor_credential=credential,
+            )
         elif args.github_command == "verify-delivery":
             result = adapter.verify_delivery(args.assignment_id, actor_credential=credential)
         else:

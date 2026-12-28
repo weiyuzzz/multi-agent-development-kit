@@ -11,16 +11,14 @@ from dataclasses import asdict
 from typing import Any
 
 from .decisions import check_outcome, overlap
-from .planning import require
-
 from .delivery import _validate as validate_report
 from .delivery import require_clean
 from .enums import (
     AccountStatus,
     AssignmentStatus,
     EventType,
-    LeaseStatus,
     LeaderWorkerMode,
+    LeaseStatus,
     MembershipStatus,
     SessionStatus,
 )
@@ -39,6 +37,7 @@ from .models import (
     new_id,
     utc_now,
 )
+from .planning import require
 from .policy import (
     ensure_account_can_start,
     ensure_member_can_start,
@@ -86,7 +85,10 @@ class ProtocolEngine:
         if not creating:
             require(self._baseline.get(assignment.assignment_id) == control["baseline"],
                     "stale assignment")
-        state = check_outcome(policies, issue, assignment.agent_id, assignment.points)
+        state = check_outcome(
+            policies, issue, assignment.agent_id, assignment.points,
+            continuing_reservation=assignment.status is AssignmentStatus.RESERVED and not reserve,
+        )
         others = [a for a in self.assignments.values() if a.project_id == assignment.project_id
                   and a.assignment_id != assignment.assignment_id]
         busy = [a for a in others if a.status in (AssignmentStatus.ACTIVE, AssignmentStatus.RESERVED)
@@ -289,8 +291,8 @@ class ProtocolEngine:
             parent_assignment_id=parent_assignment_id,
             acceptance_criteria=tuple(acceptance_criteria or ()),
         )
+        require(actor_id == project.leader_agent_id, "current Leader required")
         if project_id in self._policies:
-            require(actor_id == project.leader_agent_id, "current Leader required")
             self._check_outcome(assignment, creating=True, reserve=True)
             self._baseline[assignment.assignment_id] = self._policies[project_id]["outcome_control"]["baseline"]
         self.assignments[assignment.assignment_id] = assignment
@@ -306,6 +308,8 @@ class ProtocolEngine:
 
     def reserve_assignment(self, assignment_id: str, *, actor_id: str, leader_reviewing_pr: bool = False) -> None:
         assignment = self._get_assignment(assignment_id)
+        require(actor_id == self._get_project(assignment.project_id).leader_agent_id,
+                "only the current Leader can reserve")
         if assignment.status is not AssignmentStatus.READY:
             raise InvalidTransition("Only a Ready assignment can be Reserved")
         if leader_reviewing_pr:
@@ -341,10 +345,15 @@ class ProtocolEngine:
         leader_reviewing_pr: bool = False,
     ) -> ExecutionLease:
         assignment = self._get_assignment(assignment_id)
-        if assignment.status not in {AssignmentStatus.READY, AssignmentStatus.RESERVED, AssignmentStatus.REWORK_QUEUED}:
+        leader = self._get_project(assignment.project_id).leader_agent_id
+        require(actor_id in (leader, assignment.agent_id), "Leader or assigned Worker required")
+        if assignment.status not in {AssignmentStatus.READY, AssignmentStatus.RESERVED}:
             raise InvalidTransition(f"Cannot start assignment in state {assignment.status}")
         is_pre_authorized_reserved = assignment.status is AssignmentStatus.RESERVED
-        if leader_reviewing_pr and not is_pre_authorized_reserved:
+        control = self._policies.get(assignment.project_id, {}).get("outcome_control", {})
+        if leader_reviewing_pr and not (
+            is_pre_authorized_reserved and control.get("allow_reserved_during_review", True)
+        ):
             raise PolicyViolation("Leader is reviewing a PR; only pre-authorized Reserved work may start")
         if not dependencies_met:
             raise PolicyViolation("Assignment dependencies are not satisfied")
@@ -365,6 +374,9 @@ class ProtocolEngine:
         if is_pre_authorized_reserved and assignment.reserved_session_id != assignment.session_id:
             raise PolicyViolation("Reserved work must resume in the Session that received authorization")
 
+        require(not any(lease.project_id == assignment.project_id
+                        for lease in self.get_active_leases_for_account(assignment.account_id)),
+                "account has an unreleased lease")
         self._check_outcome(assignment)
         assignment.status = AssignmentStatus.ACTIVE
         assignment.updated_at = utc_now()

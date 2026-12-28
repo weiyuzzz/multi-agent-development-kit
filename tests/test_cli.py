@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,6 +54,22 @@ def check(root, capsys):
     assert status == (0 if data["ok"] else 1)
     assert all(row["fix"] and row["path"] for row in data["issues"])
     return {(row["code"], row["path"]) for row in data["issues"]}
+
+
+def test_toolkit_root_smoke(tmp_path, capsys):
+    root = Path(__file__).resolve().parents[1]
+    assert check(root, capsys) == set()
+    result = subprocess.run(
+        [sys.executable, str(root / "init")],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "MADK smoke passed" in result.stdout
+    assert not list(tmp_path.iterdir())
 
 
 def test_check_repo_is_read_only(business_repo, capsys):

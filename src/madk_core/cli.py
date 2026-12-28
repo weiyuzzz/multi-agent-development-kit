@@ -110,9 +110,9 @@ def main(argv: list[str] | None = None) -> int:
             from .worker_host.flow import run
             return run(args)
         if args.command == "check-dispatch":
+            from .decisions import gate
             from .github_adapter import _parse_jsonl, _validate_assignment_packet
             from .planning import require
-            from .decisions import gate
             project = load_document(args.project)
             packet = load_document(args.packet)
             _validate_assignment_packet(packet)

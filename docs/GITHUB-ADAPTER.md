@@ -428,6 +428,27 @@ The result is a point-in-time consistency check. It cannot confirm termination,
 enforce exclusive access, change a lease or authorize an automatic takeover.
 Repeat checks if facts change. Unknown sessions remain blocked.
 
+### Explicit handoff release
+
+For a managed transfer, publish the handoff first. The previous account remains
+occupied. The current Leader must independently confirm that the original
+Session has stopped and review the full remote branch tip before recording that
+decision. Only then may the Leader run the following command.
+
+```sh
+madk github release-handoff --project-repository owner/project-madk --handoff-id "$HANDOFF_ID" --stopped-session "$SESSION_ID" --checkpoint "$FULL_SHA"
+```
+
+The adapter checks the current identity, registered Session, Active packet,
+matching handoff and Issue comments, test evidence, acceptance checklist and
+branch tip again before appending a single `lease.released` event. The event
+binds the assignment, issue, branch, handoff, stopped Session and checkpoint.
+An identical retry during this transition is idempotent. Missing historical
+evidence, conflicting reports or a changed tip require manual reconciliation.
+This command records the Leader's attestation. It cannot stop a process, grant
+a replacement assignment, or merge a PR. After release, authorize and verify
+the replacement separately.
+
 ## Supervised PR delivery
 
 Follow the [Worker and Leader commands](WORKER-QUICKSTART.md#leader-verification-and-release).

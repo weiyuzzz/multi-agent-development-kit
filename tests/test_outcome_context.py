@@ -255,11 +255,9 @@ def test_retry_does_not_charge_recorded_points_twice():
     assert len(client.comments) == len(adapter.read_events()) == 1
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_pause_between_event_and_notice(monkeypatch, legacy):
+def test_pause_between_event_and_notice(monkeypatch):
     client = FakeGitHubClient()
-    if not legacy:
-        install(client, project())
+    install(client, project())
     adapter = GitHubProjectAdapter(client, REPO)
     save = adapter._write_immutable_json
 
@@ -279,6 +277,34 @@ def test_pause_between_event_and_notice(monkeypatch, legacy):
     install(client, project(spent=3))
     adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
     assert len(client.comments) == len(adapter.read_events()) == 1
+
+
+def test_legacy_projection_repair_requires_the_original_packet():
+    client = FakeGitHubClient()
+    adapter = GitHubProjectAdapter(client, REPO)
+    packet = assignment_packet()
+    receipt = adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    old = project_config()
+    del old["policies"]["dispatch"]
+    install(client, old)
+    client.comments.clear()
+    assert adapter.get_assignment_packet(packet["issue_ref"], packet["assignment_id"]) == packet
+    with pytest.raises(ConflictError, match="Immutable assignment"):
+        adapter.publish_assignment(dict(packet, scope=["other.py"]), actor_credential=LEADER_CREDENTIAL)
+    assert not client.comments
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    assert len(adapter.read_events()) == len(client.comments) == 1
+
+    client.comments.clear()
+    del client.files[REPO, receipt["assignment_path"]]
+    with pytest.raises(PolicyViolation, match="Missing legacy packet"):
+        adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    assert (REPO, receipt["assignment_path"]) not in client.files
+    assert not client.comments and len(adapter.read_events()) == 1
+    # After reconciliation, the original approved plan permits same-ID completion.
+    install(client, project())
+    adapter.publish_assignment(packet, actor_credential=LEADER_CREDENTIAL)
+    assert len(adapter.read_events()) == len(client.comments) == 1
 
 
 def test_wrong_worker_stops_before_history_and_comments(tmp_path, monkeypatch):

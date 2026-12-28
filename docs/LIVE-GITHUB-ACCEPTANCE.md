@@ -43,6 +43,16 @@ The Project MADK repository must contain:
 - .madk/agents.yml — one enabled Leader, one enabled Worker, and one disabled Worker identity. Set github_user_id to the GitHub user for that Agent. IDs may repeat. Each Agent requires a distinct credential_sha256. The disabled entry needs no token.
 - .madk/live-test-fixture.json — explicit opt-in marker naming the exact Project and Business repositories and setting allow_mutations to true.
 
+The disposable [project template](../examples/live-github-fixture/project/.madk/project.yml) starts paused.
+For an approved run, configure one dispatch outcome for the exact new Issue in the isolated
+Business fixture. Replace the example repository and number in the outcome key too.
+Use a dedicated fixture with no concurrent Issue or PR creation. Keep the goal, scope
+and criteria from the template. Only an authorized operator can unpause the fixture.
+The runner checks the plan before creating the Issue and checks the returned number before
+registering a Session. On a mismatch it stops and closes only its own new disposable Issue.
+Reconcile and approve a fresh outcome before another run. Never change the Project plan
+during a run or reuse an existing Issue as the target.
+
 Generate two enabled Agent secrets locally:
 
 ~~~bash
