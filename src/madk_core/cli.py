@@ -95,6 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_github_subcommands(sub)
     add_workspace_commands(sub)
     add_worker_commands(sub)
+    auto = sub.add_parser("automate", allow_abbrev=False)
+    auto.add_argument("--manifest", type=Path, required=True)
+    auto.add_argument("--worker", help=argparse.SUPPRESS)
+    auto.add_argument("--assignment", help=argparse.SUPPRESS)
+    auto.add_argument("--confirm-merge", action="store_true")
     from .worker_host.flow import add_commands
     add_commands(sub)
     return parser
@@ -103,6 +108,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "automate":
+            from .automation import run
+            return run(args)
         if getattr(args, "leader_report", False):
             from .leader_tools import run
             return run(args)

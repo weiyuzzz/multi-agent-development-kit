@@ -126,7 +126,8 @@ def _select(adapter, config, registry, events, args):
         if issue not in spec["tasks"] or review_for(config, key):
             continue
         if key in transitioned:
-            pending.append(key)
+            if key not in getattr(args, "waiting_for_merge", ()):
+                pending.append(key)
             continue
         prior = event["payload"].get("rework_of")
         if key != attempt_id(config, issue, prior):
@@ -198,6 +199,8 @@ def cycle(adapter, credential, args):
     config, registry, events, revision = _snapshot(adapter, credential, args)
     policies = config["policies"]
     mode = policies["lifecycle"]["mode"]
+    if getattr(args, "authorize", None):
+        args.authorize(config, registry)
     if args.apply:
         # Detect unsupported writeback formats before the first live dispatch.
         _config_file(adapter, revision, config)
@@ -236,7 +239,7 @@ def cycle(adapter, credential, args):
         return result
     require(not mapping["disagreement"], "GSD projection changed")
     require(
-        (mode == "auto_dispatch" and not args.approve_assignment)
+        (mode in ("auto_dispatch", "auto_delivery") and not args.approve_assignment)
         or args.approve_assignment == approval,
         "confirm this exact assignment preview",
     )
@@ -409,6 +412,8 @@ def _serialize_review(path, text, config, proposal, issue):
 
 def decide(adapter, credential, args):
     config, registry, events, revision = _snapshot(adapter, credential, args)
+    if getattr(args, "authorize", None):
+        args.authorize(config, registry)
     key = args.assignment_id
     _validate_id(key, "assignment")
     path, blob = _config_file(adapter, revision, config)

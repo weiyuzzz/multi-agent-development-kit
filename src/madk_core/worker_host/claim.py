@@ -76,7 +76,7 @@ def _candidate(pinned, identity):
     gate(config, packet, events, registry, starting=True)
     managed = config["policies"].get("lifecycle", {})
     if previous or (packet["dependencies"] and (
-        managed.get("mode") not in ("supervised", "auto_dispatch")
+        managed.get("mode") not in ("supervised", "auto_dispatch", "auto_delivery")
         or packet["issue_ref"] not in managed["tasks"]
     )):
         return "manual_review", packet, events
