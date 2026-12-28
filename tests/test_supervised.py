@@ -17,7 +17,8 @@ from madk_core.worker_host import supervised as s
 @pytest.fixture
 def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
     api = fixture.client
-    install(api, project())
+    if "outcome_control" not in fixture.load_project_config()["policies"]:
+        install(api, project())
     original = api.get_json
 
     def read(path, *, params=None):
@@ -62,6 +63,43 @@ def pilot(fixture, tmp_path, monkeypatch, capsys):  # noqa: F811
         return code, [json.loads(line) for line in out.splitlines()], err
 
     return api, approvals, run
+
+
+def recovered_project():
+    from test_leader_outcomes import batch, setup
+
+    cfg, c = setup()
+    c["batches"] = [batch(1, kind="failure", bug="repair"), batch(2, kind="fixed", bug="repair")]
+    return cfg
+
+
+@pytest.mark.parametrize("fixture", [recovered_project()], indirect=True)
+def test_recovered_outcome_round_trip(pilot, fixture, monkeypatch):  # noqa: F811
+    from test_leader_outcomes import A, accept, batch
+
+    from madk_core.control import project_state
+
+    cfg = fixture.load_project_config()
+    policies = cfg["policies"]
+    assert project_state(policies)["items"][A]["reason"] == "resume"
+    test_round_trip(pilot, monkeypatch)
+    # Even a successful supervised run and PR do not count as Leader acceptance.
+    assert project_state(fixture.load_project_config()["policies"])["accepted"] == 0
+    policies["outcome_control"]["batches"].append(batch(3, decisions=[accept(0)]))
+    install(fixture.client, cfg)
+    view = project_state(fixture.load_project_config()["policies"])
+    assert view["percent"] == 60 and not view["items"][A]["resume"]
+
+
+@pytest.mark.parametrize("fixture", [recovered_project()], indirect=True)
+def test_pause_after_recovery_claim_still_blocks_execution(pilot, fixture):  # noqa: F811
+    api, _, run = pilot
+    assert run("run", "--claim")[1][0]["status"] == "awaiting_confirmation"
+    cfg = fixture.load_project_config()
+    cfg["policies"]["dispatch"]["paused"] = True
+    install(api, cfg)
+    assert run("execute", "--confirm")[0] != 0
+    assert not api.pulls
 
 
 def test_round_trip(pilot, monkeypatch):

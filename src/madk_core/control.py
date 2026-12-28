@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from graphlib import TopologicalSorter
 
 from .planning import require, validate_plan
 
@@ -128,6 +129,15 @@ def project_state(policies):
     c = policies["outcome_control"]
     validate_control(plan, c)
     decisions = {}
+    criteria = {v["id"]: v for t in c["tasks"].values() for v in t["criteria"]}
+
+    def credited(d):
+        return bool(
+            d
+            and d["result"] == "accepted"
+            and (criteria[d["id"]]["proof"] == "product" or d["sha"] == c["candidate"])
+        )
+
     stats = {i: Counter() for i in c["tasks"]}
     forecasts = {}
     bugs = {}
@@ -139,10 +149,10 @@ def project_state(policies):
         gained = False
         for d in b["decisions"]:
             previous = decisions.get(d["id"])
-            if d["result"] == "accepted" and (not previous or previous["result"] != "accepted"):
+            if credited(d) and not credited(previous):
                 gained = True
             if d["result"] == "accepted":
-                criterion = next(v for v in c["tasks"][issue]["criteria"] if v["id"] == d["id"])
+                criterion = criteria[d["id"]]
                 require(
                     criterion["proof"] != "device" or d["environment"] == "device",
                     "real device evidence required",
@@ -156,7 +166,11 @@ def project_state(policies):
             continue
         if kind == "delivery":
             resume.discard(issue)
-        s["stalled"] = 0 if gained else s["stalled"] + 1
+        # Closing an existing repair is not another failed delivery.
+        if gained:
+            s["stalled"] = 0
+        elif kind != "fixed":
+            s["stalled"] += 1
         s["simulation_rounds"] = s["simulation_rounds"] + 1 if kind == "simulation" else 0
         now = b["remaining"]
         prior = forecasts.get(issue)
@@ -192,7 +206,7 @@ def project_state(policies):
                 or (proof == "device" and d["environment"] != "device")
             ):
                 missing.append(cid)
-            elif proof != "product" and d["sha"] != c["candidate"]:
+            elif not credited(d):
                 stale.append(cid)
             else:
                 earned += weight
@@ -212,19 +226,24 @@ def project_state(policies):
             remaining=forecasts.get(issue),
             resume=issue in resume,
         )
-    for issue, r in rows.items():
+    # An accepted intermediate outcome cannot hide a revoked prerequisite.
+    graph = {i: t["depends"] for i, t in c["tasks"].items()}
+    for issue in TopologicalSorter(graph).static_order():
+        r = rows[issue]
         task = c["tasks"][issue]
         rule = plan["outcomes"][issue]
         deps = [
             i
             for i in task["depends"]
-            if not rows[i]["complete"] or plan["outcomes"][i]["state"] != "accepted"
+            if not rows[i]["complete"]
+            or rows[i]["dependencies"]
+            or plan["outcomes"][i]["state"] != "accepted"
         ]
         if plan["paused"]:
             reason = "paused"
         elif c["reviewing"]:
             reason = "review"
-        elif r["complete"] and rule["state"] == "accepted":
+        elif r["complete"] and rule["state"] == "accepted" and not deps:
             reason = "accepted"
         elif r["complete"] or rule["state"] == "accepted":
             reason = "reconcile"

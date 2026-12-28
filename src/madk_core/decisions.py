@@ -188,24 +188,20 @@ def recommend(project, events, registry, workers):
     # An observed stale/unknown heartbeat is never positive execution evidence.
     # Offline what-if rows without telemetry are explicitly manual-only.
     heartbeats = {w["worker"]: w.get("heartbeat") for w in workers}
-    eligible = [
-        w
-        for w in workers
-        if "heartbeat" not in w
-        or (
-            isinstance(w["heartbeat"], dict)
-            and w["heartbeat"].get("availability") == "online"
-            and w["heartbeat"].get("freshness") == "fresh"
-        )
-    ]
-    available = {
-        a["worker"]: a["remaining_percent"] for a in suggest_schedule(eligible)["available"]
-    }
     accounts = {a["agent_id"]: a["account_id"] for a in registry["agents"]}
     require(
         len(accounts) == len(registry["agents"]) and all(accounts.values()), "ambiguous accounts"
     )
     require(len({w["worker"] for w in workers}) == len(workers), "duplicate capacity readings")
+    # Keep busy aliases even if offline. Do not deduplicate idle aliases until
+    # after each outcome's worker allowlist has been applied.
+    schedule = suggest_schedule(workers, accounts=accounts, keep_aliases=True)
+    available = {}
+    for row in schedule["available"]:
+        name = row["worker"]
+        if name not in accounts:
+            continue
+        available[name] = row["remaining_percent"]
     unlocks = Counter(d for task in tasks.values() for d in task["depends"])
     current = occupied(project, events, registry)
     slots = c["concurrency"] - sum(mode != "reserved" for _, _, _, mode in current)
@@ -213,7 +209,8 @@ def recommend(project, events, registry, workers):
     selected = {}
 
     def fit(issue, seen):
-        for worker in choices[issue]:
+        # Preserve earlier preferences whenever an unused account suffices.
+        for worker in sorted(choices[issue], key=lambda w: accounts[w] in selected):
             account = accounts[worker]
             if account in seen:
                 continue

@@ -33,7 +33,8 @@ def _counts(worker):
     return {state: int(counts.get(state) or 0) for state in _BUSY_STATES}
 
 
-def suggest_schedule(workers, *, pause_threshold=PAUSE_THRESHOLD_PERCENT, accounts=None):
+def suggest_schedule(workers, *, pause_threshold=PAUSE_THRESHOLD_PERCENT, accounts=None,
+                     keep_aliases=False):
     """Rank dispatch candidates from worker rows carrying quota hints.
 
     Each worker row needs ``worker`` and ``registration``; ``counts`` groups
@@ -53,7 +54,9 @@ def suggest_schedule(workers, *, pause_threshold=PAUSE_THRESHOLD_PERCENT, accoun
         if worker.get("registration") != "enabled":
             unavailable.append({"worker": name, "reason": "not_enabled"})
             continue
-        if state != "known":
+        if state != "known" or remaining is None:
+            if state == "known":
+                state = "unverified"
             verify.append({"worker": name, "reason": f"quota_{state}"})
         elif remaining <= pause_threshold:
             pause.append(
@@ -62,17 +65,25 @@ def suggest_schedule(workers, *, pause_threshold=PAUSE_THRESHOLD_PERCENT, accoun
         if accounts.get(name, name) in occupied:
             busy.append({"worker": name, "counts": counts, "reason": "occupied"})
         elif state == "known" and remaining > pause_threshold:
-            available.append({"worker": name, "remaining_percent": remaining})
+            beat = worker.get("heartbeat")
+            if "heartbeat" in worker and not (
+                isinstance(beat, dict) and beat.get("availability") == "online"
+                and beat.get("freshness") == "fresh"
+            ):
+                verify.append({"worker": name, "reason": "heartbeat_unverified"})
+            else:
+                available.append({"worker": name, "remaining_percent": remaining})
     available.sort(key=lambda row: (-row["remaining_percent"], row["worker"]))
     unique = {}
     for row in available:
         unique.setdefault(accounts.get(row["worker"], row["worker"]), row)
-    available = list(unique.values())
+    if not keep_aliases:
+        available = list(unique.values())
     for rank, row in enumerate(available, 1):
         row["rank"] = rank
     paused = {row["worker"] for row in pause}
     reassign = []
-    targets = (row["worker"] for row in available)
+    targets = (row["worker"] for row in unique.values())
     for worker in sorted(workers, key=lambda w: w["worker"]):
         latest = worker.get("latest") or {}
         if worker["worker"] not in paused or latest.get("state") not in ("active", "reserved"):

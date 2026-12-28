@@ -452,3 +452,128 @@ def test_competing_account_and_path_cannot_publish():
     with pytest.raises(PolicyViolation, match="overlapping"):
         gate(cfg, other, adapter.read_events(), agent_registry())
     assert len(adapter.read_events()) == 1
+
+
+def test_alias_busy_even_if_heartbeat_expired():
+    cfg, _ = setup()
+    people = workers()
+    registry = agent_registry()
+    registry["agents"][2]["account_id"] = registry["agents"][1]["account_id"]
+    people[0].update(counts={"active": 1}, heartbeat={"freshness": "stale"})
+    rows = recommend(cfg, [], registry, people)["items"]
+    assert not any("worker" in r for r in rows.values())
+    people[0]["registration"] = "disabled"
+    assert not any("worker" in r for r in recommend(cfg, [], registry, people)["items"].values())
+    people[0]["counts"] = {}
+    assert recommend(cfg, [], registry, people)["items"][A]["worker"] == "worker-b"
+
+
+def test_free_account_before_displacing_high_priority():
+    cfg, c = setup()
+    c["tasks"][A]["priority"] = 0
+    c["tasks"][B]["workers"].append("worker-b")
+    rows = recommend(cfg, [], agent_registry(), workers())["items"]
+    assert rows[A]["worker"] == "worker-a" and rows[B]["worker"] == "worker-b"
+    c["tasks"][B]["workers"].pop()
+    rows = recommend(cfg, [], agent_registry(), workers())["items"]
+    assert rows[A]["worker"] == "worker-b" and rows[B]["worker"] == "worker-a"
+
+
+def test_stale_proofs_and_revalidation_affect_drift():
+    cfg, c = setup()
+    old = accept(1, "device") | {"sha": "b" * 40}
+    c["batches"] = [batch(1, B), batch(2, B, decisions=[old])]
+    view = project_state(cfg["policies"])
+    assert view["percent"] == 0 and view["items"][B]["alerts"] == ["stalled"]
+    c["batches"].append(batch(3, B, decisions=[accept(1, "device")]))
+    view = project_state(cfg["policies"])
+    assert view["percent"] == 40 and view["items"][B]["alerts"] == []
+
+
+@pytest.mark.parametrize(
+    "quota", [{"state": "known"}, {"state": "known", "hint": "verify", "value": 95}]
+)
+def test_missing_verified_value_is_never_capacity(quota):
+    people = workers()
+    people[0]["quota"] = quota
+    result = suggest_schedule(people)
+    assert result["verify"][0]["worker"] == "worker-a"
+    assert [r["worker"] for r in result["available"]] == ["worker-b"]
+
+
+def test_cli_repair_replay_and_supervised_admission(tmp_path, capsys):
+    cfg, c = setup()
+    c["concurrency"] = 1
+
+    def write(name, obj):
+        path = tmp_path / name
+        path.write_text(json.dumps(obj), encoding="utf8")
+        return str(path)
+
+    project_file = write("baseline.json", cfg)
+    people = write("workers.json", {"workers": workers()})
+    registry = write("agents.json", agent_registry())
+    events = tmp_path / "events.jsonl"
+    events.touch()
+
+    def invoke(action, *args):
+        assert main(["leader", action, "--project", project_file, *args]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    def record(item):
+        nonlocal project_file
+        target = str(tmp_path / (item["id"] + ".json"))
+        result = invoke(
+            "record", "--baseline", "b1", "--batch", write("input.json", item), "--output", target
+        )
+        assert result["proposal_only"]
+        project_file = target  # Simulate review of the local proposal.
+        return invoke("status")
+
+    def plan():
+        result = invoke(
+            "plan", "--registry", registry, "--workers", people, "--events", str(events)
+        )
+        assert not result["execution_authorized"]
+        return result["items"]
+
+    assert plan()[B]["worker"] == "worker-a"
+    assert record(batch(1, kind="failure", bug="bug1"))["items"][A]["reason"] == "repair"
+    assert plan()[B]["worker"] == "worker-a"
+    result = record(batch(2, kind="fixed", bug="bug1"))
+    assert result["percent"] == 0 and result["items"][A]["reason"] == "resume"
+    assert plan()[A]["worker"] == "worker-a"
+    client = FakeGitHubClient()
+    install(client, json.loads(Path(project_file).read_text()))
+    adapter = GitHubProjectAdapter(client, PROJECT_REPOSITORY)
+    adapter.publish_assignment(assignment_packet(), actor_credential=LEADER_CREDENTIAL)
+    events.write_text("".join(json.dumps(e) + "\n" for e in adapter.read_events()), encoding="utf8")
+    assert plan()[A]["reason"] == "occupied" and "worker" not in plan()[B]
+    identity = {"is_leader": False, "agent_id": "worker-a", "project_id": cfg["project_id"]}
+    assert _candidate(adapter, identity)[0] == "would_claim"
+    assert record(batch(3, decisions=[accept(0)]))["percent"] == 60
+    assert record(batch(4, decisions=[accept(0) | {"result": "revoked"}]))["percent"] == 0
+
+
+def test_transitive_dependency_revocation_blocks_publication():
+    cfg, c = setup()
+    ancestor = A.split("#")[0] + "#100"
+    rules = cfg["policies"]["dispatch"]["outcomes"]
+    rules[ancestor] = dict(deepcopy(rules[A]), state="accepted", scope=["prior.py"])
+    rules[B]["state"] = "accepted"
+    c["tasks"][ancestor] = deepcopy(c["tasks"][A])
+    c["tasks"][ancestor]["criteria"][0]["id"] = "AC-2"
+    c["tasks"][B]["depends"] = [ancestor]
+    c["tasks"][A]["depends"] = [B]
+    c["batches"] = [
+        batch(1, ancestor, decisions=[accept(2)]),
+        batch(2, B, decisions=[accept(1, "device")]),
+    ]
+    packet = dict(assignment_packet(), dependencies=[B])
+    assert gate(cfg, packet, [], agent_registry())["manual_review"]
+    c["batches"].append(batch(3, ancestor, decisions=[accept(2) | {"result": "revoked"}]))
+    rows = recommend(cfg, [], agent_registry(), workers())["items"]
+    assert rows[B]["reason"] == "reconcile"
+    assert rows[A]["reason"] == "dependency" and "worker" not in rows[A]
+    with pytest.raises(PolicyViolation, match="dependency"):
+        gate(cfg, packet, [], agent_registry())
