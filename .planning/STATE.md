@@ -1,6 +1,6 @@
 ---
 milestone: leader-p0-p1
-status: verifying
+status: complete
 ---
 # Project State
 **Current focus:** Leader decisions
