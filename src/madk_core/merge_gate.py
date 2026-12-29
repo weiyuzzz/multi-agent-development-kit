@@ -6,6 +6,7 @@ import sys
 
 from .delivery import require_clean
 from .errors import PolicyViolation
+from .github_adapter import GitHubProjectAdapter
 from .leader_auto_review import _in_scope, recommend
 from .leader_status import _ci
 from .merge_preview import preview, target, verify_merge
@@ -30,11 +31,25 @@ def _pull(client, path, report, repo):
     return pr
 
 
-def _review(adapter, credential, key):
+def _review(adapter, credential, key, expected_packet=None):
+    # Pin only one read pass. Never reuse this adapter for writes or across the prompt.
+    revision = adapter._read_ref()
+    if revision == adapter.project_branch:
+        return _inspect(adapter, credential, key, expected_packet)
+    pinned = GitHubProjectAdapter(
+        adapter.client, adapter.project_repository, project_branch=revision
+    )
+    result = _inspect(pinned, credential, key, expected_packet)
+    _require(adapter._read_ref() == revision, "Project changed during merge review")
+    return result
+
+
+def _inspect(adapter, credential, key, expected_packet):
     delivery = adapter.verify_delivery(key, actor_credential=credential)
     _require(not delivery["lease_released"], "Delivery already released")
     report = delivery["report"]
     packet = adapter.get_assignment_packet(report["issue_ref"], key)
+    _require(expected_packet is None or packet == expected_packet, "Integration packet changed")
     require_clean(report, packet)
     repo = adapter.delivery_repository(packet)
     match = re.fullmatch(
@@ -105,14 +120,22 @@ def _confirm(review):
 
 
 def merge_gate(
-    adapter, credential, key, confirm=False, *, expected=None, authorize=None, test_candidate=None
+    adapter,
+    credential,
+    key,
+    confirm=False,
+    *,
+    expected=None,
+    expected_packet=None,
+    authorize=None,
+    test_candidate=None,
 ):
     _require(
         credential and not (adapter.project_branch or adapter.agents_path or adapter.config_path),
         "Use an Agent credential and default project paths",
     )
     try:
-        snapshot = _review(adapter, credential, key)
+        snapshot = _review(adapter, credential, key, expected_packet)
         review, path, repo, report = snapshot
         if not confirm:
             return review
@@ -120,7 +143,10 @@ def merge_gate(
         _require(expected is None or expected == review["checkpoint"], "Reviewed SHA changed")
         tests = test_candidate(review.copy(), repo) if test_candidate else None
         _confirm(dict(review, integration_tests=tests) if tests else review)
-        _require(snapshot == _review(adapter, credential, key), "Review changed. Confirm again")
+        _require(
+            snapshot == _review(adapter, credential, key, expected_packet),
+            "Review changed. Confirm again",
+        )
         if authorize:
             authorize(adapter.load_project_config(), adapter.load_agents_registry())
         audit = f".madk/merge-gates/{key}/{review['base_sha']}"
