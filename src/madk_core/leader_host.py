@@ -235,10 +235,15 @@ def cycle(adapter, credential, args):
         rows = _workers(config, registry, events, args)
         packet, state = _select(adapter, config, registry, events, args, rows=rows)
         require(_head(adapter) == revision, "project moved during comparison")
-        return compare(
+        result = compare(
             config, registry, events, revision, rows, packet, state,
-            mapping["disagreement"], evidence, int(time.time()),
+            mapping["disagreement"], evidence, time.time(),
         )
+        if result["status"] == "compare" and time.time() >= result["expires"]:
+            result.update(
+                status="wait", reason="refresh_evidence", alternatives=[], independent_outcomes=[]
+            )
+        return result
     packet, result = _select(adapter, config, registry, events, args)
     result.update(
         revision=revision,

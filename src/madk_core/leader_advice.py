@@ -3,11 +3,14 @@
 import json
 import re
 from collections import defaultdict
+from copy import deepcopy
+from datetime import datetime
 from statistics import median
 
 from . import decisions
 from .errors import PolicyViolation
-from .lifecycle import digest
+from .heartbeat import valid_deadline
+from .lifecycle import digest, packet_for
 from .planning import require
 from .quota_scheduling import PAUSE_THRESHOLD_PERCENT, suggest_schedule
 
@@ -125,28 +128,84 @@ def _pool_reason(pool):
     return None
 
 
-def _outcomes(config, issue):
-    policies = config["policies"]
+def _timestamp(value):
+    stamp = datetime.fromisoformat(value)
+    if stamp.utcoffset() is None:
+        raise ValueError("offset required")
+    return stamp.timestamp()
+
+
+def _deadline(row, now):
+    # The GitHub read between observation and comparison can outlast a heartbeat.
+    try:
+        beat = row["heartbeat"]
+        start = _timestamp(beat["heartbeat_at"])
+        received = _timestamp(beat["heartbeat_observed_at"])
+        limit = beat["stale_after_seconds"]
+        if not valid_deadline(limit) or not start <= received <= now:
+            raise ValueError
+        until = int(start + min(limit, 300))
+        if now >= until:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None, "heartbeat_unverified"
+    try:
+        quota = row["quota"]
+        if _timestamp(quota["observed_at"]) > now:
+            raise ValueError
+        reset = int(_timestamp(quota["reset_at"]))
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None, "quota_unverified"
+    if now >= reset:
+        return None, "quota_expired"
+    return min(until, reset), None
+
+
+def _outcomes(config, registry, events, rows, issue, eligible, primary_workers):
+    # Restrict the allowlists on a copy. Keep even excluded rows in the history
+    # and occupancy checks: a busy alias still occupies the entire account.
+    planning = deepcopy(config)
+    policies = planning["policies"]
     tasks = policies["outcome_control"]["tasks"]
-    # Only surface existing independently testable tasks, never derive work from file paths.
-    report = decisions.project_state(policies)["items"]
-    group = [issue]
-    for candidate in sorted(policies["lifecycle"]["tasks"]):
-        if report[candidate]["reason"] not in ("ready", "resume"):
-            continue
-        if not any(decisions.overlap(policies, other, candidate) for other in group):
-            group.append(candidate)
-    if len(group) == 1:
+    spec = policies["lifecycle"]
+    latest = {
+        e["payload"]["issue_ref"]: e["aggregate_id"]
+        for e in events
+        if e["event_type"] == "assignment.created"
+    }
+    for candidate, task in tasks.items():
+        allowed = primary_workers if candidate == issue else eligible
+        prior = latest.get(candidate)
+        if candidate not in spec["tasks"] or (prior and prior not in spec["feedback"]):
+            task["workers"] = []
+        else:
+            task["workers"] = [w for w in task["workers"] if w in allowed]
+    report = decisions.recommend(planning, events, registry, rows)["items"]
+    matched = {i: row["worker"] for i, row in report.items() if row.get("worker")}
+    if issue not in matched or len(matched) < 2:
         return []
-    return [
-        {
-            "issue": i,
-            "depends": tasks[i]["depends"],
-            "criteria": [a["id"] for a in tasks[i]["criteria"]],
-            "loss": "joint_acceptance_requires_separate_integration_check",
-        }
-        for i in group
-    ]
+    group = []
+    for i in [issue, *sorted(matched.keys() - {issue})]:
+        worker = matched[i]
+        # A released attempt needs verified feedback, not just free capacity.
+        if i in latest:
+            try:
+                decisions.gate(config, packet_for(config, i, worker, latest[i]), events, registry)
+            except PolicyViolation:
+                if i == issue:
+                    return []
+                continue
+        group.append(
+            {
+                "issue": i,
+                "worker": worker,
+                "model_review_required": i != issue,
+                "depends": tasks[i]["depends"],
+                "criteria": [a["id"] for a in tasks[i]["criteria"]],
+                "loss": "joint_acceptance_requires_separate_integration_check",
+            }
+        )
+    return group if len(group) > 1 else []
 
 
 def compare(config, registry, events, revision, rows, packet, state, disagreement, data, now):
@@ -204,17 +263,26 @@ def compare(config, registry, events, revision, rows, packet, state, disagreemen
     history = {model: _distribution(samples) for model, samples in models.items()}
     task = config["policies"]["outcome_control"]["tasks"][issue]
     primary = packet["preferred_worker_agent_id"]
-    result.update(issue=issue, independent_outcomes=_outcomes(config, issue))
+    result["issue"] = issue
+    deadlines = {}
+    for row in rows:
+        name = row["worker"]
+        if name not in available:
+            continue
+        deadline, reason = _deadline(row, now)
+        reason = reason or _pool_reason(data["pools"].get(accounts.get(name), {}))
+        if not reason and not data["models"].get(name):
+            reason = "model_unverified"
+        if reason:
+            rejected[name] = reason
+        else:
+            deadlines[name] = deadline
     options = []
     for name in sorted({w["worker"] for w in rows} | set(task["workers"])):
         pool = data["pools"].get(accounts.get(name), {})
         reason = "role" if name not in task["workers"] else rejected.get(name)
         if not reason and name not in available:
             reason = "missing_worker"
-        if not reason:
-            reason = _pool_reason(pool)
-        if not reason and not data["models"].get(name):
-            reason = "model_unverified"
         if not reason:
             try:
                 decisions.gate(
@@ -252,17 +320,30 @@ def compare(config, registry, events, revision, rows, packet, state, disagreemen
             row["model"],
         )
 
-    chosen = {}
-    for option in sorted(options, key=rank):
-        worker = option["worker"]
-        account = accounts[worker]
-        if account in chosen and chosen[account] != worker:
-            result["excluded"][worker] = "same_account"
-        elif len(result["alternatives"]) < 3:
-            chosen[account] = worker
-            result["alternatives"].append(option)
-        elif account not in chosen:
-            result["excluded"][worker] = "rank_limit"
     if not options:
         return dict(result, reason="verify_or_wait")
+    # Pick one eligible alias per account for this task *before* rematching.
+    # Other tasks have their own allowlists and may need a different alias.
+    chosen = {}
+    ranked = []
+    for option in sorted(options, key=rank):
+        worker = option["worker"]
+        if chosen.setdefault(accounts[worker], worker) == worker:
+            ranked.append(option)
+        else:
+            result["excluded"][worker] = "same_account"
+    group = _outcomes(config, registry, events, rows, issue, deadlines, set(chosen.values()))
+    result["independent_outcomes"] = group
+    if group:
+        # Keep the first task's parallel match visible even if the preferred
+        # Worker has three higher-ranked models for the single-task case.
+        match = next(i for i, o in enumerate(ranked) if o["worker"] == group[0]["worker"])
+        if match >= 3:
+            ranked.insert(2, ranked.pop(match))
+    result["alternatives"] = ranked[:3]
+    visible = {o["worker"] for o in result["alternatives"]}
+    for worker in sorted(set(chosen.values()) - visible):
+        result["excluded"][worker] = "rank_limit"
+    visible.update(o["worker"] for o in group)
+    result["expires"] = min(data["expires"], *(deadlines[name] for name in visible))
     return dict(result, status="compare", reason="plan_then_comparable_time_then_capacity")

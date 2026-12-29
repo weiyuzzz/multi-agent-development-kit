@@ -1,22 +1,33 @@
 import json
 import time
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
-from test_goal_lifecycle import LEADER, A, B
+from test_goal_lifecycle import LEADER, SHA, A, B, install
 from test_goal_lifecycle import managed as managed_fixture
+from test_leader_transfer import stopped as stopped_fixture
 
 from madk_core import leader_host as host
 from madk_core.errors import PolicyViolation
 from madk_core.leader_advice import compare, read_evidence
+from madk_core.leader_status import _attach_quota_snapshot
+from madk_core.overview.heartbeat import observation, report_path
+from madk_core.quota_sync import write_quota_summaries
 
 managed = managed_fixture
+stopped = stopped_fixture
+
+
+def stamp(t):
+    return datetime.fromtimestamp(t, UTC).isoformat()
 
 
 @pytest.fixture
-def evidence(managed):
+def evidence(managed, monkeypatch):
     adapter, args = managed
     args.apply = False
     args.compare_advice = args.planning / "evidence.json"
@@ -37,6 +48,45 @@ def evidence(managed):
         "samples": [],
     }
     args.compare_advice.write_text(json.dumps(data))
+    # Use the real file readers instead of the lifecycle fixture's timeless hints.
+    args.quota_snapshot = args.planning / "quota"
+    args.heartbeat_dir = args.planning / "beats"
+    args.heartbeat_dir.mkdir()
+    monkeypatch.setattr(host, "observation", observation)
+    monkeypatch.setattr(host, "_attach_quota_snapshot", _attach_quota_snapshot)
+    write_quota_summaries(
+        args.quota_snapshot,
+        [
+            {
+                "schema_version": "1.0",
+                "account_id": account,
+                "state": "known",
+                "remaining_percent": 85,
+                "observed_at": stamp(now - 5),
+                "reset_at": stamp(now + 180),
+                "confidence": "reported",
+                "hint": "none",
+                "generated_at": stamp(now - 3),
+                "observation_count": 1,
+            }
+            for account in data["pools"]
+        ],
+    )
+    for agent in agents["agents"]:
+        name = agent["agent_id"]
+        report_path(args.heartbeat_dir, data["project"], name).write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "project": data["project"],
+                    "worker": name,
+                    "heartbeat_at": now - 2,
+                    "observed_at": now - 1,
+                    "stale_after_seconds": 120,
+                    "online_status": "online",
+                }
+            )
+        )
     rows = host._workers(cfg, agents, events, args)
     packet, state = host._select(adapter, cfg, agents, events, args, rows=rows)
     return (cfg, agents, events, rev, rows, packet, state, [], data, now)
@@ -48,7 +98,11 @@ def test_zero_writes_and_replay(managed, evidence, capsys):
     args.rounds = 1
     schema = Path("schemas/leader-advice/input-v1.json")
     Draft202012Validator(json.loads(schema.read_text())).validate(evidence[-2])
-    before = {p: p.read_bytes() for p in args.planning.iterdir()}
+
+    def files():
+        return {p: p.read_bytes() for p in args.planning.rglob("*") if p.is_file()}
+
+    before = files()
     assert host.run(adapter, LEADER, args) == 0
     result = json.loads(capsys.readouterr().out)
     assert result == host.cycle(adapter, LEADER, args)
@@ -58,7 +112,8 @@ def test_zero_writes_and_replay(managed, evidence, capsys):
     assert not result["independent_outcomes"]
     assert "approval" not in result and "packet" not in result
     assert host._head(adapter) == evidence[3] and adapter.client.refs == {"main": "b" * 40}
-    assert before == {p: p.read_bytes() for p in args.planning.iterdir()}
+    assert before == files()
+    assert not args.state_dir.exists()
     assert "codex-worker-account" not in json.dumps(result)
     args.apply = True
     with pytest.raises(PolicyViolation, match="read-only"):
@@ -160,3 +215,153 @@ def test_no_capacity_and_changed_head(managed, evidence, monkeypatch):
     monkeypatch.setattr(host, "_head", lambda _: next(revisions))
     with pytest.raises(PolicyViolation, match="moved"):
         host.cycle(adapter, LEADER, args)
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "paused",
+        "one_slot",
+        "alias",
+        "same_worker",
+        "low",
+        "offline",
+        "busy",
+        "no_model",
+        "overlap",
+        "delivered",
+        "missing_window",
+        "unmanaged",
+    ],
+)
+def test_no_parallel_capacity(evidence, mode):
+    config, registry, _, _, rows, packet, _, _, data, _ = evidence
+    policies = config["policies"]
+    control = policies["outcome_control"]
+    control["tasks"][B]["depends"] = []
+    accounts = {a["agent_id"]: a for a in registry["agents"]}
+    other = next(row for row in rows if row["worker"] == "worker-b")
+    pool = data["pools"][accounts["worker-b"]["account_id"]]
+    if mode == "one_slot":
+        control["concurrency"] = 1
+    elif mode == "alias":
+        accounts["worker-b"]["account_id"] = accounts["worker-a"]["account_id"]
+    elif mode == "same_worker":
+        control["tasks"][A]["workers"] = ["worker-a"]
+        packet["preferred_worker_agent_id"] = "worker-a"
+    elif mode == "paused":
+        for item in data["pools"].values():
+            item["scope"] = "paused"
+    elif mode == "low":
+        pool["windows"] = {"10080": 15}
+    elif mode == "offline":
+        other["heartbeat"]["availability"] = "offline"
+    elif mode == "busy":
+        pool["scope"] = "busy"
+    elif mode == "no_model":
+        data["models"]["worker-b"] = {}
+    elif mode == "overlap":
+        for task in control["tasks"].values():
+            task["resources"] = ["shared"]
+    elif mode == "delivered":
+        other["counts"]["delivered"] = 1
+    elif mode == "missing_window":
+        pool["windows"]["300"] = None
+    elif mode == "unmanaged":
+        del policies["lifecycle"]["tasks"][B]
+    result = compare(*evidence)
+    if mode == "paused":
+        assert result["status"] == "wait" and not result["alternatives"]
+    assert not result["independent_outcomes"]
+
+
+def test_parallel_uses_distinct_eligible_workers_without_changing_inputs(evidence):
+    config, _, _, _, _, _, _, _, data, _ = evidence
+    config["policies"]["outcome_control"]["tasks"][B]["depends"] = []
+    data["models"]["worker-a"] = {name: None for name in ("m1", "m2", "m3")}
+    before = deepcopy(evidence)
+    result = compare(*evidence)
+    pair = result["independent_outcomes"]
+    assert [(o["issue"], o["worker"]) for o in pair] == [(A, "worker-b"), (B, "worker-a")]
+    assert pair[1]["criteria"] == ["AC-1"] and pair[1]["depends"] == []
+    assert pair[1]["loss"] and pair[1]["model_review_required"]
+    assert len(result["alternatives"]) == 3
+    assert result["alternatives"][0]["plan_choice"]
+    assert pair[0]["worker"] in {r["worker"] for r in result["alternatives"]}
+    assert not result["published"] and not result["execution_authorized"]
+    assert not result["excluded"].get(pair[0]["worker"])
+    assert compare(*evidence) == result and before == evidence
+
+
+def test_expiry_follows_live_capacity_and_removes_stale_choices(evidence):
+    rows, now = evidence[4], evidence[-1]
+    assert compare(*evidence)["expires"] == now + 118
+    other = next(row for row in rows if row["worker"] == "worker-b")
+    other["quota"]["reset_at"] = stamp(now + 5)
+    assert compare(*evidence)["expires"] == now + 5
+    later = compare(*evidence[:-1], now + 5)
+    assert later["excluded"]["worker-b"] == "quota_expired"
+    assert later["expires"] == now + 118
+    assert {r["worker"] for r in later["alternatives"]} == {"worker-a"}
+    stale = compare(*evidence[:-1], now + 119)
+    assert stale["status"] == "wait" and not stale["independent_outcomes"]
+    assert stale["excluded"]["worker-a"] == "heartbeat_unverified"
+
+
+def test_advice_expires_while_computing(managed, evidence, monkeypatch):
+    adapter, args = managed
+    now = evidence[-1]
+    clock = iter([now, now + 118])
+    monkeypatch.setattr(host, "time", SimpleNamespace(time=lambda: next(clock)))
+    result = host.cycle(adapter, LEADER, args)
+    assert result["status"] == "wait" and result["reason"] == "refresh_evidence"
+    assert not result["alternatives"] and not result["independent_outcomes"]
+
+
+def test_unverifiable_time_or_missing_heartbeat_never_enables_advice(evidence):
+    for row in evidence[4]:
+        if row["worker"] == "worker-a":
+            row["quota"]["reset_at"] = "2031-05-06"
+        else:
+            row.pop("heartbeat")
+    result = compare(*evidence)
+    assert result["status"] == "wait"
+    assert result["excluded"]["worker-a"] == "quota_unverified"
+    assert result["excluded"]["worker-b"] == "heartbeat_unverified"
+
+
+def test_released_transfer_does_not_become_an_independent_outcome(stopped, evidence):
+    adapter, args, report = stopped
+    cfg = adapter.load_project_config()
+    cfg["policies"]["outcome_control"]["tasks"][B]["depends"] = []
+    install(adapter.client, cfg)
+    assert host.cycle(adapter, LEADER, args)["reason"] == "awaiting_stop_confirmation"
+    adapter.release_handoff(
+        args.handoff_id,
+        stopped_session=report["from_session_id"],
+        checkpoint=SHA,
+        actor_credential=LEADER,
+    )
+    before = host._head(adapter)
+    args.compare_advice.write_text(json.dumps(dict(evidence[-2], issue=B, revision=before)))
+    result = host.cycle(adapter, LEADER, args)
+    assert result["status"] == "compare" and result["issue"] == B
+    assert not result["independent_outcomes"]
+    assert host._head(adapter) == before
+
+
+def test_parallel_alias_must_also_be_a_visible_alternative(evidence):
+    config, registry, _, _, rows, packet, _, _, data, _ = evidence
+    tasks = config["policies"]["outcome_control"]["tasks"]
+    tasks[B]["depends"] = []
+    tasks[B]["workers"] = ["worker-installation"]
+    data["models"]["worker-installation"] = {"model": None}
+    registry["agents"][2]["account_id"] = registry["agents"][1]["account_id"]
+    packet["preferred_worker_agent_id"] = "worker-b"
+    short = next(r for r in rows if r["worker"] == "worker-installation")
+    short["quota"]["reset_at"] = stamp(evidence[-1] + 10)
+    result = compare(*evidence)
+    pair = result["independent_outcomes"]
+    assert pair[0]["worker"] in {o["worker"] for o in result["alternatives"]}
+    assert pair[1]["worker"] == "worker-installation"
+    assert result["expires"] == evidence[-1] + 10
