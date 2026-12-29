@@ -8,6 +8,7 @@ from .delivery import require_clean
 from .errors import PolicyViolation
 from .leader_auto_review import _in_scope, recommend
 from .leader_status import _ci
+from .merge_preview import preview, target, verify_merge
 
 
 def _require(condition, message):
@@ -69,6 +70,11 @@ def _review(adapter, credential, key):
     if pr.get("draft") is not False or pr.get("merged") is not False:
         review["recommendation"] = "hold"
         review["reasons"].append("draft_or_unverified")
+    if review["recommendation"] == "merge":
+        base_sha, tree, source = preview(client, repo, pr)
+        review.update(merge_tree_sha=tree, preview_source=source)
+    else:
+        base_sha = target(client, repo, report["base"])
     return (
         {
             **review,
@@ -78,7 +84,8 @@ def _review(adapter, credential, key):
             "issue_ref": report["issue_ref"],
             "pr": report["pr_url"],
             "base": report["base"],
-            "base_sha": pr["base"]["sha"],
+            "base_sha": base_sha,
+            "pr_base_sha": pr["base"]["sha"],
             "session": report["from_session_id"],
             "checkpoint": head,
             "ci": ci,
@@ -97,7 +104,9 @@ def _confirm(review):
     _require(sys.stdin.readline().rstrip("\n") == phrase, "Confirmation refused")
 
 
-def merge_gate(adapter, credential, key, confirm=False):
+def merge_gate(
+    adapter, credential, key, confirm=False, *, expected=None, authorize=None, test_candidate=None
+):
     _require(
         credential and not (adapter.project_branch or adapter.agents_path or adapter.config_path),
         "Use an Agent credential and default project paths",
@@ -108,19 +117,28 @@ def merge_gate(adapter, credential, key, confirm=False):
         if not confirm:
             return review
         _require(review["recommendation"] == "merge", "Review held. No merge attempted")
-        _confirm(review)
+        _require(expected is None or expected == review["checkpoint"], "Reviewed SHA changed")
+        tests = test_candidate(review.copy(), repo) if test_candidate else None
+        _confirm(dict(review, integration_tests=tests) if tests else review)
         _require(snapshot == _review(adapter, credential, key), "Review changed. Confirm again")
+        if authorize:
+            authorize(adapter.load_project_config(), adapter.load_agents_registry())
         audit = f".madk/merge-gates/{key}/{review['base_sha']}"
         record = dict(review, human_confirmed=True, stopped_session=review["session"])
+        if tests:
+            record["integration_tests"] = tests
         adapter._write_immutable_json(audit + "/confirmed.json", record, f"Confirm merge {key}")
         current = _pull(adapter.client, path, report, repo)
         _require(
             current.get("state") == "open"
             and current.get("draft") is False
-            and current["base"]["sha"] == review["base_sha"],
+            and current.get("merged") is False
+            and target(adapter.client, repo, review["base"]) == review["base_sha"],
             "PR changed before merge",
         )
-        result = adapter.client.put_json(path + "/merge", {"sha": review["checkpoint"]})
+        result = adapter.client.put_json(
+            path + "/merge", {"sha": review["checkpoint"], "merge_method": "merge"}
+        )
         _require(
             result.get("merged") is True and re.fullmatch("[a-f0-9]{40}", result.get("sha") or ""),
             "Merge unconfirmed. Check GitHub before retrying",
@@ -132,6 +150,7 @@ def merge_gate(adapter, credential, key, confirm=False):
             and pr.get("merge_commit_sha") == result["sha"],
             "Merge readback failed. Lease retained",
         )
+        verify_merge(adapter.client, repo, review, result["sha"])
         record = dict(record, merge_commit=result["sha"])
         adapter._write_immutable_json(audit + "/merged.json", record, f"Verify merge {key}")
         released = adapter.release_delivery(

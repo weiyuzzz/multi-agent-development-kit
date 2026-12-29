@@ -33,6 +33,25 @@ def test_isolated_launch_and_bounded_shutdown(tmp_path, monkeypatch):
     process.kill.assert_called_once_with()
 
 
+def test_goal_launch_expands_windows_cache_root_without_inheriting_unrelated_settings(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SYSTEMDRIVE", "D:")
+    monkeypatch.setenv("UNRELATED_PRIVATE_SETTING", "sentinel")
+    workspace = tmp_path / "private-copy"
+    with (
+        patch.object(transport.shutil, "which", return_value="codex"),
+        patch.object(transport.subprocess, "Popen") as launch,
+    ):
+        process = launch.return_value.__enter__.return_value
+        process.stdout = [b'{"id":1,"result":{}}\n']
+        with transport.connect(tmp_path, goal_workspace=workspace):
+            options = launch.call_args.kwargs
+            assert options["cwd"] == workspace
+            assert options["env"]["SYSTEMDRIVE"] == "D:"
+            assert "UNRELATED_PRIVATE_SETTING" not in options["env"]
+
+
 @pytest.mark.parametrize(
     "reply, reason",
     [

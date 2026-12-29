@@ -76,7 +76,11 @@ def _candidate(pinned, identity):
     if packet["assignment_id"] != notice["assignment_id"]:
         raise PolicyViolation("Assignment changed")
     gate(config, packet, events, registry, starting=True)
-    if previous or packet["dependencies"]:
+    managed = config["policies"].get("lifecycle", {})
+    if previous or (packet["dependencies"] and (
+        managed.get("mode") not in ("supervised", "auto_dispatch", "auto_delivery")
+        or packet["issue_ref"] not in managed["tasks"]
+    )):
         return "manual_review", packet, events
     return "would_claim", packet, events
 

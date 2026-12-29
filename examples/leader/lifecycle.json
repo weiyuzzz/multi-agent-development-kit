@@ -1,0 +1,28 @@
+{
+  "milestone": "leader-p0-p1",
+  "baseline": "proposal-1",
+  "concurrency": 1,
+  "tasks": {
+    "demo/kit#51": {
+      "criteria": {
+        "MADK-01": "product",
+        "MADK-02": "product",
+        "MADK-03": "product",
+        "MADK-04": "product",
+        "MADK-05": "product",
+        "MADK-06": "product",
+        "MADK-07": "product"
+      },
+      "goal": "Demonstrate supervised outcome decisions",
+      "scope": ["src/madk_core/control.py", "tests/test_leader_outcomes.py"],
+      "tests": ["python -m pytest -q"],
+      "read_first": ["AGENTS.md"],
+      "workers": ["worker-a"],
+      "priority": 1,
+      "depends": [],
+      "resources": ["dispatch"],
+      "budget": 13,
+      "points": 8
+    }
+  }
+}

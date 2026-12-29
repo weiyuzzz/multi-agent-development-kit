@@ -25,6 +25,8 @@ def add_commands(sub):
         if role == "leader":
             from ..leader_tools import add_commands as add_outcomes
             add_outcomes(commands)
+            from ..leader_host import add_commands as add_lifecycle
+            add_lifecycle(commands)
         for action in (*actions, "resident"):
             parser = commands.add_parser(action, allow_abbrev=False)
             parser.add_argument("--project-repository", required=True)
@@ -55,6 +57,12 @@ def add_commands(sub):
                     help="Isolated offline and online reads, no claim",
                 )
                 continue
+            if action in ("run", "execute"):
+                parser.add_argument("--codex-goal", action="store_true",
+                                    help="Explicitly request a bound Codex Goal after RUN")
+            if action == "execute":
+                parser.add_argument("--resume-goal", action="store_true",
+                                    help="Reattach only to this assignment's saved goal")
             if role == "worker":
                 parser.add_argument(
                     "--timeout", type=int, default=900, help="Seconds per local model/test process"
@@ -159,6 +167,9 @@ def run(args):
                 print("Startup offline. Retrying identity next poll.", file=sys.stderr, flush=True)
                 time.sleep(args.interval)
         if args.command == "leader":
+            if args.action in ("cycle", "decide"):
+                from ..leader_host import run as coordinate
+                return coordinate(adapter, credential, args)
             return _leader(adapter, credential, args)
         if args.action != "run":
             return stage(adapter, credential, args)
@@ -204,7 +215,9 @@ def run(args):
     except Exception as exc:
         from .runner import Blocked
 
-        if isinstance(exc, Blocked):
+        if isinstance(exc, Blocked) or (
+            args.action in ("cycle", "decide") and isinstance(exc, PolicyViolation)
+        ):
             raise
         raise PolicyViolation(
             f"Supervised {args.action} stopped ({type(exc).__name__}). Check identity, claim, "

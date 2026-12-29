@@ -6,6 +6,7 @@
   "required": ["schema_version", "assignment_id", "project_id", "issue_ref", "assignment_type", "goal", "scope", "out_of_scope", "acceptance_criteria", "dependencies", "points", "branch", "tests", "delivery", "reserved_continuation_authorized"],
   "properties": {
     "schema_version": { "const": "1.0" },
+    "rework_of": { "type": "string", "pattern": "^asg_[a-f0-9]{32}$" },
     "assignment_id": { "type": "string", "minLength": 1 },
     "project_id": { "type": "string", "minLength": 1 },
     "issue_ref": { "type": "string", "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$" },

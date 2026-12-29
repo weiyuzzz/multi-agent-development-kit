@@ -39,6 +39,15 @@ the original ID. For [cross-environment review](../../docs/SKILL-PLATFORM-VALIDA
 match each intake to its stopped Session, PR head and independent decision.
 Record which checks were manual. A shared login cannot establish capacity.
 
+## Managed lifecycle
+
+Use [the lifecycle guide](../../docs/GOAL-LIFECYCLE.zh-CN.md) for opted-in projects.
+Prepare a paused proposal from approved bindings. Preview cycle, confirm the
+current authorized mode, and only use --apply within it. Ask for explicit
+Goal use before enabling model calls. Review actual evidence, independently
+verify stop and release, and record each decision with decide. Rejected
+attempts retain the old PR and get a new ID. Never count a Goal as acceptance.
+
 ## Plan one demonstrable outcome
 
 When outcome_control is configured use madk leader status and the full pinned

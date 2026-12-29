@@ -201,7 +201,7 @@ def _smoke(repo, base, command):
 
 def _start(args, folder):
     issue = validate_issue_ref(args.issue)
-    adapter = GitHubProjectAdapter(GhClient(), args.project_repository)
+    adapter = getattr(args, "adapter", None) or GitHubProjectAdapter(GhClient(), args.project_repository)
     secret = device_secret(adapter, args.device)
     actor, _ = adapter._authenticate_actor(secret, args.device)
 
@@ -292,7 +292,8 @@ def _start(args, folder):
 def _deliver(args, folder):
     ctx = json.loads((folder / "context.json").read_text(encoding="utf-8"))
     _require(ctx["schema_version"] == "1.0" and args.session == ctx["session"], "Session mismatch")
-    adapter = GitHubProjectAdapter(GhClient(), ctx["project"])
+    adapter = getattr(args, "adapter", None) or GitHubProjectAdapter(GhClient(), ctx["project"])
+    _require(adapter.project_repository == ctx["project"], "Wrong delivery project")
     secret = device_secret(adapter, ctx["device"])
     actor, _ = adapter._authenticate_actor(secret, ctx["device"])
     issue = validate_issue_ref(ctx["packet"]["issue_ref"])
@@ -405,6 +406,8 @@ def _deliver(args, folder):
         "Assignment changed before push",
     )
     _save_once(receipt, report)
+    if getattr(args, "authorize", None):
+        args.authorize(packet)
     if remote != f"{head}\t{ref}":
         _git(root, "push", "--no-follow-tags", url, f"{head}:{ref}")
     _check_tip(root, head, ref)
@@ -421,6 +424,8 @@ def _deliver(args, folder):
             "Reconcile Issue comments before release",
         )
     else:
+        if getattr(args, "authorize", None):
+            args.authorize(packet)
         pr = _pull(adapter, repo, branch, base, head, title, body, create=True)
         result = adapter.publish_delivery(report, pr, base, actor_credential=secret)
     return {

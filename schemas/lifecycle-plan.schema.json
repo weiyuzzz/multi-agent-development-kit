@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Leader proposal inputs for a new GSD baseline",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["milestone", "baseline", "concurrency", "tasks"],
+  "properties": {
+    "milestone": {"$ref": "#/$defs/id"},
+    "baseline": {"$ref": "#/$defs/id"},
+    "concurrency": {"type": "integer", "minimum": 1},
+    "tasks": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["goal", "criteria", "scope", "tests", "read_first", "workers", "priority", "depends", "resources", "budget", "points"],
+        "properties": {
+          "goal": {"type": "string", "minLength": 1},
+          "delivery_repository": {"type": "string", "pattern": "^(?![.]{1,2}/)[A-Za-z0-9_.-]+/(?![.]{1,2}$)[A-Za-z0-9_.-]+$"},
+          "context_budget": {"type": "integer", "minimum": 1},
+          "criteria": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"enum": ["product", "device", "release"]}},
+          "scope": {"$ref": "#/$defs/list", "minItems": 1},
+          "tests": {"$ref": "#/$defs/list", "minItems": 1},
+          "read_first": {"$ref": "#/$defs/list"},
+          "workers": {"$ref": "#/$defs/list"},
+          "depends": {"$ref": "#/$defs/list"},
+          "resources": {"$ref": "#/$defs/list"},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 3},
+          "budget": {"type": "integer", "minimum": 1},
+          "points": {"enum": [1,2,3,5,8,13]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"},
+    "list": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+  }
+}

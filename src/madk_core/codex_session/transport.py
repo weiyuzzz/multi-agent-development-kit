@@ -49,15 +49,23 @@ class Server:
 
 
 @contextmanager
-def connect(root):
+def connect(root, *, goal_workspace=None):
     binary = shutil.which("codex")
     if not binary:
         raise RuntimeError("Codex CLI unavailable")
     env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
     env.update(HOME=str(root), USERPROFILE=str(root), CODEX_HOME=str(root / "home"))
+    if goal_workspace is not None:
+        # Windows shell caches can otherwise land under a literal
+        # %SystemDrive% directory in the read-only Goal workspace.
+        for name in ("HOME", "USERPROFILE", "CODEX_HOME", "APPDATA", "LOCALAPPDATA",
+                     "TEMP", "TMP", "COMSPEC", "PATHEXT", "WINDIR", "SYSTEMDRIVE"):
+            env.pop(name, None)
+            if name in os.environ:
+                env[name] = os.environ[name]
     with subprocess.Popen(
         [binary, "app-server", "--disable", "hooks", "--listen", "stdio://"],
-        cwd=root / "workspace",
+        cwd=goal_workspace or root / "workspace",
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
