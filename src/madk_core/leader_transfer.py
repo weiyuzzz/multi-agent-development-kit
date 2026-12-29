@@ -5,7 +5,7 @@ import time
 from . import decisions, leader_host
 from .delivery import require_clean
 from .errors import AssignmentPacketMissing
-from .github_adapter import _validate_id
+from .github_adapter import GitHubProjectAdapter, _validate_id
 from .gsd_sync import sync
 from .lifecycle import digest, packet_for
 from .models import acceptance_checklist
@@ -101,10 +101,15 @@ def _preview(adapter, credential, args):
         and not policies["outcome_control"]["reviewing"],
         "paused or GSD changed",
     )
-    report = adapter.get_handoff_report(args.handoff_id)
+    # Use the same control commit as the plan and events for this preview.
+    # Remote comments and business refs stay live, as do the HEAD checks below.
+    evidence = GitHubProjectAdapter(
+        adapter.client, adapter.project_repository, project_branch=rev
+    )
+    report = evidence.get_handoff_report(args.handoff_id)
     issue = report["issue_ref"]
     original = report["assignment_id"]
-    old = adapter.get_assignment_packet(issue, original)
+    old = evidence.get_assignment_packet(issue, original)
     require_clean(report, old, transfer=True)
     require(
         report["project_id"] == old["project_id"] == cfg["project_id"]
@@ -208,7 +213,7 @@ def _preview(adapter, credential, args):
     decisions.gate(cfg, packet, events, registry)
     if existing:
         try:
-            persisted = adapter.get_assignment_packet(issue, key)
+            persisted = evidence.get_assignment_packet(issue, key)
         except AssignmentPacketMissing:
             persisted = None
         if persisted:

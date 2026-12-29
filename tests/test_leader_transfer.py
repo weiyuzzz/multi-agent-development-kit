@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -160,5 +161,95 @@ def test_changed_authority(stopped, monkeypatch, change):
     else:
         args.approve_transfer = "invalid"
     with pytest.raises(PolicyViolation):
+        transfer(adapter, LEADER, args)
+    assert adapter.read_events() == before
+
+
+def test_repair_reads_one_revision_and_rechecks_remote_comments(stopped, monkeypatch):
+    from madk_core.device import GhClient
+    from madk_core.errors import ConflictError
+    from madk_core.github_snapshot import SnapshotClient
+
+    adapter, args, _ = stopped
+    approved = approve(stopped)
+
+    def disconnected(*args, **kwargs):
+        raise ConnectionError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, "_ensure_issue_comment", disconnected)
+        with pytest.raises(ConnectionError):
+            transfer(adapter, LEADER, args)
+    args.apply = False
+    remote = adapter.client
+    repo = adapter.project_repository
+    client = SnapshotClient(repo)
+    reads = []
+    requests = []
+
+    def get(path, **kw):
+        requests.append(path)
+        if "/git/trees/" in path:
+            return {
+                "truncated": False,
+                "tree": [
+                    {"type": "blob", "mode": "100644", "path": name, "sha": blob.sha}
+                    for (owner, name), blob in remote.files.items() if owner == repo
+                ],
+            }
+        return remote.get_json(path, **kw)
+
+    def contents(self, owner, path, *, ref=None):
+        if path.startswith((".madk/assignments/", ".madk/handoffs/")):
+            reads.append((ref, path))
+        return remote.get_contents(owner, path, ref=ref)
+
+    monkeypatch.setattr(client, "get_json", get)
+    monkeypatch.setattr(GhClient, "get_contents", contents)
+    monkeypatch.setattr(adapter, "client", client)
+    preview = transfer(adapter, LEADER, args)
+    assert preview["status"] == "repair" and preview["assignment_id"] == approved["assignment_id"]
+    expected = {
+        f".madk/assignments/{preview['previous']}.json",
+        f".madk/assignments/{preview['assignment_id']}.json",
+        f".madk/handoffs/{preview['handoff_id']}.json",
+    }
+    assert len(reads) == 3 and set(reads) == {(preview["revision"], path) for path in expected}
+    reads.clear()
+    requests.clear()
+    assert transfer(adapter, LEADER, args) == preview
+    assert not reads
+    assert any(path.endswith("/commits/HEAD") for path in requests)
+    assert any(path.endswith("/comments") for path in requests)
+    remote.comments.append(dict(remote.comments[0], id=9999))
+    with pytest.raises(ConflictError, match="Duplicate equivalent"):
+        transfer(adapter, LEADER, args)
+    remote.comments.pop()
+
+    # A later control commit can change a previously cached report.
+    report = f".madk/handoffs/{preview['handoff_id']}.json"
+    blob = remote.files[repo, report]
+    changed = dict(json.loads(blob.content), remaining=["Different instructions"])
+    remote.put_contents(repo, report, json.dumps(changed), message="drift", sha=blob.sha)
+    with pytest.raises(ConflictError, match="Conflicting MADK marker"):
+        transfer(adapter, LEADER, args)
+    assert reads == [(f"{remote.put_count:040x}", report)]
+
+
+def test_transfer_stops_if_control_moves_during_report_read(stopped, monkeypatch):
+    adapter, args, _ = stopped
+    approve(stopped)
+    remote = adapter.client
+    before = adapter.read_events()
+    get = remote.get_contents
+
+    def moved(repo, path, *, ref=None):
+        result = get(repo, path, ref=ref)
+        if path.startswith(".madk/handoffs/"):
+            remote.put_count += 1
+        return result
+
+    monkeypatch.setattr(remote, "get_contents", moved)
+    with pytest.raises(PolicyViolation, match="project changed during transfer"):
         transfer(adapter, LEADER, args)
     assert adapter.read_events() == before
