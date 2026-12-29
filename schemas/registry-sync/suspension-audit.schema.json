@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private suspension audit (never a clearance)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "advisory_only",
+    "status",
+    "projects"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "advisory_only": {
+      "const": true
+    },
+    "status": {
+      "enum": [
+        "blocked",
+        "review_required"
+      ]
+    },
+    "projects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project_id",
+          "cursor",
+          "last_synced_at",
+          "known_held",
+          "reasons"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_synced_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "known_held": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reasons": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "unlisted",
+                "unseen",
+                "offline",
+                "gap",
+                "missing_time",
+                "future",
+                "stale",
+                "revision_mismatch",
+                "anchor_mismatch",
+                "rejected_input",
+                "index_finding",
+                "lease_held"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "review_required"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "projects": {
+        "items": {
+          "properties": {
+            "known_held": {
+              "const": 0
+            },
+            "reasons": {
+              "maxItems": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -50,6 +50,29 @@ python -m madk_core.registry_sync --state-dir ./registry-demo show alpha --gener
 
 完整项目报告使用 [Project View Schema](../../schemas/registry-sync/project-view.schema.json)。离线校验时，将现有 [Account Usage Snapshot Schema](../../schemas/account-usage-snapshot.schema.json) 注册为本地引用。同步器与原有 UsageIndex 命令兼容，公开入口和协议保持原样。
 
+## 管理员核对暂停前的占用（Refs #304，父项 #25）
+
+在受信任的管理员私有同步目录使用。先从正式登记清单枚举所有相关项目，独立读取各项目最新的连续事件序号和末条事件 ID。不要用本地游标代替权威位置。该命令只读本地投影，不联系 GitHub，不更改账号，不停止 Worker，也不会生成 Web 暂停所需的 clearance。不要把目录或输出交给项目级用户。
+
+沿用上面的离线夹具。以下清单仅用于练习。
+
+~~~text
+python -m madk_core.registry_sync --state-dir ./registry-demo audit-suspension shared-account --expect alpha 7 alpha-evt-7 --expect beta 7 beta-evt-7
+~~~
+
+每个项目重复一次 `--expect PROJECT REVISION EVENT_ID`。位置必须是正整数，空历史无法证明没有未释放的租约，应由管理员单独核实。示例中两个项目各有一笔占用，且历史同步时间已经过期。此时返回 `blocked` 和退出码 1。管理员能看到项目名、同步时间、游标、已知持有数和阻塞原因。没有任务、会话、成员详情或其他账号信息。即便某成员已移除，本项目尚未释放的占用仍计入。
+
+| 原因 | 核对方法 |
+| --- | --- |
+| `unseen`、`unlisted` | 对照正式项目清单和同步目录，补全遗漏。工具无法发现既未列出又未导入的项目。 |
+| `offline`、`gap`、`missing_time` | 恢复连接，按完整位置补录缺失事件，执行 recover。 |
+| `future`、`stale` | 核对时钟和同步来源。与 Web 一致，同步时间比本机晚或超过 900 秒均需重新核对。 |
+| `revision_mismatch`、`anchor_mismatch` | 重新读取权威项目事件序号和末条 ID，检查是否有并发推进或分叉。 |
+| `index_finding`、`rejected_input` | 逐项目核实无法归属、索引冲突及被拒的批次。有拒绝记录时保留原目录，在新目录用核实后的完整历史重建。 |
+| `lease_held` | 由对应项目 Leader 核实停工和正常释放，再同步并复查。 |
+
+有未恢复批次或输入不合法时，命令不返回报告。缺少必需参数时退出 2。正常报告符合 [Schema](../../schemas/registry-sync/suspension-audit.schema.json)。没有本地阻塞时的 `review_required` 和退出码 0 仅表示可以交给管理员复核。管理员仍须查验所有权威项目、账号状态和证据时效。输出不能用于自动暂停、清退或释放。该报告不写回同步数据库，无需迁移。
+
 ## 范围
 
 当前实现重放本地文件，SQLite 为可重建缓存。正式 Registry/Project 同步和凭据仲裁仍依赖 #24。#26 的常驻进程可继续使用 #67 独立开发，并用这些合成输入验证后续接线。

@@ -39,10 +39,27 @@ def main(argv: list[str] | None = None) -> int:
     show = commands.add_parser("show")
     show.add_argument("project")
     show.add_argument("--generated-at")
+    audit = commands.add_parser(
+        "audit-suspension", help="Private admin checks only. Does not grant clearance."
+    )
+    audit.add_argument("account")
+    audit.add_argument(
+        "--expect", nargs=3, action="append", required=True, metavar=("PROJECT", "REV", "EVENT_ID")
+    )
     args = parser.parse_args(argv)
 
     try:
+        if args.action == "audit-suspension" and not all(
+            (args.state_dir / name).is_file() and (args.state_dir / name).stat().st_size
+            for name in ("sync.sqlite3", "usage.sqlite3")
+        ):
+            raise ValueError("Expected an existing Registry Sync directory")
         sync = RegistrySync(args.state_dir)
+        if args.action == "audit-suspension":
+            heads = [(project, int(rev), anchor) for project, rev, anchor in args.expect]
+            result = sync.suspension_audit(args.account, heads)
+            print(json.dumps(result, indent=2))
+            return int(result["status"] == "blocked")
         if args.action == "queue":
             snapshot = (
                 json.loads(args.snapshot.read_text(encoding="utf-8")) if args.snapshot else None
@@ -67,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
             result = sync.report(args.project, generated_at=args.generated_at)
         print(json.dumps(result, indent=2, ensure_ascii=True))
     except (PendingSyncError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
+        if args.action == "audit-suspension":
+            parser.exit(1, "Suspension audit unavailable. Verify inputs and recover pending jobs.\n")
         parser.exit(1, f"Registry Sync: {exc}\n")
     return 0
 

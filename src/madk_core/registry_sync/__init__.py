@@ -10,6 +10,7 @@ from ..enums import EventType
 from ..errors import ConflictError
 from ..models import utc_now
 from ..usage_index import UsageIndex
+from . import suspension
 from .projection import nonempty, quota_observation, quota_view, replay_project, utc_time
 
 _APPLICATION_ID = 0x4D415253
@@ -178,6 +179,24 @@ class RegistrySync:
         )
         return None
 
+    def suspension_audit(
+        self,
+        account: str,
+        heads: Iterable[tuple[str, int, str]],
+        *,
+        generated_at: str | None = None,
+    ) -> dict:
+        """Compare an operator's project tips to local usage. Never issue clearance."""
+        now = utc_now() if generated_at is None else generated_at
+        with self._transaction() as db:
+            self._require_settled(db)
+            return suspension.report(db, self._usage, account, heads, now)
+
+    @staticmethod
+    def _require_settled(db):
+        if db.execute("SELECT 1 FROM jobs WHERE state = 'pending' LIMIT 1").fetchone():
+            raise PendingSyncError("Queued batches must be recovered before reporting")
+
     def report(
         self, project: str, *, generated_at: str | None = None, local_quota: bool = False
     ) -> dict:
@@ -185,8 +204,7 @@ class RegistrySync:
         _require_project(project)
         now = utc_time(utc_now() if generated_at is None else generated_at)
         with self._transaction() as db:
-            if db.execute("SELECT 1 FROM jobs WHERE state = 'pending' LIMIT 1").fetchone():
-                raise PendingSyncError("Queued batches must be recovered before reporting")
+            self._require_settled(db)
             index = self._usage.report(generated_at=now)
             members = {}
             observations = []
