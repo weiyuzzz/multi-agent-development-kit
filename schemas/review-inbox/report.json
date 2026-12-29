@@ -193,6 +193,50 @@
                   "required (full)"
                 ],
                 "maxProperties": 10
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-26-intel, 3.12)",
+                  "required (platform-intel)"
+                ],
+                "maxProperties": 5
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-26-intel, 3.12)",
+                  "browser",
+                  "required (platform-web-intel)"
+                ],
+                "maxProperties": 6
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-26-intel, 3.12)",
+                  "desktop",
+                  "required (desktop-intel)"
+                ],
+                "maxProperties": 6
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-26-intel, 3.12)",
+                  "browser",
+                  "desktop",
+                  "required (all-intel)"
+                ],
+                "maxProperties": 7
               }
             ]
           },

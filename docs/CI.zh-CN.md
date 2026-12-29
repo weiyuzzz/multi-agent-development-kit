@@ -11,12 +11,18 @@
 | 仅说明文档或模板 | 快速编译 Python 源码与测试 |
 | 仅 Web 前端 | Ubuntu 构建、检查演示内容及 Chromium 测试 |
 | Python 普通变更 | Ubuntu、Windows，Python 3.12 全量测试 |
-| 平台适配、设备、路径、进程等敏感变更 | 在上述 Python 测试基础上增加 macOS 3.12 |
+| 平台适配、设备、路径、进程等敏感变更 | 在上述 Python 测试基础上增加 Intel macOS 的 Python 3.12 |
 | 桌面端 | 三平台 Python 3.12，加 Windows 桌面测试与未签名构建 |
 | Web 接口、审核数据或共享 Schema | 同步检查 Python 与 Web，涉及桌面契约再包含桌面及 macOS |
 | CI 自身、公共依赖、不确定的范围 | 三平台 Python 3.12、浏览器和 Windows 桌面 |
 
 按 PR 预合并提交对第一父提交的净差异取并集。Git 按删除和新增分别列出重命名。只有说明和图片等明确的文档类型走快速编译，文档目录里的脚本与未知目录保守处理。普通 Python 文件的增删行出现进程、路径、系统等常见平台接口时也加测 macOS。比较失败时不放行。新引入的跨平台行为应同步补充路径规则和测试。
+
+## macOS 架构与桌面无界面检查
+
+日常敏感 PR 只选一个 [GitHub 标准 Intel 运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories) `macos-26-intel`，Python 3.12。对应范围名为 `platform-intel`、`platform-web-intel`、`desktop-intel` 或 `all-intel`。里程碑、候选、标签与手动完整核验继续使用 `macos-latest` ARM，Python 3.11 和 3.12。任务名保留实际运行器，不能拿旧 ARM 作业抵扣 Intel，也不能用日常结果替代完整核验。
+
+矩阵包含桌面套件时，Windows 在原桌面测试中检查无界面入口。Ubuntu、macOS 的 Python 3.12 作业各执行一次 Node 24 测试，不新建作业或下载桌面依赖。只检查无界面进程与离线输入，详见 [D10 验收边界](v3-desktop/D10.zh-CN.md)。
 
 ## 完整核验
 

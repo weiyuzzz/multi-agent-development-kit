@@ -54,6 +54,13 @@ jobs:
         run: python -m compileall -q src tests
       - if: matrix.suite == 'python'
         run: python -m pytest -q
+      - if: matrix.headless
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify the offline headless CLI
+        if: matrix.headless
+        run: node --test desktop/test/headless-cli.test.cjs desktop/test/headless.test.cjs
       - if: matrix.suite == 'browser'
         uses: ./.github/actions/workbench
       - if: matrix.suite == 'desktop'

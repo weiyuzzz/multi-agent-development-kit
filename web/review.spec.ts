@@ -175,3 +175,30 @@ for (const width of [1440, 320]) {
         },
     );
 }
+
+test("Intel 和旧版 ARM 记录按各自的运行器校验", async ({ page }) => {
+    await enter(page);
+    const intel = "test (macos-26-intel, 3.12)";
+    const arm = "test (macos-latest, 3.12)";
+    function report(runner: string, scope: string) {
+        const ci = {
+            scope: "success",
+            "test (ubuntu-latest, 3.12)": "success",
+            "test (windows-latest, 3.12)": "success",
+            [runner]: "success",
+            ["required (" + scope + ")"]: "success",
+        };
+        return {
+            ...sample,
+            observed_at: new Date().toISOString(),
+            items: [{ ...row, ci, draft: false, green: true, reasons: [] }],
+        };
+    }
+    await load(page, report(arm, "platform"));
+    await expect(page.getByRole("rowheader", { name: arm })).toBeVisible();
+    await load(page, report(intel, "platform-intel"));
+    await expect(page.getByRole("rowheader", { name: intel })).toBeVisible();
+    await load(page, report(arm, "platform-intel"));
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: intel })).toBeVisible();
+});

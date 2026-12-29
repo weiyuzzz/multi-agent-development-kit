@@ -11,11 +11,18 @@ LEGACY = tuple(
 )
 CORE = (LEGACY[1], LEGACY[3])
 PLATFORM = (*CORE, LEGACY[5])
+INTEL_JOB = "test (macos-26-intel, 3.12)"
+DAILY = (*CORE, INTEL_JOB)
 PROFILES = {
     "docs": ("quick",),
     "web": ("browser",),
     "python": CORE,
     "python-web": (*CORE, "browser"),
+    "platform-intel": DAILY,
+    "platform-web-intel": (*DAILY, "browser"),
+    "desktop-intel": (*DAILY, "desktop"),
+    "all-intel": (*DAILY, "browser", "desktop"),
+    # Historical scoped reports name the ARM job. Never substitute one for the other.
     "platform": PLATFORM,
     "platform-web": (*PLATFORM, "browser"),
     "desktop": (*PLATFORM, "desktop"),
@@ -153,8 +160,8 @@ def select(event, head, base, files, sensitive):
         return "full"
     choice = profile(files())
     if choice in ("python", "python-web") and sensitive():
-        return choice.replace("python", "platform")
-    return choice
+        choice = choice.replace("python", "platform")
+    return choice + "-intel" if choice in {"platform", "platform-web", "desktop", "all"} else choice
 
 
 def changed_files():
@@ -166,11 +173,25 @@ def changed_files():
 
 
 def job(name):
-    if name in LEGACY:
+    if name in LEGACY or name == INTEL_JOB:
         runner, version = name.removeprefix("test (").removesuffix(")").split(", ")
         return {"name": name, "runner": runner, "suite": "python", "version": version}
     runner = "windows-latest" if name == "desktop" else "ubuntu-latest"
     return {"name": name, "runner": runner, "suite": name, "version": "3.12"}
+
+
+def jobs_for(profile):
+    suites = PROFILES[profile]
+    jobs = [job(name) for name in suites]
+    for item in jobs:
+        # Windows already exercises the CLI in the desktop suite.
+        item["headless"] = (
+            "desktop" in suites
+            and item["suite"] == "python"
+            and item["version"] == "3.12"
+            and item["runner"] != "windows-latest"
+        )
+    return jobs
 
 
 if __name__ == "__main__":
@@ -181,7 +202,7 @@ if __name__ == "__main__":
         changed_files,
         changed_platform_code,
     )
-    jobs = [job(name) for name in PROFILES[choice]]
+    jobs = jobs_for(choice)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as stream:
         print("profile=" + choice, file=stream)
         print("matrix=" + json.dumps({"include": jobs}), file=stream)

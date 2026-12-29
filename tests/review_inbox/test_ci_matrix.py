@@ -31,8 +31,13 @@ ROOT = Path(__file__).resolve().parents[2]
     ],
 )
 def test_scope(paths, choice):
-    assert matrix.select("pull_request", "feat/x", "main", lambda: paths, lambda: False) == choice
-    assert sum("macos" in name for name in matrix.PROFILES[choice]) <= 1
+    actual = matrix.select("pull_request", "feat/x", "main", lambda: paths, lambda: False)
+    assert actual.removesuffix("-intel") == choice
+    mac = [name for name in matrix.PROFILES[actual] if "macos" in name]
+    if choice in ("all", "platform", "desktop", "platform-web"):
+        assert mac == ["test (macos-26-intel, 3.12)"]
+    else:
+        assert mac == []
 
 
 @pytest.mark.parametrize(
@@ -57,6 +62,10 @@ def test_full(event, branch):
         == "full"
     )
     assert len(matrix.PROFILES["full"]) == 8
+    assert [name for name in matrix.PROFILES["full"] if "macos" in name] == [
+        "test (macos-latest, 3.11)",
+        "test (macos-latest, 3.12)",
+    ]
 
 
 def test_rename_deletion_and_spaces(monkeypatch):
@@ -98,7 +107,12 @@ def test_exact_profile_required(choice):
     for name in matrix.PROFILES[choice]:
         info = matrix.job(name)
         assert info["suite"] in {"quick", "python", "browser", "desktop"}
-        assert info["runner"] in {"ubuntu-latest", "windows-latest", "macos-latest"}
+        assert info["runner"] in {
+            "ubuntu-latest",
+            "windows-latest",
+            "macos-latest",
+            "macos-26-intel",
+        }
 
 
 def test_workflow_contract():
@@ -111,6 +125,14 @@ def test_workflow_contract():
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"scope", "check", "required"}
     assert workflow["jobs"]["required"]["needs"] == ["scope", "check"]
+    steps = workflow["jobs"]["check"]["steps"]
+    headless = [step for step in steps if step.get("if") == "matrix.headless"]
+    assert len(headless) == 2
+    assert headless[0]["uses"].startswith("actions/setup-node@")
+    assert headless[0]["with"]["node-version"] == "24"
+    assert headless[1]["run"] == (
+        "node --test desktop/test/headless-cli.test.cjs desktop/test/headless.test.cjs"
+    )
     for name in ("desktop", "workbench"):
         assert not (directory / f"workflows/{name}.yml").exists()
         action = yaml.load(
@@ -155,8 +177,33 @@ def test_sensitive_lines_even_in_ordinary_modules(tmp_path, monkeypatch):
 
     commit("import os\n")
     commit("import os\na = os.name\n")
-    assert choose() == "platform"
+    assert choose() == "platform-intel"
     commit("import os\na = os.name\nb = 1\n")
     assert choose() == "python"
     commit("b = 1\n")
-    assert choose() == "platform"
+    assert choose() == "platform-intel"
+
+
+@pytest.mark.parametrize("profile", matrix.PROFILES)
+def test_headless_reuses_one_job_per_non_windows_desktop_platform(profile):
+    jobs = matrix.jobs_for(profile)
+    assert tuple(job["name"] for job in jobs) == matrix.PROFILES[profile]
+    selected = [job for job in jobs if job["headless"]]
+    if "desktop" not in matrix.PROFILES[profile]:
+        assert not selected
+        return
+    mac = "macos-26-intel" if profile.endswith("-intel") else "macos-latest"
+    assert sorted(job["runner"] for job in selected) == [mac, "ubuntu-latest"]
+    assert all(job["suite"] == "python" and job["version"] == "3.12" for job in selected)
+
+
+def test_macos_runner_cannot_be_substituted_in_a_report():
+    schema = json.loads((ROOT / "schemas/review-inbox/report.json").read_text())
+    rule = schema["properties"]["items"]["items"]["properties"]["ci"]
+    cells = dict.fromkeys(matrix.required("desktop-intel"), "success")
+    cells[matrix.LEGACY[5]] = cells.pop(matrix.INTEL_JOB)
+    assert not matrix.successful(cells)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(cells, rule)
+    cells["required (desktop)"] = cells.pop("required (desktop-intel)")
+    assert matrix.successful(cells)
