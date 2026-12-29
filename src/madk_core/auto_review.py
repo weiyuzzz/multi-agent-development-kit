@@ -11,9 +11,10 @@ from types import SimpleNamespace
 
 from . import leader_host, merge_gate, worker
 from .lifecycle import digest
+from .merge_preview import candidate
 from .planning import require
 from .worker_host import supervised
-from .worker_host.runner import _process
+from .worker_host.runner import _process, profile, verify
 from .worker_host.store import StateStore
 from .workspace import _git
 
@@ -113,7 +114,15 @@ def examine(adapter, secret, args, config, event, revision, released):
             advisory["checkpoint"] == gate["checkpoint"] and advisory["ci"] == gate["ci"],
             "Review state changed",
         )
-        evidence = {"review": gate, "inspect": advisory["inspect"]}
+        # The immutable Worker receipt describes its own checkout. The target
+        # can advance between two approved merges, even across a restart.
+        delivery = {
+            k: v
+            for k, v in gate.items()
+            if k not in ("base_sha", "pr_base_sha", "merge_tree_sha", "preview_source")
+        }
+        delivery["base_sha"] = supervised._read(folder / "execution.json")["checkpoint"]
+        evidence = {"review": delivery, "inspect": advisory["inspect"]}
         checks = adapter.client.get_json(
             f"/repos/{repo}/commits/{gate['checkpoint']}/check-runs",
             params={"filter": "latest", "per_page": 100},
@@ -159,12 +168,46 @@ def examine(adapter, secret, args, config, event, revision, released):
         return None
 
 
+def _test_candidate(review, repo, packet, timeout):
+    """Test the exact integration tree before the interactive decision."""
+    tests = profile(packet, review["base"])
+    with candidate(repo, review["base_sha"], review["checkpoint"]) as (git, tree):
+        require(tree == review["merge_tree_sha"], "Integration tree changed")
+        entries = _git(git, "ls-tree", "-r", "-z", tree).rstrip("\0").split("\0")
+        require(
+            all(row.startswith(("100644 blob ", "100755 blob ")) for row in entries),
+            "Use regular files in automatic integration tests",
+        )
+        sample = git.parent / "sample"
+        sample.mkdir()
+        _git(git, "--work-tree=" + str(sample), "read-tree", "--reset", "-u", tree)
+        before = supervised._tree(sample)
+        results = verify(sample, tests, timeout)
+        require(before == supervised._tree(sample), "Integration suite modified its inputs")
+        return [{"command": command, "result": result} for command, result in results]
+
+
 def finish(adapter, secret, args, key, record):
     config, agents, _, _ = leader_host._snapshot(adapter, secret, args)
     args.authorize(config, agents)
     require(record["passed"] and record["assignment_id"] == key, "Acceptance missing")
+    packet = adapter.get_assignment_packet(record["issue_ref"], key)
+
+    def test_candidate(review, repo):
+        require(
+            repo == args.spec["business"] and review["pr"] == record["pr"],
+            "Acceptance target changed",
+        )
+        return _test_candidate(review, repo, packet, args.timeout)
+
     gate = merge_gate.merge_gate(
-        adapter, secret, key, confirm=True, expected=record["checkpoint"], authorize=args.authorize
+        adapter,
+        secret,
+        key,
+        confirm=True,
+        expected=record["checkpoint"],
+        authorize=args.authorize,
+        test_candidate=test_candidate,
     )
     require(gate["lease_released"], "Release missing")
     decide(adapter, secret, args, config, record)

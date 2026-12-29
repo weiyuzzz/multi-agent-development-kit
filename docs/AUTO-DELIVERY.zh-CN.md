@@ -35,6 +35,8 @@ with Path("auto.json").open("x", encoding="utf-8") as out:
 
 ## 运行和恢复
 
+每次最终确认前，Leader 从真实目标分支与本次 head 独立重建合并树，在临时目录重新运行任务指定的 Python 测试。仅允许普通文件。测试失败、输入被修改或树与预览不一致时保留租约。连续合并时逐笔重新计算，避免复用第一笔合并前的主线。交付回执固定 Worker 的执行基线，合并审计另存实际目标、文件树与联合测试结果。参见[合并门禁](LEADER-AUTO-REVIEW.md)。
+
 在已设置 Leader 的 CODEX_HOME 的终端运行 `madk automate --manifest auto.json`。程序按可用额度与心跳派单，每次等待一个 Worker 退出。并发上限计入等待合并的租约。验收未通过时记录真实反馈，再以新的派单 ID 和分支返工。旧 PR 保留为证据。Worker 测试清单是自检，独立验收和正式记分由 Leader 完成。GSD 在本机 plan/ 目录回写。
 
 默认在待合并状态退出。需要当场合并时运行 `madk automate --manifest auto.json --confirm-merge`。该参数仅开启交互，在每笔 PR 前重新读取证据，显示完整 SHA 和停工会话，由人输入终端要求的原文。批准只对显示的 PR 版本有效。程序不代填，拒绝或版本变化时不合并。合并回读、租约释放和精确版本 CI 均通过后才登记接受。若任务有依赖，后续任务在前一项验收后才能开始。
