@@ -213,7 +213,7 @@ def _usage(folder, packet):
 
 
 def _publish(folder, packet, session, head, changes, tests, timeout, recheck, usage, checklist,
-             *, automatic=None, adapter=None):
+             *, automatic=None, adapter=None, base_sha=None):
     root = folder / "repo"
     work = folder / "work"
     if automatic:
@@ -262,8 +262,9 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
     evidence.append(("git diff --check " + head + " HEAD", "passed"))
     for command in packet["tests"]:
         if command.startswith("git diff --check origin/"):
-            # recheck pins the default branch to head before and after this commit.
-            _git(root, "diff", "--check", head + "...HEAD")
+            # Include the original Worker's changes when taking over a branch.
+            start = base_sha or head
+            _git(root, "diff", "--check", start + "...HEAD")
             evidence.append((command, "passed"))
     submit = SimpleNamespace(
         command="submit",
@@ -300,11 +301,40 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
     return result
 
 
-def _preflight(adapter, credential, args, *, store=None, expected=None):
+def verify_checkout(folder, packet, head, takeover):
+    """Only a verified handoff may start ahead of the reviewed default branch."""
+    if takeover is None:
+        return head
+    from ..lifecycle import digest
+
+    report = _read(folder / "report.json")
+    base = takeover["base_sha"]
+    require(
+        head == takeover["checkpoint"] == report["checkpoint_commit"]
+        and takeover["report_sha256"] == digest(report)
+        and report["handoff_id"] == takeover["handoff_id"]
+        and report["branch"] == packet["branch"]
+        and report["issue_ref"] == packet["issue_ref"],
+        "Handoff checkout changed",
+    )
+    root = folder / "repo"
+    _git(root, "merge-base", "--is-ancestor", base, head)
+    raw = _git(root, "diff", "--name-status", "-z", "--no-renames", base, head)
+    fields = raw.rstrip("\0").split("\0")
+    require(
+        len(fields) % 2 == 0
+        and set(fields[0::2]) <= {"A", "M"}
+        and set(fields[1::2]) <= set(packet["scope"]),
+        "Handoff outside approved scope",
+    )
+    return base
+
+
+def _preflight(adapter, credential, args, *, store=None, expected=None, takeover=None):
     """Retry only a fresh, read-only snapshot before the terminal challenge."""
     for attempt in range(3):
         try:
-            revision, key, status, packet, events = _snapshot(adapter, credential, args.device)
+            revision, key, status, packet, events = _snapshot(adapter, credential, args.device, takeover)
             require(
                 status == "would_claim" and packet["assignment_id"] == args.assignment_id,
                 "No matching active assignment",
@@ -420,7 +450,8 @@ def location(project, key, assignment):
 
 def stage(adapter, credential, args, *, paired=None, automatic=None):
     store = StateStore(args.state_dir, read_only=True)
-    key, packet, repo, base = _preflight(adapter, credential, args)
+    takeover = getattr(args, "takeover", None) if automatic else None
+    key, packet, repo, base = _preflight(adapter, credential, args, takeover=takeover)
     tests = profile(packet, base)
     for name in packet["scope"]:
         _safe(name)
@@ -435,7 +466,7 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
     recover = args.action == "recover"
 
     def check_claim():
-        rev, current, state, bound, events = _snapshot(adapter, credential, args.device)
+        rev, current, state, bound, events = _snapshot(adapter, credential, args.device, takeover)
         require(
             current == key
             and state == "would_claim"
@@ -463,8 +494,9 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
             and worker._checkout(root, repo, packet["branch"]) == (committed or head),
             "Session or checkout changed",
         )
-        for branch in (base, packet["branch"]):
-            _check_tip(root, head, "refs/heads/" + branch)
+        base_sha = verify_checkout(folder, packet, head, takeover)
+        _check_tip(root, base_sha, "refs/heads/" + base)
+        _check_tip(root, head, "refs/heads/" + packet["branch"])
 
     with store.host_lock(*key), _no_hooks():
         # Interactive preview needs its own fresh evidence. The automatic path
@@ -569,7 +601,8 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
                 device=args.device,
                 project_repository=args.project_repository,
                 issue=packet["issue_ref"],
-                previous_stopped=False,
+                previous_stopped=takeover is not None,
+                expected_base_sha=takeover["base_sha"] if takeover else None,
                 workspace=None,
                 expected_packet=packet,
                 expected_smoke=preview["smoke_command"],
@@ -601,7 +634,8 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
                     require(adapter.load_project_config() == goal_config, "Goal plan changed")
 
                 proposed = worker_goal(folder, work, packet, goal_config, args.timeout,
-                                       verify_goal, resume=resume)
+                                       verify_goal, resume=resume,
+                                       handoff=_read(folder / "report.json") if takeover else None)
             else:
                 task = packet
                 if packet.get("rework_of"):
@@ -676,6 +710,7 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
                 result = _publish(
                     folder, packet, session, head, changes, tests, args.timeout, recheck, usage,
                     preview["acceptance_checklist"], automatic=automatic, adapter=adapter,
+                    base_sha=takeover["base_sha"] if takeover else None,
                 )
         print(json.dumps(result), flush=True)
         return 0

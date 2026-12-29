@@ -10,6 +10,7 @@ from .codex_session.goals import GoalHeld
 from .codex_session.launch import _verify_claim
 from .codex_session.transport import connect
 from .dispatch_watch import _digest
+from .leader_transfer import verify_takeover
 from .lifecycle import packet_for
 from .overview.heartbeat import report_path
 from .planning import require
@@ -84,7 +85,9 @@ def replay(adapter, args, packet, folder, session, authorize):
         and all(row["passes"] for row in tested["checklist"]),
         "Tested commit or execution evidence changed",
     )
-    _check_tip(root, ctx["checkpoint"], "refs/heads/" + ctx["base"])
+    takeover = getattr(args, "takeover", None)
+    base_sha = supervised.verify_checkout(folder, packet, ctx["checkpoint"], takeover)
+    _check_tip(root, base_sha, "refs/heads/" + ctx["base"])
     authorize(packet)
     result = worker._deliver(
         SimpleNamespace(
@@ -111,7 +114,8 @@ def run(adapter, secret, args, config, agents):
             probe(args, key[0], account)
         return
     args.claim = args.confirm = True
-    result = claim.inspect_once(adapter, secret, args)
+    args.takeover = args.spec.get("takeovers", {}).get(args.assignment_id)
+    result = claim.inspect_once(adapter, secret, args, takeover=args.takeover)
     require(
         result["status"] in ("awaiting_confirmation", "already_claimed")
         and result["assignment_id"] == args.assignment_id,
@@ -132,9 +136,16 @@ def run(adapter, secret, args, config, agents):
         require(
             current == config
             and packet["assignment_id"] == args.assignment_id
-            and packet == packet_for(current, issue, name, packet.get("rework_of")),
+            and packet["preferred_worker_agent_id"] == name,
             "Unapproved packet or project revision",
         )
+        if args.takeover is not None:
+            verify_takeover(current, adapter.read_events(), packet, args.takeover)
+        else:
+            require(
+                packet == packet_for(current, issue, name, packet.get("rework_of")),
+                "Unapproved packet",
+            )
         it = adapter.get_issue(issue, allow_closed=False)
         require(all(label["name"] != "stage:blocked" for label in it["labels"]), "Issue blocked")
 

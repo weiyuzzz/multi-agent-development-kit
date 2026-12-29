@@ -205,7 +205,7 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False,
     raise Blocked("Goal timed out. Inspect the original thread and keep the lease.")
 
 
-def worker_goal(folder, work, packet, config, timeout, verify, *, resume=False):
+def worker_goal(folder, work, packet, config, timeout, verify, *, resume=False, handoff=None):
     issue = packet["issue_ref"]
     policies = config["policies"]
     control = policies["outcome_control"]
@@ -227,6 +227,10 @@ def worker_goal(folder, work, packet, config, timeout, verify, *, resume=False):
         if k in packet
     }
     task["criteria_ids"] = [c["id"] for c in control["tasks"][issue]["criteria"]]
+    if handoff is not None:
+        task["handoff"] = {
+            k: handoff[k] for k in ("remaining", "blockers", "next_steps") if k in handoff
+        }
     if "rework_of" in packet:
         task["revision_request"] = policies["lifecycle"]["feedback"][packet["rework_of"]]
     objective = (

@@ -45,3 +45,27 @@ with Path("auto.json").open("x", encoding="utf-8") as out:
 - Worker 子进程异常退出时，Leader 重新读取项目与租约，每轮同一任务最多尝试三次。已有 goal.json 时只重连原线程，execution.json 对应已核对的执行结果，tested.json 固定测试及本地提交，delivery.json 固定发布意图。恢复时逐项核实，已交付则转入验收。生产环境应由系统进程管理器守护 Leader。若整个宿主已关闭，使用原目录重新启动同一命令。
 - 测试失败、线程出现有内容的中断、未完成的本地提交、远端分支变化或合并状态不明时保留现场。不要删除回执来强制重跑。未判明的写入先对账，不推断合并授权。无可用 Worker 时退出码为 3。
 - GitHub 优化只缓存固定 SHA 的完整 Git 树及普通文件 blob。树被截断时回退到 Contents API。权限、HEAD、PR、CI 和非固定引用每次重新读取。控制台输出每个进程的 API 请求计数和累计耗时，未计入 Git 传输或模型时间。
+
+## 接手已发布的交接单
+
+先按 [交接流程](v3-desktop/D09.zh-CN.md) 核实停工、独立释放、目标 Worker 和接手派单。停工前不能签发许可。发布完成后先停止旧的本机调度进程，由负责人复核原报告、范围、完整检查点和目标分支。普通认领仍返回 manual_review。仅对使用 auto_delivery 的当前项目，在私有 auto.json 增加本次接手许可。
+
+以下变量取自已核对的交接报告 report、新任务包 packet 和当时业务仓默认分支的完整提交 base_sha。这里的 assignment_id 使用新任务包的编号。把生成的 takeovers 保存在原清单里，保留已有项目、身份和验收程序指纹。不得将清单、会话或完整报告提交到代码仓。
+
+```python
+from madk_core.lifecycle import digest
+
+key = packet["assignment_id"]
+spec.setdefault("takeovers", {})[key] = {
+    "assignment_id": key,
+    "worker": packet["preferred_worker_agent_id"],
+    "handoff_id": report["handoff_id"],
+    "checkpoint": report["checkpoint_commit"],
+    "base_sha": base_sha,
+    "report_sha256": digest(report),
+}
+```
+
+重新启动同一条 automate 命令。原会话的释放记录必须早于接手派单。接手 Worker 使用全新会话和未勾选的验收项。交接分支必须仍在核准的检查点，包含默认分支基线，并且从基线起只有范围内的新增和修改。接手 Goal 会收到报告中的剩余工作、阻塞和下一步。正常交付还需要接手方产生范围内的新改动。
+
+已测试但推送响应不明时，从同一目录重启，保留所有回执。不要通过替换基线或改写报告消除冲突。目标分支前移、交接报告改变或接手分支出现未知提交时，停止并核对实际进度。单次接手许可不会自动批准下次换人、清除现有租约或合并 PR。

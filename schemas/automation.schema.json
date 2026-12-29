@@ -54,11 +54,53 @@
             "minLength": 1
           }
         },
+        "takeovers": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/takeover" }
+        },
         "contract": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
         "review_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "takeover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assignment_id",
+        "handoff_id",
+        "worker",
+        "base_sha",
+        "checkpoint",
+        "report_sha256"
+      ],
+      "properties": {
+        "assignment_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handoff_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "worker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "checkpoint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "report_sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

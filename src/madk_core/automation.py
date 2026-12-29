@@ -197,6 +197,23 @@ def run(cli):
         and len(spec["homes"]) >= 2,
         "Invalid mode",
     )
+    takeovers = spec.get("takeovers", {})
+    require(isinstance(takeovers, dict), "Invalid takeovers")
+    for assignment, permit in takeovers.items():
+        require(
+            isinstance(permit, dict)
+            and set(permit) == {
+                "assignment_id", "handoff_id", "worker", "base_sha", "checkpoint", "report_sha256"
+            }
+            and all(isinstance(v, str) and v for v in permit.values())
+            and assignment == permit["assignment_id"]
+            and permit["worker"] in spec["homes"]
+            and permit["worker"] != spec["leader"]
+            and re.fullmatch("[a-f0-9]{40}", permit["base_sha"])
+            and re.fullmatch("[a-f0-9]{40}", permit["checkpoint"])
+            and re.fullmatch("[a-f0-9]{64}", permit["report_sha256"]),
+            "Invalid takeover binding",
+        )
     for repo in (spec["project"], spec["business"]):
         require(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo), "Invalid repository")
     for name in spec["homes"]:
