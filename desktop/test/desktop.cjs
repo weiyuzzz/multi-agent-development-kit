@@ -263,8 +263,19 @@ async function run() {
         )
         if (live) {
             const pool = panel.getByLabel('查看池 1 的任务')
+            const history = panel.getByText('最近观测')
             await pool.focus()
-            await panel.getByText('最近观测').waitFor()
+            await history.waitFor()
+            await pool.dispatchEvent('mouseover', { bubbles: true })
+            await pool.dispatchEvent('mouseout', { bubbles: true })
+            await history.waitFor()
+            await pool.dispatchEvent('mouseover', { bubbles: true })
+            await pool.evaluate((button) => button.blur())
+            await history.waitFor()
+            await pool.dispatchEvent('mouseout', { bubbles: true })
+            await history.waitFor({ state: 'hidden' })
+            await pool.focus()
+            await history.waitFor()
             const observation = await panel.evaluate(
                 async () => (await window.madk.status()).cards[0].windows[0].observedAt,
             )
@@ -282,8 +293,42 @@ async function run() {
         await panel.waitForFunction(
             async () => (await window.madk.status()).display.mode === 'left',
         )
-        await panel.evaluate(() => window.madk.display('expand', true))
-        await panel.getByLabel('固定展开').waitFor()
+        // Enter the collapsed rail through keyboard focus, not the display IPC.
+        const rail = panel.getByLabel('展开额度栏')
+        const pin = panel.getByLabel('固定展开')
+        const focused = () => panel.evaluate(() => document.activeElement.getAttribute('aria-label'))
+        await rail.focus()
+        await pin.waitFor()
+        assert.equal(await focused(), '打开工作台')
+        await panel.keyboard.press('Tab')
+        assert.equal(await focused(), '固定展开')
+        const leave = () => panel.locator('.glance').dispatchEvent('mouseout', { bubbles: true })
+        await leave()
+        // Wait beyond the host's 350 ms collapse delay. Focus alone keeps the rail open.
+        await panel.waitForTimeout(500)
+        assert.equal(await focused(), '固定展开')
+        await panel.keyboard.press('Enter')
+        await panel.waitForFunction(async () => (await window.madk.status()).display.pinned)
+        await panel.keyboard.press('Enter')
+        await rail.waitFor()
+        // A pointer-only expansion must not focus any control. A keyboard re-entry
+        // during the pending collapse should cancel it.
+        await rail.dispatchEvent('mouseover', { bubbles: true })
+        await pin.waitFor()
+        assert.equal(await focused(), null)
+        await leave()
+        await pin.focus()
+        await panel.waitForTimeout(500)
+        assert.equal(await focused(), '固定展开')
+        await pin.evaluate((button) => button.blur())
+        await leave()
+        await rail.waitFor()
+        if (live) {
+            await panel.locator('.dock [data-pool="1"]').focus()
+            await panel.getByText('最近观测').waitFor()
+            assert.equal(await focused(), '查看池 1 的任务')
+        }
+        console.log('Keyboard and pointer rail transitions passed')
         await panel.keyboard.press('Escape')
         await panel.waitForFunction(async () => (await window.madk.status()).display.mode === 'hidden')
         assert.deepEqual(await panel.evaluate(async () => (await window.madk.status()).cards), [])

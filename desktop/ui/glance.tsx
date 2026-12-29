@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { BellOff, Bell, X, Pin, PanelLeft, PanelRight, Monitor, Shrink, EyeOff } from 'lucide-react'
 import type { Reading, Sample, Snapshot } from './main'
 import './glance.css'
@@ -36,16 +36,18 @@ function lane(c: Card, now: number) {
     )
 }
 function Pool({ card, now }: { card: Card; now: number }) {
-    const [active, set] = useState(false)
+    const [hovered, hover] = useState(false)
+    const [focused, focus] = useState(false)
     return (
         <div
             className="glancePool"
-            onMouseEnter={() => set(true)}
-            onMouseLeave={() => set(false)}
-            onFocus={() => set(true)}
-            onBlur={() => set(false)}
+            onMouseEnter={() => hover(true)}
+            onMouseLeave={() => hover(false)}
+            onFocus={() => focus(true)}
+            onBlur={() => focus(false)}
         >
             <button
+                data-pool={card.pool}
                 onClick={() => action('main', card.id)}
                 aria-label={'查看池 ' + card.pool + ' 的任务'}
             >
@@ -67,7 +69,7 @@ function Pool({ card, now }: { card: Card; now: number }) {
                 ))}
                 {!card.windows.length && <small>暂无当前读数</small>}
             </button>
-            {active && (
+            {(hovered || focused) && (
                 <div className="samples">
                     <b>最近观测</b>
                     {card.history.map((s, i) => (
@@ -85,12 +87,32 @@ function Pool({ card, now }: { card: Card; now: number }) {
 export function Glance({ s, now }: { s: Snapshot; now: number }) {
     const { display: d, cards } = s
     const edge = d.mode === 'left' || d.mode === 'right'
+    const panel = useRef<HTMLDivElement>(null)
+    const entry = useRef<string | null>(null)
+    useLayoutEffect(() => {
+        // The rail is replaced on expansion. Restore only a keyboard entry,
+        // never move focus on hover or if another window has become active.
+        const pool = entry.current
+        entry.current = null
+        if (!edge || !d.expanded || pool === null || !document.hasFocus()) return
+        if (document.activeElement !== document.body) return
+        const target = panel.current?.querySelector<HTMLButtonElement>(`[data-pool="${pool}"]`)
+        const button = target ?? panel.current?.querySelector('button')
+        button?.focus()
+    }, [d.mode, d.expanded, edge])
     if (edge && !d.expanded)
         return (
             <div
                 className="dock"
                 onMouseEnter={() => action('expand', true)}
-                onFocus={() => action('expand', true)}
+                onFocus={(event) => {
+                    if (event.target.matches(':focus-visible'))
+                        entry.current = event.target.dataset.pool ?? ''
+                    action('expand', true)
+                }}
+                onBlur={() => {
+                    entry.current = null
+                }}
             >
                 <button aria-label="展开额度栏" onClick={() => action('expand', true)}>
                     M
@@ -101,6 +123,7 @@ export function Glance({ s, now }: { s: Snapshot; now: number }) {
                         <button
                             className={item && low(item, now) ? 'risk' : ''}
                             key={c.pool}
+                            data-pool={c.pool}
                             onClick={() => action('main', c.id)}
                         >
                             <small>
@@ -121,8 +144,18 @@ export function Glance({ s, now }: { s: Snapshot; now: number }) {
     return (
         <div
             className="glance"
-            onMouseLeave={() => {
-                if (edge) action('expand', false)
+            ref={panel}
+            onFocus={() => {
+                if (edge) action('expand', true)
+            }}
+            onBlur={(event) => {
+                const next = event.relatedTarget
+                if (next instanceof Node && event.currentTarget.contains(next)) return
+                if (edge && !event.currentTarget.matches(':hover')) action('expand', false)
+            }}
+            onMouseLeave={(event) => {
+                if (edge && !event.currentTarget.matches(':focus-within'))
+                    action('expand', false)
             }}
             onMouseEnter={() => {
                 if (edge) action('expand', true)
