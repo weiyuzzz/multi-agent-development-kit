@@ -1,0 +1,178 @@
+// One short-lived, owned stdio client. No rollout, credential or project file reads.
+const { spawn } = require('node:child_process')
+const { createHmac, randomBytes } = require('node:crypto')
+const { join } = require('node:path')
+const { homedir } = require('node:os')
+
+const sessionKey = randomBytes(32)
+const source = 'Codex App Server'
+const plans = new Map([
+    ['self_serve_business_prolite', 'Business'],
+    ['self_serve_business_usage_based', 'Business'],
+    ['business', 'Business'],
+    ['team', 'Team'],
+    ['enterprise', 'Enterprise'],
+    ['enterprise_cbp_usage_based', 'Enterprise'],
+    ['free', 'Free'],
+    ['pro', 'Pro'],
+    ['prolite', 'Pro'],
+    ['plus', 'Plus'],
+    ['go', 'Go'],
+])
+const clean = (s) =>
+    typeof s === 'string'
+        ? s
+              .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '')
+              .trim()
+              .slice(0, 72)
+        : ''
+function account(result) {
+    const a = result?.account
+    if (a?.type !== 'chatgpt' || !clean(a.email)) return null
+    const workspace = clean(a.workspaceName)
+    const fingerprint = createHmac('sha256', sessionKey)
+        .update(JSON.stringify([a.email, a.workspaceName, a.planType]))
+        .digest('hex')
+    return { fingerprint, workspace: workspace || null, plan: plans.get(a.planType) || null }
+}
+function windows(result) {
+    // Prefer the explicit main bucket, even when empty. Never promote a feature pool.
+    const buckets = result?.rateLimitsByLimitId
+    const group = buckets && Object.hasOwn(buckets, 'codex') ? buckets.codex : result?.rateLimits
+    if (!group || (group.limitId != null && group.limitId !== 'codex')) return []
+    const out = new Map()
+    for (const item of [group.primary, group.secondary]) {
+        if (!item) continue
+        const { windowDurationMins: minutes, usedPercent: used, resetsAt: reset } = item
+        if (
+            !Number.isSafeInteger(minutes) ||
+            minutes <= 0 ||
+            !Number.isInteger(used) ||
+            used < 0 ||
+            used > 100 ||
+            !Number.isSafeInteger(reset) ||
+            reset < 1 ||
+            reset >= 253402300800
+        )
+            continue
+        if (out.has(minutes)) return []
+        out.set(minutes, { minutes, remaining: 100 - used, reset })
+    }
+    return [...out.values()].sort((a, b) => a.minutes - b.minutes)
+}
+function observe(home, { signal, launch = spawn, timeout = 20000 } = {}) {
+    const env = { CODEX_HOME: home }
+    for (const key of [
+        'USERPROFILE',
+        'HOME',
+        'APPDATA',
+        'LOCALAPPDATA',
+        'SYSTEMROOT',
+        'TEMP',
+        'TMP',
+        'PATH',
+        'PROGRAMFILES',
+        'COMSPEC',
+        'PATHEXT',
+    ]) {
+        if (process.env[key]) env[key] = process.env[key]
+    }
+    const exe =
+        process.platform === 'win32'
+            ? join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe')
+            : 'codex'
+    return new Promise((resolve) => {
+        let child,
+            timer,
+            before,
+            quota,
+            observedAt,
+            pending = '',
+            id = 0,
+            done = false
+        const abort = () => finish('cancelled')
+        function finish(status, data = {}) {
+            if (done) return
+            done = true
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', abort)
+            if (child) {
+                child.stdin.destroy()
+                child.stdout.destroy()
+                child.kill()
+            }
+            resolve({ status, source, ...data })
+        }
+        if (signal?.aborted) return abort()
+        try {
+            child = launch(exe, ['app-server', '--stdio'], {
+                windowsHide: true,
+                shell: false,
+                cwd: homedir(),
+                env,
+                stdio: ['pipe', 'pipe', 'ignore'],
+            })
+        } catch {
+            return finish('unavailable')
+        }
+        signal?.addEventListener('abort', abort, { once: true })
+        timer = setTimeout(() => finish('timeout'), timeout)
+        child.once('error', (e) => finish(e.code === 'ENOENT' ? 'missing' : 'unavailable'))
+        child.once('exit', () => finish('unavailable'))
+        child.stdin.on('error', () => finish('unavailable'))
+        child.stdout.on('error', () => finish('unavailable'))
+        const send = (msg) => child.stdin.write(JSON.stringify(msg) + '\n')
+        const read = () => send({ method: 'account/read', id, params: { refreshToken: false } })
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (data) => {
+            pending += data
+            if (pending.length > 1024 * 1024) return finish('unavailable')
+            while (!done && pending.includes('\n')) {
+                const end = pending.indexOf('\n')
+                let reply
+                try {
+                    reply = JSON.parse(pending.slice(0, end))
+                } catch {
+                    return finish('unavailable')
+                }
+                pending = pending.slice(end + 1)
+                if (reply?.id !== id || reply.method) continue
+                if (reply.error || !reply.result) return finish('unavailable')
+                switch (id++) {
+                    case 0:
+                        send({ method: 'initialized' })
+                        read()
+                        break
+                    case 1:
+                        before = account(reply.result)
+                        if (!before) return finish('login')
+                        send({
+                            method: 'account/rateLimits/read',
+                            id,
+                            params: { excludeResetCreditDetails: true },
+                        })
+                        break
+                    case 2:
+                        quota = windows(reply.result)
+                        observedAt = Date.now()
+                        read()
+                        break
+                    case 3:
+                        if (before.fingerprint !== account(reply.result)?.fingerprint)
+                            return finish('changed')
+                        return finish(quota.length ? 'ready' : 'unknown', {
+                            ...before,
+                            quota,
+                            observedAt,
+                        })
+                }
+            }
+        })
+        send({
+            method: 'initialize',
+            id,
+            params: { clientInfo: { name: 'madk_observer', version: '1.0' } },
+        })
+    })
+}
+module.exports = { observe, windows, account, source }

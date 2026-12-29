@@ -1,0 +1,133 @@
+// Default test never selects an account. The opt-in live path uses the caller's CODEX_HOME only.
+const assert = require('node:assert/strict')
+const { mkdtemp, readFile } = require('node:fs/promises')
+const { join, resolve } = require('node:path')
+const { tmpdir } = require('node:os')
+const { spawn } = require('node:child_process')
+const { _electron } = require('@playwright/test')
+const Ajv = require('ajv/dist/2020')
+const validate = new Ajv().compile(require('../../schemas/desktop-diagnostics.schema.json'))
+const live = process.argv.includes('--live')
+
+async function run() {
+    if (live) assert.ok(process.env.CODEX_HOME, 'Set CODEX_HOME to an authorized instance')
+    const work = await mkdtemp(join(tmpdir(), 'madk-ui-'))
+    const executablePath = require('electron')
+    const args = [resolve(__dirname, '..'), '--user-data-dir=' + work]
+    const start = Date.now()
+    const client = await _electron.launch({ executablePath, args, timeout: 45000 })
+    const metrics = () =>
+        client.evaluate(({ app }) =>
+            app
+                .getAppMetrics()
+                .map(({ name, type, pid, memory }) => ({
+                    name,
+                    type,
+                    pid,
+                    kib: memory.workingSetSize,
+                })),
+        )
+    const collectors = async () => (await metrics()).filter((m) => m.name === 'MADK Observer')
+    try {
+        let page = await client.firstWindow()
+        page.setDefaultTimeout(25000)
+        await page.getByText('连接本机 Codex').waitFor()
+        const coldStart = Date.now() - start
+        const idle = await metrics()
+        assert.equal((await collectors()).length, 0)
+        assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
+        const report = join(work, 'report.json')
+        // Keep real Electron, IPC, files and RPC. Only automate the native picker responses.
+        await client.evaluate(({ dialog }, report) => {
+            dialog.showSaveDialog = async () => ({ canceled: false, filePath: report })
+            dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+        }, report)
+        await page.getByText('选择实例目录', { exact: true }).click()
+        assert.equal((await collectors()).length, 0)
+        await page.setViewportSize({ width: 680, height: 635 })
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await page.screenshot({ path: 'test-results/narrow.png', fullPage: true, scale: 'css' })
+        await page.setViewportSize({ width: 1180, height: 760 })
+        await page.screenshot({ path: 'test-results/first-run.png', scale: 'css' })
+        let previous
+        if (live) {
+            await client.evaluate(({ dialog }) => {
+                dialog.showOpenDialog = async () => ({
+                    canceled: false,
+                    filePaths: [process.env.CODEX_HOME],
+                })
+            })
+            await page.getByText('选择实例目录', { exact: true }).click()
+            await page
+                .locator('article em')
+                .filter({ hasText: /已读取|待核对/ })
+                .waitFor({ timeout: 35000 })
+            const state = await page.evaluate(async () => {
+                const { status, quota, plan, workspace, observedAt } = await window.madk.status()
+                return {
+                    status,
+                    periods: quota?.map((q) => q.minutes),
+                    hasWorkspace: !!workspace,
+                    hasPlan: !!plan,
+                    observed: !!observedAt,
+                }
+            })
+            console.log('Native sample (redacted)', state)
+            assert.equal(state.status, 'ready')
+            assert.equal(await page.locator('.reading').count(), state.periods.length)
+            assert.equal(
+                await page.getByText('5 小时额度').count(),
+                Number(state.periods.includes(300)),
+            )
+            assert.equal(
+                await page.getByText('每周额度').count(),
+                Number(state.periods.includes(10080)),
+            )
+            await page.reload()
+            await page.getByText('已读取').waitFor()
+            const active = await collectors()
+            assert.equal(active.length, 1)
+            previous = active[0].pid
+        }
+        await page.getByText('脱敏诊断', { exact: true }).click()
+        await page.getByText('诊断已保存。').waitFor()
+        const data = JSON.parse(await readFile(report, 'utf8'))
+        assert.ok(validate(data))
+        await page.getByText('脱敏诊断', { exact: true }).click()
+        await page.getByText('保存失败。', { exact: false }).waitFor()
+        assert.deepEqual(JSON.parse(await readFile(report, 'utf8')), data)
+        const closed = page.waitForEvent('close')
+        await client.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+        await closed
+        const reopened = client.waitForEvent('window', { timeout: 30000 })
+        const second = spawn(executablePath, args, { windowsHide: true, stdio: 'ignore' })
+        const secondExit = new Promise((resolve) => second.once('exit', resolve))
+        page = await reopened
+        await page.getByText(live ? '已读取' : '连接本机 Codex').waitFor()
+        assert.equal(await secondExit, 0)
+        assert.equal(client.windows().length, 1)
+        if (live) {
+            const active = await collectors()
+            assert.equal(active.length, 1)
+            assert.equal(active[0].pid, previous)
+            await page.getByText('断开', { exact: true }).click()
+            await page.getByText('连接本机 Codex').waitFor()
+            for (let i = 0; i < 50 && (await collectors()).length; i++)
+                await new Promise((r) => setTimeout(r, 100))
+        }
+        assert.equal((await collectors()).length, 0)
+        console.log({
+            coldStartMs: coldStart,
+            idleKiB: idle.reduce((total, m) => total + m.kib, 0),
+            scales: data.displayScales,
+            stableCollector: live,
+            diagnostics: data.status,
+        })
+    } finally {
+        await client.close()
+    }
+}
+run().catch((e) => {
+    console.error(e.message.slice(0, 450))
+    process.exitCode = 1
+})
