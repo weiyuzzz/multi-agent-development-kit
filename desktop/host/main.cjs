@@ -17,7 +17,6 @@ const { pathToFileURL } = require('node:url')
 const { release, homedir } = require('node:os')
 const { lstat, writeFile, readFile } = require('node:fs/promises')
 const { diagnostics } = require('./monitor.cjs')
-const { archive, createBook } = require('./book.cjs')
 const { legacySummary } = require('./windows.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
@@ -179,6 +178,8 @@ function stop() {
 }
 function start(home) {
     if (!service) {
+        // Load archive validators only on first use, before starting the observer.
+        const { archive, createBook } = require('./book.cjs')
         book = createBook(
             archive(
                 join(app.getPath('userData'), 'observations.v2.bin'),
