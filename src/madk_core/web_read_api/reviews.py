@@ -46,13 +46,15 @@ def _unique(pairs):
 
 
 def _validate_row(row, source):
-    from ..review_inbox import CELLS
+    from ..review_inbox import CELLS, expected
 
     _require(set(row) == {"pr", "head", "draft", "target", "ci", "green", "reasons", "change"})
     _require(type(row["pr"]) is int and 0 < row["pr"] < 2**63)
     _require(re.fullmatch("[a-f0-9]{40}", row["head"]))
     _require(row["change"] in ("new", "updated", "status_changed", "duplicate"))
-    _require(type(row["green"]) is bool and set(row["ci"]) == set(CELLS))
+    _require(isinstance(row["ci"], dict))
+    keys = CELLS if source == "cache" else expected(row["ci"])
+    _require(type(row["green"]) is bool and keys and set(row["ci"]) == set(keys))
     results = set(row["ci"].values())
     reasons = row["reasons"]
     if source == "cache":

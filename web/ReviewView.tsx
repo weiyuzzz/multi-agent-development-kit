@@ -171,43 +171,59 @@ function Entry({
                 )}
                 <HeadCopy key={row.head} head={row.head} pr={row.pr} />
             </div>
-            <table aria-label={"PR " + row.pr + " 的 CI 检查"}>
-                <thead>
-                    <tr>
-                        <th>Python</th>
-                        <th>3.11</th>
-                        <th>3.12</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {["ubuntu", "windows", "macos"].map((os, i) => (
-                        <tr key={os}>
-                            <th scope="row">
-                                {["Ubuntu", "Windows", "macOS"][i]}
-                            </th>
-                            {["3.11", "3.12"].map((v) => {
-                                const state =
-                                    row.ci[
-                                        "test (" + os + "-latest, " + v + ")"
-                                    ];
-                                return (
-                                    <td
-                                        key={v}
-                                        className={
-                                            state === "failure" ? "rvFail" : ""
-                                        }
-                                    >
-                                        {labels[state]}
-                                    </td>
-                                );
-                            })}
+            {"scope" in row.ci ? (
+                <table aria-label={"PR " + row.pr + " 的 CI 检查"}>
+                    <thead><tr><th>本轮检查</th><th>结果</th></tr></thead>
+                    <tbody>
+                        {Object.entries(row.ci).map(([job, result]) => (
+                            <tr key={job}>
+                                <th scope="row">{job}</th>
+                                <td className={result === "failure" ? "rvFail" : ""}>
+                                    {labels[result]}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            ) : (
+                <table aria-label={"PR " + row.pr + " 的 CI 检查"}>
+                    <thead>
+                        <tr>
+                            <th>Python</th>
+                            <th>3.11</th>
+                            <th>3.12</th>
                         </tr>
-                    ))}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {["ubuntu", "windows", "macos"].map((os, i) => (
+                            <tr key={os}>
+                                <th scope="row">
+                                    {["Ubuntu", "Windows", "macOS"][i]}
+                                </th>
+                                {["3.11", "3.12"].map((v) => {
+                                    const state =
+                                        row.ci[
+                                            "test (" + os + "-latest, " + v + ")"
+                                        ];
+                                    return (
+                                        <td
+                                            key={v}
+                                            className={
+                                                state === "failure" ? "rvFail" : ""
+                                            }
+                                        >
+                                            {labels[state]}
+                                        </td>
+                                    );
+                                })}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
             <div>
                 <strong>需人工核查</strong>
-                <p>{[...notes].join("、") || "六格通过，仍需审核"}</p>核对最新
+                <p>{[...notes].join("、") || "本轮检查通过，仍需审核"}</p>核对最新
                 HEAD、交付回执、停工状态与审核意见。
             </div>
         </article>

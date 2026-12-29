@@ -79,7 +79,7 @@ def _check(item):
     elif (
         row["target"] != "main"
         or not row["green"]
-        or row["ci"] != dict.fromkeys(inbox.CELLS, "success")
+        or not inbox.successful(row["ci"])
     ):
         item["reason"] = "review_incomplete"
     else:

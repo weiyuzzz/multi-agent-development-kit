@@ -64,7 +64,7 @@ def _summary(report):
     for row in rows:
         if row["change"] == "duplicate":
             continue
-        ci = "未知" if report["source"] == "cache" else ("六格通过" if row["green"] else "需核查")
+        ci = "未知" if report["source"] == "cache" else ("本轮检查通过" if row["green"] else "需核查")
         flags = []
         if row["draft"]:
             flags.append("草稿")

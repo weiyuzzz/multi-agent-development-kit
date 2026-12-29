@@ -241,3 +241,32 @@ def test_drift_does_not_advance(api, tmp_path, capsys):
     assert cli.main(["--live", "--cursor", str(cursor)]) == 1
     assert json.loads(capsys.readouterr().out)["error"] == "pr_drift"
     assert not cursor.exists()
+
+
+@pytest.mark.parametrize(
+    "defect", ["none", "missing", "cancelled", "wrong_plan", "old_gate", "extra"]
+)
+def test_scoped_matrix_with_partial_rerun(api, defect):
+    from madk_core.review_inbox.matrix import required
+
+    api["run"]["run_attempt"] = 2
+    jobs = api["jobs"]
+    template = jobs[0].copy()
+    jobs[:] = [dict(template, name=name) for name in required("platform")]
+    for job in jobs[-2:]:
+        job["run_attempt"] = 2
+    if defect == "missing":
+        jobs.pop(-2)
+    elif defect == "cancelled":
+        jobs[-2]["conclusion"] = "cancelled"
+    elif defect == "wrong_plan":
+        jobs[-1]["name"] = "required (python)"
+    elif defect == "old_gate":
+        jobs[-1]["run_attempt"] = 1
+    elif defect == "extra":
+        jobs.append(dict(template, name="browser"))
+    report = box.observe(live=True, number=89)
+    assert report["items"][0]["green"] is (defect == "none")
+    if defect == "none":
+        box.classify(report, {})
+        validate("report", report)

@@ -42,7 +42,7 @@ The reference engine now holds execution until confirmed delivery. See the
 - a standard-library GitHub REST client;
 - a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, verifies checkpoint ancestry against the assigned branch head, and detects/reconciles duplicate Issue markers;
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
-- JSON Schemas, example project data, Leader and Worker Skills, and CI across Ubuntu/Windows/macOS with Python 3.11/3.12.
+- JSON Schemas, example project data, Leader and Worker Skills, and [scoped PR checks](docs/CI.zh-CN.md) with the full Ubuntu/Windows/macOS and Python 3.11/3.12 matrix at milestones and release candidates.
 
 MADK is not a hosted coordinator or a GitHub App integration. GitHub App installation/OAuth flow and webhooks are not implemented; Global Registry quota summaries sync through the management repository, and session wake-up runs through the resident Worker with a human confirmation gate.
 

@@ -130,3 +130,21 @@ for (const file of [process.env.REVIEW_OPEN, process.env.REVIEW_HISTORY]) {
             },
         );
 }
+
+test("按本次范围展示检查，缺少计划内任务时拒绝导入", async ({ page }) => {
+    await enter(page);
+    const ci = { scope: "success", browser: "success", "required (web)": "success" };
+    const good = {
+        ...sample,
+        observed_at: new Date().toISOString(),
+        items: [{ ...row, ci, draft: false, green: true, reasons: [] }],
+    };
+    await load(page, good);
+    await expect(page.getByRole("columnheader", { name: "本轮检查" })).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: "browser" })).toBeVisible();
+    await expect(page.locator("article td")).toHaveText(["通过", "通过", "通过"]);
+    const partial = { scope: "success", "required (web)": "success" };
+    await load(page, { ...good, items: [{ ...good.items[0], ci: partial }] });
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: "browser" })).toBeVisible();
+});
