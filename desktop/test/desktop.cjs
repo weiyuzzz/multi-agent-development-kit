@@ -1,6 +1,6 @@
 // Default test never selects an account. The opt-in live path uses the caller's CODEX_HOME only.
 const assert = require('node:assert/strict')
-const { mkdtemp, readFile } = require('node:fs/promises')
+const { mkdtemp, readFile, writeFile } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
 const { spawn } = require('node:child_process')
@@ -24,6 +24,29 @@ async function checkDisplay(work) {
     const observations = log.trim().split('\n')
     assert.ok(observations.every(row => row === 'ok'), 'Window outside secondary work area')
     console.log('Secondary display bounds checked:', observations.length)
+}
+
+async function archiveValidatorLoaded(client) {
+    return client.evaluate(() => {
+        const load = process.getBuiltinModule('module').createRequire(process.execPath)
+        return Object.keys(load.cache).some(file => file.endsWith('/host/validation.cjs') ||
+            file.endsWith('\\host\\validation.cjs'))
+    })
+}
+
+// Exercise first use via the real IPC handler, with no usable account in the selected directory.
+async function checkFirstConnection(client, page, work) {
+    const home = await mkdtemp(join(work, 'empty-'))
+    const file = join(work, 'observations.v2.bin')
+    await writeFile(join(home, 'config.toml'), '', { flag: 'wx' })
+    await writeFile(file, 'damaged', { flag: 'wx' })
+    await client.evaluate(({ dialog }, home) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [home] })
+    }, home)
+    assert.equal(await page.evaluate(() => window.madk.choose()), 'storage')
+    assert.equal(await archiveValidatorLoaded(client), true)
+    assert.equal(await readFile(file, 'utf8'), 'damaged')
+    assert.equal(await page.evaluate(async () => (await window.madk.status()).status), 'idle')
 }
 
 async function run() {
@@ -275,6 +298,11 @@ async function run() {
             return [s.observedAt, s.scheduled, s.history?.length]
         })
         assert.deepEqual(after, before)
+        if (!live) {
+            assert.equal(await archiveValidatorLoaded(client), false)
+            await checkFirstConnection(client, page, work)
+            assert.equal((await collectors()).length, 0)
+        }
         if (live) await page.getByText('解除关联').click()
         await page.getByText('脱敏诊断', { exact: true }).click()
         await page.getByText('诊断已保存。').waitFor()
