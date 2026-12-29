@@ -13,6 +13,7 @@ def main(argv=None):
     parser.add_argument("--project-repository", help="只读私有项目仓库 OWNER/REPO")
     parser.add_argument("--business-repository", help="授权读取项目已登记的业务仓库 Issue、PR 与 CI")
     parser.add_argument("--heartbeat-dir", type=Path, help="可信的跨设备心跳同步目录")
+    parser.add_argument("--session-links", type=Path, help="本机指定的只读会话关联证据文件")
     parser.add_argument("--host-state-dir", type=Path, help="可选本机 Worker Host 只读目录")
     parser.add_argument("--manage", action="store_true", help="启用须终端逐笔确认的 Leader 管理请求")
     parser.add_argument(
@@ -33,6 +34,11 @@ def main(argv=None):
     )
     parser.add_argument("--review-dir", type=Path, help="独立的只读报告目录，需启用浏览器配对")
     args = parser.parse_args(argv)
+    if args.session_links and (
+        not args.project_repository or args.session_links.is_symlink()
+        or not args.session_links.is_file()
+    ):
+        parser.error("--session-links 需要可信文件和 --project-repository")
     if args.manage and not args.project_repository:
         parser.error("--manage 需要 --project-repository")
     if args.codex_control and not args.manage:
@@ -99,6 +105,7 @@ def _run(args):
             source = ProjectSource(
                 args.project_repository, token, args.host_state_dir, management=management,
                 business_repository=args.business_repository, heartbeat_dir=args.heartbeat_dir,
+                session_links=args.session_links,
             )
         with workbench(
             args.state_dir,

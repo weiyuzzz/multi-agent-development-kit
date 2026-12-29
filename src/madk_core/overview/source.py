@@ -10,6 +10,7 @@ from ..worker_host.store import HostControl, StateStore
 from .business import business_status
 from .evidence import handoff_comments
 from .github import SnapshotClient, github_snapshot
+from .trace import trace
 
 
 class ProjectSource:
@@ -21,10 +22,12 @@ class ProjectSource:
         *,
         business_repository=None,
         heartbeat_dir=None,
+        session_links=None,
         management=None,
     ):
         self.management = management
         self.heartbeat_dir = heartbeat_dir
+        self.session_links = session_links
         self.business_repository = business_repository
         self.host_state_dir = host_state_dir
         self.repository = repository
@@ -78,6 +81,8 @@ class ProjectSource:
                 result = with_reports(result, self.heartbeat_dir)
             if self.management:
                 self.management.project(result, self.accounts)
+            if "sessions" in result and "assignments" in result:
+                result["trace"] = trace(result, self.repository, self.session_links)
             return result
 
     def apply(self, confirm):

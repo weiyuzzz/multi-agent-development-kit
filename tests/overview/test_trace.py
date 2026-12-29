@@ -1,0 +1,162 @@
+import copy
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from madk_core.overview.trace import trace
+
+NOW = datetime(2026, 12, 1, tzinfo=UTC)
+REPO = "org/project"
+
+
+def sample():
+    tasks = [
+        {
+            "assignment_id": aid,
+            "issue_ref": f"{owner}/api#4",
+            "agent_id": "worker",
+            "session_id": sid,
+            "lease_status": "held",
+        }
+        for aid, owner, sid in [("one", "first", "s1"), ("two", "second", "s4")]
+    ]
+    data = {
+        "project_id": "p",
+        "revision": "a" * 40,
+        "assignments": tasks,
+        "sessions": [
+            {"session_id": f"s{i}", "agent_id": "worker", "status": status}
+            for i, status in enumerate(("ended", "active", "waiting_input", "active", "unknown"), 1)
+        ],
+    }
+    doc = {
+        "version": 1,
+        "repository": REPO,
+        "project_id": "p",
+        "revision": data["revision"],
+        "links": [],
+    }
+    for sid, kind, previous, thread, age in [
+        ("s1", "root", None, "private", 400),
+        ("s2", "resume", "s1", "private", 300),
+        ("s3", "child", "s2", "another", 10),
+        ("s4", "root", None, "private", 1),
+    ]:
+        index = int(sid == "s4")
+        task = tasks[index]
+        doc["links"].append(
+            {
+                "assignment_id": task["assignment_id"],
+                "agent_id": "worker",
+                "issue_ref": task["issue_ref"],
+                "device_id": "desktop" if index else "laptop",
+                "session_id": sid,
+                "thread_id": thread,
+                "relation": kind,
+                "previous_session_id": previous,
+                "observed_at": (NOW - timedelta(seconds=age)).isoformat(),
+            }
+        )
+    return data, doc
+
+
+def project(path, data, doc):
+    path.write_text(json.dumps(doc), encoding="utf8")
+    return trace(data, REPO, path, now=NOW)
+
+
+def test_trace_distinct_repos_shared_thread_and_unlinked(tmp_path):
+    data, doc = sample()
+    schema = Path(__file__).parents[2] / "schemas/session-timeline/links-v1.json"
+    jsonschema.validate(doc, json.loads(schema.read_text()))
+    original = copy.deepcopy(data)
+    result = project(tmp_path / "local", data, doc)
+    assert result["evidence"] == "verified"
+    assert (result["attempts"], result["sessions"], result["unassigned"]) == (2, 4, 1)
+    assert result["threads"] == 2
+    assert [r["activity"] for r in result["rows"]] == [
+        "ended",
+        "disconnected",
+        "waiting_input",
+        "running",
+    ]
+    assert [r["shared"] for r in result["rows"]] == [True, True, False, True]
+    assert result["rows"][0]["thread"] == result["rows"][3]["thread"]
+    assert len({r["device_id"] for r in result["rows"]}) == 2
+    assert "private" not in str(result)
+    assert data == original
+    assert [r["lease_status"] for r in data["assignments"]] == ["held", "held"]
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("assignment_id", "two"),
+        ("issue_ref", "second/api#4"),
+        ("agent_id", "other"),
+        ("device_id", "../private"),
+        ("previous_session_id", "s4"),
+        ("previous_session_id", "s2"),
+        ("relation", "root"),
+        ("unexpected", "value"),
+        ("observed_at", "2026-12-01T01:00:00+00:00"),
+        ("observed_at", "invalid"),
+    ],
+)
+def test_reject_partial_ambiguous_cycles_and_future(tmp_path, field, value):
+    data, doc = sample()
+    doc["links"][1][field] = value
+    result = project(tmp_path / "file", data, doc)
+    assert result["evidence"] == "rejected"
+    assert result["sessions"] == 2
+    assert all(r["device_id"] is None for r in result["rows"])
+
+
+def test_recheck_project_and_revision_and_never_keep_old_links(tmp_path):
+    from unittest.mock import patch
+
+    from madk_core.overview import source
+
+    data, doc = sample()
+    data["activity"] = None
+    path = tmp_path / "file"
+    project(path, data, doc)
+    reader = source.ProjectSource(REPO, "unused", session_links=path)
+    with (
+        patch.object(source, "github_snapshot", return_value=data),
+        patch.object(source, "business_status", return_value=None),
+        patch.object(source, "handoff_comments", return_value={}),
+    ):
+        assert reader()["trace"]["evidence"] == "verified"
+        for key, value in [
+            ("repository", "another/project"),
+            ("project_id", "p2"),
+            ("revision", "b" * 40),
+        ]:
+            path.write_text(json.dumps(dict(doc, **{key: value})))
+            assert reader()["trace"]["evidence"] == "rejected"
+        path.write_text('{"version":1,"version":1}')
+        assert reader()["trace"]["evidence"] == "rejected"
+        path.unlink()
+        assert reader()["trace"]["evidence"] == "rejected"
+        assert "trace" not in reader.previous
+
+
+def test_wrong_project_missing_assignment_and_late_observation(tmp_path):
+    data, doc = sample()
+    doc["links"][0]["observed_at"] = (NOW - timedelta(seconds=301)).isoformat()
+    assert project(tmp_path / "f", data, doc)["rows"][0]["activity"] == "ended"
+    data["assignments"][0]["agent_id"] = "other"
+    assert trace(data, REPO)["sessions"] == 1
+    data["sessions"][0]["project_id"] = "other-project"
+    with pytest.raises(ValueError):
+        trace(data, REPO)
+
+
+def test_no_double_root_or_duplicate_binding(tmp_path):
+    data, doc = sample()
+    doc["links"].append(doc["links"][0])
+    assert project(tmp_path / "f", data, doc)["evidence"] == "rejected"
