@@ -4,15 +4,18 @@ const fs = require('node:fs')
 const { record, project, lifetime } = require('./windows.cjs')
 const { check } = require('./validation.cjs')
 const { source } = require('./observer.cjs')
-const empty = () => ({ version: 1, salt: randomBytes(32).toString('hex'), pools: [], bindings: [] })
+const { summarize } = require('./risk.cjs')
+const empty = () => ({ version: 2, salt: randomBytes(32).toString('hex'), pools: [], bindings: [] })
 
-function archive(path, storage) {
+function archive(path, storage, previous) {
     // An unreadable store is left intact. Never fall back to writing plaintext.
     if (!storage.isEncryptionAvailable()) throw Error('Storage unavailable')
     let value = empty()
-    if (fs.existsSync(path)) {
-        value = JSON.parse(storage.decryptString(fs.readFileSync(path)))
+    const input = fs.existsSync(path) ? path : previous
+    if (input && fs.existsSync(input)) {
+        value = JSON.parse(storage.decryptString(fs.readFileSync(input)))
         check(value)
+        value.version = 2
     }
     return {
         value,
@@ -183,7 +186,9 @@ function createBook(storage, now = Date.now) {
             note: pool?.note,
             instances: active,
             options,
-            quota: projected.filter((q) => q.minutes !== 0),
+            quota: projected
+                .filter((q) => q.minutes !== 0)
+                .map((q) => ({ ...q, coverage: summarize(pool.history, q).observed })),
             balance: projected.find((q) => q.minutes === 0),
             history: pool?.history.slice(-40).reverse() || [],
         }

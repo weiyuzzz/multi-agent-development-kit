@@ -139,7 +139,13 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
                 }
                 pending = pending.slice(end + 1)
                 if (reply?.id !== id || reply.method) continue
-                if (reply.error || !reply.result) return finish('unavailable')
+                if (reply.error || !reply.result) {
+                    const wait = reply.error?.data?.retryAfterMs
+                    return finish(
+                        'unavailable',
+                        Number.isSafeInteger(wait) && wait > 0 ? { retryAfterMs: wait } : {},
+                    )
+                }
                 switch (id++) {
                     case 0:
                         send({ method: 'initialized' })

@@ -29,7 +29,18 @@ export type Sample = {
     observedAt: number
     receivedAt: number
 }
-export type Reading = Sample & { state: string; freshUntil: number }
+export type Reading = Sample & {
+    state: string
+    freshUntil: number
+    coverage?: {
+        count: number
+        span: number
+        covered: number
+        gap: number
+        net: number | null
+        reason: string | null
+    }
+}
 export type Snapshot = GlanceState & {
     hub: Hub
     status: string
@@ -155,6 +166,21 @@ function ReadingCard({ item, now }: { item: Reading; now: number }) {
                 观测 {time(item.observedAt)} · 接收 {time(item.receivedAt)}
             </small>
             {usable && <small>有效至 {time(item.freshUntil)}</small>}
+            {item.coverage && (
+                <>
+                    <small>
+                        本周期 {item.coverage.count} 次观测 · 覆盖{' '}
+                        {Math.floor(item.coverage.covered / 60000)} 分钟 · 最大间隔{' '}
+                        {Math.ceil(item.coverage.gap / 60000)} 分钟
+                    </small>
+                    <small>
+                        {item.coverage.count >= 2 && item.coverage.net !== null
+                            ? '净减少 ' + item.coverage.net + ' 个百分点 · '
+                            : ''}
+                        仅按固定阈值提醒，预测未开放
+                    </small>
+                </>
+            )}
             {item.reset !== null && <small>重置于 {time(item.reset * 1000)}</small>}
             {low && (
                 <p className="warning">
@@ -398,8 +424,8 @@ function App() {
                                         <p>
                                             找到该实例的 <code>CODEX_HOME</code>，其中应包含{' '}
                                             <code>config.toml</code>
-                                            。选择后会读取登录工作区与平台可见的额度，每 3
-                                            分钟更新一次。读数最多有效 4 分钟。
+                                            。默认每 3 分钟读取登录工作区与可见额度，读数最多有效 4
+                                            分钟。若启用自适应采样，按窗口核对有效期。
                                         </p>
                                     </>
                                 ) : (

@@ -140,7 +140,11 @@ function stop() {
 function start(home) {
     if (!service) {
         book = createBook(
-            archive(join(app.getPath('userData'), 'observations.v1.bin'), safeStorage),
+            archive(
+                join(app.getPath('userData'), 'observations.v2.bin'),
+                safeStorage,
+                join(app.getPath('userData'), 'observations.v1.bin'),
+            ),
         )
         const processEnv = {}
         for (const k of [
@@ -188,7 +192,12 @@ function start(home) {
     if (!selection.exists)
         service.postMessage({
             action: 'select',
-            selection: { home, generation: selection.id, key: book.key },
+            selection: {
+                home,
+                generation: selection.id,
+                key: book.key,
+                adaptive: process.env.MADK_DESKTOP_ADAPTIVE === '1',
+            },
         })
 }
 async function choose() {
