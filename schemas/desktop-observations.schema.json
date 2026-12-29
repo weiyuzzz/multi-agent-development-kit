@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MADK Desktop local observations (encrypted at rest)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "salt": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "proof": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[^\\x00-\\x1f\\u202a-\\u202e\\u2066-\\u2069]*$"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "remaining": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "reset": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 253402300799
+                    },
+                    "observedAt": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 253402300799999
+                    },
+                    "receivedAt": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 253402300799999
+                    }
+                  },
+                  "required": [
+                    "minutes",
+                    "remaining",
+                    "reset",
+                    "observedAt",
+                    "receivedAt"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minutes": {
+                      "const": 0
+                    },
+                    "remaining": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "reset": {
+                      "type": "null"
+                    },
+                    "observedAt": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 253402300799999
+                    },
+                    "receivedAt": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 253402300799999
+                    }
+                  },
+                  "required": [
+                    "minutes",
+                    "remaining",
+                    "reset",
+                    "observedAt",
+                    "receivedAt"
+                  ]
+                }
+              ]
+            },
+            "maxItems": 16384
+          }
+        },
+        "required": [
+          "id",
+          "proof",
+          "note",
+          "history"
+        ]
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "pool": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "from": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 253402300799999
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 253402300799999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "instance",
+          "pool",
+          "from",
+          "until"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "salt",
+    "pools",
+    "bindings"
+  ]
+}

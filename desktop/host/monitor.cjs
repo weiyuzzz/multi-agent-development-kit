@@ -1,5 +1,5 @@
 const { observe, source } = require('./observer.cjs')
-const interval = 5 * 60_000
+const interval = 3 * 60_000
 const retryAfter = 60_000
 
 // All state is in memory. The renderer never receives the directory or account key.
@@ -27,7 +27,7 @@ function createMonitor(emit, read = observe, now = Date.now) {
         emit({ generation, status: 'loading', source, next })
         let report
         try {
-            report = await read(home, { signal: controller.signal })
+            report = await read(home, { signal: controller.signal, key: selected.key })
         } catch {
             report = { status: 'unavailable', source }
         }
@@ -45,7 +45,7 @@ function createMonitor(emit, read = observe, now = Date.now) {
         }
         if (fingerprint) identity = fingerprint
         const scheduled = now() + interval
-        emit({ ...safe, generation, next, scheduled })
+        emit({ ...safe, ...(selected.key ? { fingerprint } : {}), generation, next, scheduled })
         timer = setTimeout(poll, interval)
         timer.unref()
     }

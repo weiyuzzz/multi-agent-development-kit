@@ -6,6 +6,7 @@ const {
     dialog,
     ipcMain,
     nativeImage,
+    safeStorage,
     nativeTheme,
     screen,
     session,
@@ -14,8 +15,11 @@ const {
 const { join, isAbsolute } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { release, homedir } = require('node:os')
-const { lstat, writeFile } = require('node:fs/promises')
+const { lstat, writeFile, readFile } = require('node:fs/promises')
 const { diagnostics } = require('./monitor.cjs')
+const { archive, createBook } = require('./book.cjs')
+const { legacySummary } = require('./windows.cjs')
+let book, legacy
 
 const entry = join(__dirname, '..', 'dist', 'index.html')
 const url = pathToFileURL(entry).href
@@ -39,7 +43,7 @@ function canUseGlass() {
     )
 }
 function state() {
-    return { ...snapshot, glass, canUseGlass: canUseGlass() }
+    return { ...snapshot, legacy, glass, canUseGlass: canUseGlass() }
 }
 function publish(newSnapshot) {
     snapshot = newSnapshot
@@ -96,6 +100,16 @@ function open() {
 }
 function stop() {
     generation++
+    const previous = book
+    book = undefined
+    legacy = undefined
+    if (previous) {
+        try {
+            for (const item of previous.view().instances) previous.remove(item.id)
+        } catch {
+            /* An archive failure must never prevent shutdown. */
+        }
+    }
     if (service) {
         const old = service
         service = undefined
@@ -108,6 +122,9 @@ function stop() {
 }
 function start(home) {
     if (!service) {
+        book = createBook(
+            archive(join(app.getPath('userData'), 'observations.v1.bin'), safeStorage),
+        )
         const processEnv = {}
         for (const k of [
             'USERPROFILE',
@@ -130,17 +147,32 @@ function start(home) {
             stdio: 'ignore',
         })
         service = child
-        child.on('message', ({ generation: revision, ...result }) => {
-            if (child === service && revision === generation) publish(result)
+        child.on('message', ({ generation: id, ...result }) => {
+            if (child !== service) return
+            try {
+                book.observe(id, result)
+                publish(book.view())
+            } catch {
+                stop()
+                publish({ status: 'storage' })
+            }
         })
         child.once('exit', () => {
             if (child !== service) return
             service = undefined
+            stop()
             publish({ status: 'disconnected' })
         })
     }
-    publish({ status: 'loading' })
-    service.postMessage({ action: 'select', selection: { home, generation: ++generation } })
+    const selection = book.add(home.toLowerCase())
+    if (selection.retired) service.postMessage({ action: 'remove', id: selection.retired })
+    generation++
+    publish(book.view())
+    if (!selection.exists)
+        service.postMessage({
+            action: 'select',
+            selection: { home, generation: selection.id, key: book.key },
+        })
 }
 async function choose() {
     const revision = generation
@@ -161,7 +193,12 @@ async function choose() {
         return 'invalid'
     }
     if (quitting || revision !== generation) return 'cancel'
-    start(home)
+    try {
+        start(home)
+    } catch {
+        stop()
+        return 'storage'
+    }
     return 'selected'
 }
 async function diagnose() {
@@ -178,7 +215,22 @@ async function diagnose() {
     })
     return 'saved'
 }
-async function handle(event, action) {
+async function readLegacy() {
+    const result = await dialog.showOpenDialog(window, {
+        title: '只读旧版单百分比摘要',
+        properties: ['openFile', 'dontAddToRecent'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (result.canceled) return 'cancel'
+    const path = result.filePaths[0]
+    const stat = await lstat(path)
+    if (!stat.isFile() || stat.size > 65536) return 'badLegacy'
+    const entry = legacySummary(JSON.parse(await readFile(path, 'utf8')))
+    if (!entry) return 'badLegacy'
+    legacy = entry
+    publish(snapshot)
+}
+async function handle(event, action, input) {
     if (
         !window ||
         event.sender !== window.webContents ||
@@ -194,10 +246,24 @@ async function handle(event, action) {
     try {
         switch (action) {
             case 'refresh':
-                service?.postMessage({ action: 'refresh' })
+                service?.postMessage({ action: 'refresh', id: snapshot.focus })
                 return
             case 'unlink':
-                return stop()
+                if (!book || snapshot.instances.length === 1) return stop()
+                service.postMessage({ action: 'remove', id: snapshot.focus })
+                book.remove(snapshot.focus)
+                return publish(book.view())
+            case 'bind':
+                if (!book?.bind(input.id, input.pool, input.at)) return 'stale'
+                return publish(book.view())
+            case 'note':
+                if (!book?.note(input.id, input.note)) return 'stale'
+                return publish(book.view())
+            case 'focus':
+                if (!book?.focus(input)) return 'stale'
+                return publish(book.view())
+            case 'legacy':
+                return await readLegacy()
             case 'choose':
                 return await choose()
             case 'diagnose':
@@ -208,6 +274,11 @@ async function handle(event, action) {
                 throw Error('Unsupported request')
         }
     } catch {
+        if (action === 'legacy') return 'badLegacy'
+        if (['unlink', 'note', 'bind'].includes(action)) {
+            stop()
+            return 'storage'
+        }
         return action === 'choose' ? 'invalid' : 'failed'
     } finally {
         busy = false
@@ -239,7 +310,7 @@ else {
         tray.setContextMenu(
             Menu.buildFromTemplate([
                 { label: '打开工作台', click: open },
-                { label: '断开实例', click: stop },
+                { label: '断开全部实例', click: stop },
                 { type: 'separator' },
                 { label: '退出监控', click: () => app.quit() },
             ]),

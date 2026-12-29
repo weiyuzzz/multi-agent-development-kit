@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process')
 const { createHmac, randomBytes } = require('node:crypto')
 const { join } = require('node:path')
 const { homedir } = require('node:os')
+const { balance } = require('./windows.cjs')
 
 const sessionKey = randomBytes(32)
 const source = 'Codex App Server'
@@ -26,12 +27,12 @@ const clean = (s) =>
               .trim()
               .slice(0, 72)
         : ''
-function account(result) {
+function account(result, key = sessionKey) {
     const a = result?.account
     if (a?.type !== 'chatgpt' || !clean(a.email)) return null
     const workspace = clean(a.workspaceName)
-    const fingerprint = createHmac('sha256', sessionKey)
-        .update(JSON.stringify([a.email, a.workspaceName, a.planType]))
+    const fingerprint = createHmac('sha256', key)
+        .update(JSON.stringify([result.userId, a.email, a.workspaceName, a.planType]))
         .digest('hex')
     return { fingerprint, workspace: workspace || null, plan: plans.get(a.planType) || null }
 }
@@ -60,7 +61,7 @@ function windows(result) {
     }
     return [...out.values()].sort((a, b) => a.minutes - b.minutes)
 }
-function observe(home, { signal, launch = spawn, timeout = 20000 } = {}) {
+function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
     const env = { CODEX_HOME: home }
     for (const key of [
         'USERPROFILE',
@@ -86,6 +87,7 @@ function observe(home, { signal, launch = spawn, timeout = 20000 } = {}) {
             timer,
             before,
             quota,
+            credits,
             observedAt,
             pending = '',
             id = 0,
@@ -144,7 +146,7 @@ function observe(home, { signal, launch = spawn, timeout = 20000 } = {}) {
                         read()
                         break
                     case 1:
-                        before = account(reply.result)
+                        before = account(reply.result, key)
                         if (!before) return finish('login')
                         send({
                             method: 'account/rateLimits/read',
@@ -154,15 +156,17 @@ function observe(home, { signal, launch = spawn, timeout = 20000 } = {}) {
                         break
                     case 2:
                         quota = windows(reply.result)
+                        credits = balance(reply.result)
                         observedAt = Date.now()
                         read()
                         break
                     case 3:
-                        if (before.fingerprint !== account(reply.result)?.fingerprint)
+                        if (before.fingerprint !== account(reply.result, key)?.fingerprint)
                             return finish('changed')
-                        return finish(quota.length ? 'ready' : 'unknown', {
+                        return finish(quota.length || credits !== null ? 'ready' : 'unknown', {
                             ...before,
                             quota,
+                            credits,
                             observedAt,
                         })
                 }

@@ -44,6 +44,7 @@
         "disconnected",
         "login",
         "missing",
+        "storage",
         "timeout",
         "unavailable",
         "changed"
