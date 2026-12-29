@@ -1,0 +1,53 @@
+{
+  "name": "madk-desktop",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "description": "MADK desktop observer",
+  "author": "MADK contributors",
+  "license": "MIT",
+  "main": "host/main.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && vite build --base=./ && node host/icon.cjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.cjs",
+    "test:desktop": "npm run build && node test/desktop.cjs",
+    "package:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "ajv": "^8.20.0",
+    "electron": "42.11.18",
+    "electron-builder": "26.0.12",
+    "lucide-react": "^1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "build": {
+    "appId": "org.madk.desktop",
+    "productName": "MADK Desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "host/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false,
+      "icon": "dist/madk.ico"
+    },
+    "nsis": {
+      "installerIcon": "dist/madk.ico",
+      "uninstallerIcon": "dist/madk.ico",
+      "perMachine": false,
+      "allowElevation": false,
+      "oneClick": true,
+      "runAfterFinish": false
+    }
+  }
+}
