@@ -139,6 +139,14 @@ function open() {
         window.once('ready-to-show', () => {
             updateMaterial(glass)
             window?.show()
+            setImmediate(() => {
+                if (quitting || !window || window.isDestroyed()) return
+                try {
+                    glance.prepare()
+                } catch {
+                    // Optional warm-up must not bring down the workbench. Retry on demand.
+                }
+            })
         })
         window.loadFile(entry)
         return

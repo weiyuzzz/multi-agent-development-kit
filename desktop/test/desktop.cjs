@@ -9,12 +9,28 @@ const Ajv = require('ajv/dist/2020')
 const validate = new Ajv().compile(require('../../schemas/desktop-diagnostics.schema.json'))
 const live = process.argv.includes('--live')
 
+const secondary = process.argv.includes('--secondary')
+function launchArgs(work, transfer = false) {
+    const entry = transfer ? join(__dirname, 'transfer-window.cjs') : resolve(__dirname, '..')
+    return [
+        secondary ? join(__dirname, 'secondary.cjs') : entry,
+        '--user-data-dir=' + work,
+        ...(secondary && transfer ? ['--offline-transfer'] : []),
+    ]
+}
+async function checkDisplay(work) {
+    if (!secondary) return
+    const log = await readFile(join(work, 'display-check.txt'), 'utf8')
+    const observations = log.trim().split('\n')
+    assert.ok(observations.every(row => row === 'ok'), 'Window outside secondary work area')
+    console.log('Secondary display bounds checked:', observations.length)
+}
+
 async function run() {
     if (live) assert.ok(process.env.CODEX_HOME, 'Set CODEX_HOME to an authorized instance')
     const work = await mkdtemp(join(tmpdir(), 'madk-ui-'))
     const executablePath = require('electron')
-    const args = [resolve(__dirname, '..'), '--user-data-dir=' + work]
-    const start = Date.now()
+    const args = launchArgs(work)
     const env = { ...process.env }
     delete env.MADK_DESKTOP_HUB_ORIGIN
     delete env.MADK_DESKTOP_HUB_BEARER
@@ -30,7 +46,7 @@ async function run() {
         const sandbox = await mkdtemp(join(tmpdir(), 'madk-review-'))
         const offline = await _electron.launch({
             executablePath,
-            args: [join(__dirname, 'transfer-window.cjs'), '--user-data-dir=' + sandbox],
+            args: launchArgs(sandbox, true),
             env,
             timeout: 45000,
         })
@@ -63,8 +79,10 @@ async function run() {
             assert.equal(await submit.count(), 0)
         } finally {
             await offline.close()
+            await checkDisplay(sandbox)
         }
     }
+    const start = Date.now()
     const client = await _electron.launch({ executablePath, args, env, timeout: 45000 })
     const metrics = () =>
         client.evaluate(({ app }) =>
@@ -183,9 +201,16 @@ async function run() {
             await page.getByText('确认关联').click()
             await page.getByText('解除关联').waitFor()
         }
-        const panelReady = client.waitForEvent('window')
+        const panel = client.windows().find(view => view !== page) ||
+            await client.waitForEvent('window', { timeout: 10000 })
+        await panel.waitForFunction(() => !!window.madk)
+        const prepared = await panel.evaluate(() => window.madk.status())
+        assert.equal(prepared.display.mode, 'hidden')
+        assert.deepEqual(prepared.cards, [])
+        assert.equal(await client.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().filter(win => win.isVisible()).length), 1)
         await page.keyboard.press('Control+m')
-        const panel = await panelReady
+        await panel.waitForFunction(async () => (await window.madk.status()).display.mode === 'mini')
         panel.setDefaultTimeout(10000)
         await panel.getByText('MADK · 本机').waitFor()
         assert.equal(
@@ -235,6 +260,12 @@ async function run() {
         await panel.evaluate(() => window.madk.display('expand', true))
         await panel.getByLabel('固定展开').waitFor()
         await panel.keyboard.press('Escape')
+        await panel.waitForFunction(async () => (await window.madk.status()).display.mode === 'hidden')
+        assert.deepEqual(await panel.evaluate(async () => (await window.madk.status()).cards), [])
+        await page.keyboard.press('Control+m')
+        await panel.waitForFunction(async () => (await window.madk.status()).display.mode === 'mini')
+        assert.equal(client.windows().length, 2)
+        await panel.keyboard.press('Escape')
         await page.waitForFunction(
             async () => (await window.madk.status()).display.mode === 'hidden',
         )
@@ -256,7 +287,13 @@ async function run() {
             assert.equal((await collectors()).length, 0)
             if (process.platform !== 'darwin') {
                 const exit = client.waitForEvent('close', { timeout: 15000 })
-                await page.close({ runBeforeUnload: true })
+                // Exercise the native title-bar path. Closing a DevTools target alone
+                // does not reliably close the owner's BrowserWindow on Windows.
+                await client.evaluate(({ BrowserWindow }) => {
+                    const main = BrowserWindow.getAllWindows().find(win => win.isVisible())
+                    if (!main) throw Error('Missing visible workbench')
+                    setImmediate(() => main.close())
+                })
                 await exit
             }
             console.log({ tray: false, fallbackMenu: true, diagnostics: data.status })
@@ -301,6 +338,7 @@ async function run() {
         })
     } finally {
         await client.close()
+        await checkDisplay(work)
     }
 }
 run().catch((e) => {

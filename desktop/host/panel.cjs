@@ -4,6 +4,7 @@ const { issue, panels, alertQueue, layout, clamp, tooltip } = require('./glance.
 
 function createPanel({ file, tray, main, open, focus, publish }) {
     let panel,
+        ready = false,
         mode = 'hidden',
         expanded = false,
         pinned = false,
@@ -30,7 +31,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
             quiet,
             panel: inPanel,
         }
-        const cardsView = protectedView() ? [] : cards
+        const cardsView = protectedView() || (inPanel && mode === 'hidden') ? [] : cards
         if (inPanel) return { status: 'panel', display, cards: cardsView }
         return { display, cards: cardsView, task: protectedView() ? null : links.get(id) }
     }
@@ -48,6 +49,51 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         position()
         publish()
     }
+    // Prepare one hidden renderer without opening a collector or revealing any cards.
+    function prepare() {
+        if (panel || locked) return
+        panel = new BrowserWindow({
+            show: false,
+            width: 380,
+            height: 340,
+            frame: false,
+            resizable: false,
+            autoHideMenuBar: true,
+            backgroundColor: '#0b111b',
+            skipTaskbar: true,
+            fullscreenable: false,
+            title: 'MADK',
+            webPreferences: {
+                preload: join(__dirname, 'preload.cjs'),
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+                devTools: false,
+            },
+        })
+        panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        panel.webContents.on('will-navigate', (e) => e.preventDefault())
+        panel.on('closed', () => {
+            ready = false
+            panel = undefined
+            mode = 'hidden'
+            publish()
+        })
+        panel.on('moved', () => {
+            if (mode === 'mini' && panel) previous = panel.getBounds()
+        })
+        panel.once('ready-to-show', () => {
+            ready = true
+            if (!locked && mode !== 'hidden') {
+                panel?.showInactive()
+                publish()
+            }
+        })
+        const created = panel
+        created.loadFile(file).catch(() => {
+            if (panel === created && !created.isDestroyed()) created.destroy()
+        })
+    }
     function show(next) {
         clearTimeout(timer)
         if (mode === 'mini' && panel) previous = panel.getBounds()
@@ -58,46 +104,16 @@ function createPanel({ file, tray, main, open, focus, publish }) {
             publish()
             return
         }
-        if (!panel) {
-            panel = new BrowserWindow({
-                show: false,
-                width: 380,
-                height: 340,
-                frame: false,
-                resizable: false,
-                autoHideMenuBar: true,
-                backgroundColor: '#0b111b',
-                skipTaskbar: true,
-                fullscreenable: false,
-                title: 'MADK',
-                webPreferences: {
-                    preload: join(__dirname, 'preload.cjs'),
-                    contextIsolation: true,
-                    nodeIntegration: false,
-                    sandbox: true,
-                    devTools: false,
-                },
-            })
-            panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-            panel.webContents.on('will-navigate', (e) => e.preventDefault())
-            panel.on('closed', () => {
-                panel = undefined
-                mode = 'hidden'
-                publish()
-            })
-            panel.on('moved', () => {
-                if (mode === 'mini' && panel) previous = panel.getBounds()
-            })
-            panel.once('ready-to-show', () => {
-                if (!locked && mode !== 'hidden') {
-                    panel?.showInactive()
-                    publish()
-                }
-            })
-            panel.loadFile(file)
-        } else panel.showInactive()
+        try {
+            prepare()
+        } catch {
+            mode = 'hidden'
+            publish()
+            return 'failed'
+        }
         panel.setAlwaysOnTop(onTop)
         position()
+        if (ready) panel.showInactive()
         publish()
     }
     function toggle(input, fromPanel) {
@@ -173,7 +189,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         if (!rows.length) notify = alertQueue()
         if (oldSize !== cards.length) position()
         refreshTip()
-        if (panel && !panel.isDestroyed() && panel.isVisible())
+        if (panel && !panel.isDestroyed() && ready)
             panel.webContents.send('snapshot', state(true))
         const muted = quiet || protectedView()
         if (muted && toast) {
@@ -207,7 +223,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
     function unlock() {
         locked = false
         recover()
-        if (panel && mode !== 'hidden') {
+        if (panel && ready && mode !== 'hidden') {
             panel.showInactive()
             publish()
         }
@@ -220,6 +236,6 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         powerMonitor.on('resume', recover)
         setInterval(refreshTip, 15000).unref()
     }
-    return { state, isPanel, task, toggle, show, start, render }
+    return { state, isPanel, task, toggle, show, prepare, start, render }
 }
 module.exports = { createPanel }
