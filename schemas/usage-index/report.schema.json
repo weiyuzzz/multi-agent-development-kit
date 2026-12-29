@@ -32,7 +32,7 @@
         "properties": {
           "code": {
             "enum": [
-              "invalid_session_binding", "invalid_start", "conflicting_start", "reused_lease_id",
+              "assignment_review", "invalid_session_binding", "invalid_start", "conflicting_start", "reused_lease_id",
               "unmatched_release", "conflicting_snapshot_binding", "unresolved_start",
               "ambiguous_lease_identity", "multiple_active_leases", "snapshot_anchor_mismatch"
             ]

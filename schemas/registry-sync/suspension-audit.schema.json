@@ -75,6 +75,7 @@
                 "revision_mismatch",
                 "anchor_mismatch",
                 "rejected_input",
+                "assignment_review",
                 "index_finding",
                 "lease_held"
               ]

@@ -58,7 +58,8 @@ def report(db, usage, account, heads, generated_at):
     now = datetime.fromisoformat(stamp)
     index = usage.report(generated_at=stamp)
     projects = {p["project_id"]: p for p in index["projects"]}
-    flagged = {f["project_id"] for f in index["findings"]}
+    pending = {f["project_id"] for f in index["findings"] if f["code"] == "assignment_review"}
+    flagged = {f["project_id"] for f in index["findings"] if f["code"] != "assignment_review"}
     rejected = {
         row[0] for row in db.execute("SELECT DISTINCT project_id FROM jobs WHERE state='rejected'")
     }
@@ -78,6 +79,8 @@ def report(db, usage, account, heads, generated_at):
         reasons = list(_sync_issues(source, expected.get(project), anchor, now))
         if project in rejected:
             reasons.append("rejected_input")
+        if project in pending:
+            reasons.append("assignment_review")
         if project in flagged:
             reasons.append("index_finding")
         if held[project]:

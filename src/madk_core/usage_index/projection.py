@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..enums import EventType
+from .supervised import supervised_reviews
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,10 @@ def project_usage(project, events, snapshots):
     def finding(code, **details):
         findings.append({"code": code, "project_id": project, **details})
 
+    pending, confirmed = supervised_reviews(events)
+    for key in sorted(pending):
+        finding("assignment_review", assignment_id=key)
+
     for event in events:
         kind = event["event_type"]
         aggregate = event["aggregate_type"]
@@ -54,9 +59,22 @@ def project_usage(project, events, snapshots):
             elif lease in released:
                 finding("reused_lease_id", event_id=event["event_id"], lease_id=lease)
         elif kind == EventType.LEASE_RELEASED:
+            if event["event_id"] in confirmed:
+                # No supervised receipt may release a separately started lease.
+                continue
+            assignment = payload.get("assignment_id")
+            supervised = (
+                text(assignment)
+                and assignment in pending
+                and (
+                    event["idempotency_key"] == f"lease.released:{assignment}"
+                    or key in (f"delivery-{assignment}", f"handoff-{assignment}")
+                )
+            )
             start = starts.get(key) if aggregate == "execution_lease" else None
             if (
-                start is not None
+                not supervised
+                and start is not None
                 and key not in ambiguous
                 and payload.get("assignment_id") == start.assignment_id
                 and payload.get("stopped_session", start.session_id) == start.session_id
