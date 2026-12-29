@@ -18,12 +18,14 @@ function launchArgs(work, transfer = false) {
         ...(secondary && transfer ? ['--offline-transfer'] : []),
     ]
 }
-async function checkDisplay(work) {
+async function checkDisplay(work, previous = 0) {
     if (!secondary) return
     const log = await readFile(join(work, 'display-check.txt'), 'utf8')
     const observations = log.trim().split('\n')
     assert.ok(observations.every(row => row === 'ok'), 'Window outside secondary work area')
+    assert.ok(observations.length > previous, 'Missing new secondary display check')
     console.log('Secondary display bounds checked:', observations.length)
+    return observations.length
 }
 
 async function archiveValidatorLoaded(client) {
@@ -369,7 +371,12 @@ async function run() {
         await checkDisplay(work)
     }
 }
-run().catch((e) => {
+async function main() {
+    await run()
+    if (!live && process.platform === 'win32' && process.env.MADK_DESKTOP_NO_TRAY !== '1')
+        await require('./restart.cjs')(launchArgs, checkDisplay)
+}
+main().catch((e) => {
     console.error(e.message.slice(0, 450))
     process.exitCode = 1
 })
