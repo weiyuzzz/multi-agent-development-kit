@@ -1,0 +1,236 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { once } = require('node:events')
+const http = require('node:http')
+const { endpoint, projection, createHub } = require('../host/hub.cjs')
+const { createStream, consume } = require('../host/hub-stream.cjs')
+const t = 1800000000000
+const iso = (ms) => new Date(t + ms).toISOString()
+test('unsupported service or denied read stops attempts, health never receives authorization', async () => {
+    for (const status of [401, 403, 404, 200]) {
+        const seen = []
+        const hub = createHub({
+            origin: 'https://hub.example.invalid',
+            secret: 'unit-only',
+            send: (s) => seen.push(s.status),
+            request: async (url, options) => {
+                assert.equal(url, 'https://hub.example.invalid/api/health')
+                assert.equal(options.headers.Authorization, undefined)
+                assert.equal(options.redirect, 'error')
+                return new Response('{}', { status })
+            },
+        })
+        await hub.start()
+        assert.deepEqual(seen, ['connecting', 'rejected'])
+        hub.stop()
+    }
+})
+const device = (id) => ({
+    deviceId: id,
+    receivedAt: iso(0),
+    updatedAt: iso(-25),
+    periods: { today: { totalTokens: 10, sessions: { secret: { title: 'private title' } } } },
+})
+function sample() {
+    const p = {
+        accountKey: 'hidden-id',
+        provider: 'codex',
+        accountEmail: 'not-for-display',
+        status: 'ok',
+        updatedAt: iso(0),
+        sourceDeviceId: 'first',
+        windows: [
+            {
+                windowMinutes: 10080,
+                limitId: 'codex',
+                remainingPercent: 0,
+                resetsAt: iso(86400000),
+            },
+        ],
+    }
+    return {
+        updatedAt: iso(20),
+        periods: { today: { totalTokens: 20 } },
+        devices: [device('first'), device('second')],
+        limits: { providers: [p, { ...p, sourceDeviceId: 'second' }] },
+    }
+}
+const base = () => ({ type: 'stats', revision: 3, stats: sample() })
+const delta = (patch) => ({ type: 'delta', baseRevision: 3, revision: 4, patch })
+test('separate device, aggregate, provider and receipt clocks, no personal fields', () => {
+    const apply = createStream()
+    const raw = apply(base())
+    const project = projection()
+    const view = project(raw, { summary: { activeDaysComplete: true, activeDays: 5 } }, t + 80)
+    assert.equal(view.historyDays, 5)
+    assert.equal(view.today, 20)
+    assert.equal(view.devices.length, 2)
+    assert.equal(view.windows.length, 1)
+    assert.equal(view.windows[0].remaining, 0)
+    assert.doesNotMatch(
+        JSON.stringify(view),
+        /hidden-id|first|second|private title|sessions|not-for-display/,
+    )
+    const renewed = apply({
+        type: 'freshness',
+        baseRevision: 3,
+        revision: 4,
+        stats: {
+            updatedAt: iso(250000),
+            limits: { updatedAt: iso(250000) },
+            devices: raw.devices.map((d) => ({ deviceId: d.deviceId, receivedAt: iso(249000) })),
+        },
+    })
+    const later = project(renewed, null, t + 251000)
+    assert.equal(later.devices[0].receivedAt, t + 249000)
+    assert.equal(later.windows[0].observedAt, t)
+    assert.equal(later.windows[0].remaining, null)
+    assert.equal(raw.devices[0].receivedAt, iso(0))
+    const next = apply({
+        type: 'delta',
+        baseRevision: 4,
+        revision: 5,
+        patch: [
+            { op: 'replace', path: '/periods/today/totalTokens', value: 13 },
+            { op: 'remove', path: '/devices/1' },
+        ],
+    })
+    assert.equal(next.periods.today.totalTokens, 13)
+    assert.equal(next.devices.length, 1)
+    assert.equal(raw.devices.length, 2)
+})
+test('no link by label, independent unknown identities and conflict suppression', () => {
+    const raw = sample(),
+        project = projection()
+    raw.limits.providers[1] = structuredClone(raw.limits.providers[1])
+    raw.limits.providers[1].windows[0].remainingPercent = 13
+    const view = project(raw, null, t + 10)
+    assert.equal(view.windows[0].conflict, true)
+    assert.equal(view.windows[0].remaining, null)
+    for (const p of raw.limits.providers) delete p.accountKey
+    assert.deepEqual(
+        project(raw, null, t + 10).windows.map((w) => w.pool),
+        [null, null],
+    )
+    raw.limits.providers = []
+    assert.deepEqual(project(raw, null, t + 10).windows, [])
+})
+test('strict revision chain, atomic patch, lost frame, reconnect and legacy snapshot', () => {
+    const apply = createStream()
+    let prior = apply(base())
+    for (const item of [
+        { ...delta([]), revision: 5 },
+        { ...delta([]), baseRevision: 2 },
+        delta([{ op: 'remove', path: '/missing' }]),
+        delta([
+            { op: 'replace', path: '/devices/0/receivedAt', value: 'x' },
+            { op: 'replace', path: '/devices/9/receivedAt', value: null },
+        ]),
+        delta([{ op: 'add', path: '/devices/7', value: device('x') }]),
+        delta([{ op: 'add', path: '/constructor/x', value: 10 }]),
+        { type: 'freshness', baseRevision: 3, revision: 4, stats: { devices: [] } },
+        { type: 'stats', revision: 2, stats: sample() },
+    ]) {
+        assert.throws(() => apply(item))
+        assert.equal(prior.devices[0].receivedAt, iso(0))
+        assert.throws(() => apply(delta([])))
+        prior = apply(base())
+    }
+    const upd = delta([
+        { op: 'add', path: '/devices/-', value: device('new') },
+        { op: 'add', path: '/a~1b~0', value: null },
+    ])
+    assert.equal(apply(upd)['a/b~'], null)
+    assert.throws(() => apply(upd))
+    assert.equal(apply({ type: 'stats', stats: sample() }).devices.length, 2)
+    assert.equal(apply({ type: 'stats', stats: sample() }).devices.length, 2)
+    assert.throws(() => apply(delta([])))
+})
+test('old streams, split chunks, CRLF, comments and premature close', async () => {
+    const body =
+        ': hb\r\n\r\nevent: snapshot\r\ndata: ' +
+        JSON.stringify({ type: 'stats', stats: sample() }) +
+        '\r\n\r\n'
+    const reads = []
+    const response = { body: [...Buffer.from(body)].map((b) => Buffer.from([b])) }
+    await assert.rejects(
+        consume(
+            response,
+            (r) => reads.push(r),
+            () => {},
+        ),
+    )
+    assert.equal(reads.length, 1)
+})
+test('use an origin only, with cleartext restricted to loopback', () => {
+    for (const url of [
+        'http://example.invalid',
+        'https://example.invalid/api/ingest',
+        'https://example.invalid/?value',
+        'file:///path',
+        'https://user@example.invalid',
+    ])
+        assert.throws(() => endpoint(url))
+    assert.equal(endpoint('https://hub.example.invalid/'), 'https://hub.example.invalid')
+})
+test(
+    'real loopback GET-only client reconnects from full snapshots and retains only a stale redacted view on stop',
+    { timeout: 12000 },
+    async () => {
+        const requests = [],
+            observations = []
+        let streams = 0
+        const server = http.createServer((req, res) => {
+            requests.push([req.method, req.url, req.headers['x-token-monitor-stream']])
+            res.setHeader('Content-Type', 'application/json')
+            if (req.url === '/api/health')
+                return res.end(JSON.stringify({ ok: true, role: 'hub', version: 1 }))
+            if (req.url === '/api/devices?sessions=0')
+                return res.end(JSON.stringify({ devices: sample().devices }))
+            if (req.url === '/api/history')
+                return res.end(JSON.stringify({ summary: { activeDaysComplete: false } }))
+            if (req.url === '/api/stats') return res.end(JSON.stringify(sample()))
+            if (req.url !== '/api/stats/stream') return res.writeHead(404).end()
+            res.setHeader('Content-Type', 'text/event-stream')
+            res.write('event: snapshot\ndata: ' + JSON.stringify(base()) + '\n\n')
+            if (++streams === 1)
+                res.end(
+                    'event: delta\ndata: ' + JSON.stringify({ ...delta([]), revision: 6 }) + '\n\n',
+                )
+        })
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        let finish
+        const done = new Promise((resolve) => {
+            finish = resolve
+        })
+        const hub = createHub({
+            origin: 'http://127.0.0.1:' + server.address().port,
+            delay: 15,
+            now: () => t + 50,
+            send: (state) => {
+                observations.push(state)
+                if (streams === 2 && state.status === 'ready') finish()
+            },
+        })
+        try {
+            void hub.start()
+            await done
+            hub.stop()
+            assert.ok(observations.some((o) => o.status === 'offline' && o.last.today === 20))
+            assert.equal(observations.at(-1).status, 'disabled')
+            assert.equal(observations.at(-1).last.windows.length, 1)
+            assert.equal(requests.length, 10)
+            assert.ok(requests.every(([method]) => method === 'GET'))
+            assert.equal(requests.filter((r) => r[2] === '4').length, 2)
+            assert.doesNotMatch(
+                JSON.stringify(observations),
+                /hidden-id|private title|sessions|not-for-display/,
+            )
+        } finally {
+            hub.stop()
+            server.closeAllConnections()
+            server.close()
+        }
+    },
+)

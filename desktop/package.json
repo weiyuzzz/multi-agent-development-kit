@@ -1,6 +1,6 @@
 {
   "name": "madk-desktop",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "MADK desktop observer",
   "author": "MADK contributors",

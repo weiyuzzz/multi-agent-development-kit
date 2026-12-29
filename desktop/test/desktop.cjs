@@ -15,7 +15,10 @@ async function run() {
     const executablePath = require('electron')
     const args = [resolve(__dirname, '..'), '--user-data-dir=' + work]
     const start = Date.now()
-    const client = await _electron.launch({ executablePath, args, timeout: 45000 })
+    const env = { ...process.env }
+    delete env.MADK_DESKTOP_HUB_ORIGIN
+    delete env.MADK_DESKTOP_HUB_BEARER
+    const client = await _electron.launch({ executablePath, args, env, timeout: 45000 })
     const metrics = () =>
         client.evaluate(({ app }) =>
             app.getAppMetrics().map(({ name, type, pid, memory }) => ({
@@ -47,6 +50,11 @@ async function run() {
         await page.screenshot({ path: 'test-results/narrow.png', fullPage: true, scale: 'css' })
         await page.setViewportSize({ width: 1180, height: 760 })
         await page.screenshot({ path: 'test-results/first-run.png', scale: 'css' })
+        await page.getByText('私有 Hub', { exact: true }).click()
+        await page.getByText('连接 Hub', { exact: true }).click()
+        await page.getByText(/未配置受支持的私有 Hub/).waitFor()
+        await page.getByText('本机 Codex', { exact: true }).click()
+        assert.equal((await collectors()).length, 0)
         let previous
         if (live) {
             await client.evaluate(({ dialog }) => {
