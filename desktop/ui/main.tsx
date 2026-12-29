@@ -19,6 +19,7 @@ import {
     Terminal,
 } from 'lucide-react'
 import './style.css'
+import { Transfer, type Reply } from './transfer'
 import { HubView, type Hub } from './hub'
 import { Glance, Options, type GlanceState } from './glance'
 
@@ -43,6 +44,7 @@ export type Reading = Sample & {
 }
 export type Snapshot = GlanceState & {
     hub: Hub
+    transferIssue?: string
     status: string
     focus?: number
     instances?: { id: number; status: string; pool: number | null }[]
@@ -67,6 +69,7 @@ type Action = () => Promise<string | undefined>
 declare global {
     interface Window {
         madk: {
+            transfer: (action: 'clear' | 'preview' | 'confirm', ticket?: string) => Promise<Reply>
             status: () => Promise<Snapshot>
             hub: (action: 'connect' | 'disconnect') => ReturnType<Action>
             display: (name: string, value?: string | number | boolean) => ReturnType<Action>
@@ -220,7 +223,9 @@ function App() {
     const [now, tick] = useState(Date.now)
     const [notice, notify] = useState('')
     const [settings, configure] = useState(false)
-    const [remote, selectRemote] = useState(false)
+    const [source, selectSource] = useState<'local' | 'hub' | 'transfer'>('local')
+    const review = source === 'transfer' && s?.transferIssue
+    const remote = source === 'hub'
     useEffect(() => {
         let received = false
         const off = api.subscribe((next) => {
@@ -336,14 +341,21 @@ function App() {
                     </p>
                 )}
                 <nav className="actions sources" aria-label="选择数据来源">
-                    <button aria-pressed={!remote} onClick={() => selectRemote(false)}>
+                    <button aria-pressed={!remote && !review} onClick={() => selectSource('local')}>
                         本机 Codex
                     </button>
-                    <button aria-pressed={remote} onClick={() => selectRemote(true)}>
+                    <button aria-pressed={remote} onClick={() => selectSource('hub')}>
                         私有 Hub
                     </button>
+                    {s.transferIssue && (
+                        <button aria-pressed={!!review} onClick={() => selectSource('transfer')}>
+                            交接核对
+                        </button>
+                    )}
                 </nav>
-                {remote ? (
+                {review ? (
+                    <Transfer now={now} issue={review} />
+                ) : remote ? (
                     <HubView hub={s.hub} now={now} run={run} />
                 ) : (
                     <>
@@ -472,6 +484,11 @@ function App() {
                                                     >
                                                         打开 {s.task.project} #{s.task.number}
                                                     </button>
+                                                    {s.transferIssue && (
+                                                        <button onClick={() => selectSource('transfer')}>
+                                                            核对此任务交接
+                                                        </button>
+                                                    )}
                                                     <button
                                                         disabled={!ready}
                                                         onClick={() =>
@@ -632,7 +649,7 @@ function App() {
                         )}
                     </>
                 )}
-                {!remote && (
+                {!remote && !review && (
                     <footer>
                         <ShieldCheck /> 仅在本机读取 <span>·</span> 不参与派单或释放租约
                         <button className="right" onClick={() => run(api.exportReport)}>

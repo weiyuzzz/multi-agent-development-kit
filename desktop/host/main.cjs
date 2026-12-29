@@ -22,6 +22,30 @@ const { legacySummary } = require('./windows.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
 const { createHub, endpoint } = require('./hub.cjs')
+const { reviewer, launchOptions } = require('./transfer.cjs')
+const transferConfig = launchOptions(process.env)
+const transfer = reviewer(transferConfig, async (view) => {
+    const owner = window
+    const answer = await dialog.showMessageBox(owner, {
+        type: 'question',
+        title: 'Leader · 核对交接',
+        message: view.status === 'repair' ? '修复同一次发布？' : '发布这次交接？',
+        detail: [view.project, view.issue + ' → ' + view.worker, view.assignment_id, view.checkpoint,
+            '仅发布派单记录。不会释放执行权或启动 Worker。'].join('\n'),
+        buttons: ['取消', '确认发布'],
+        defaultId: 0,
+        cancelId: 0,
+    })
+    return answer.response === 1 && owner === window && !quitting && !!transferIssue()
+})
+function transferIssue() {
+    if (!transferConfig || transferConfig.invalid) return
+    const current = glance?.state(false, snapshot.focus)
+    if (!current || current.display.privacy) return
+    const task = current.task
+    if (task && task.project + '#' + task.number !== transferConfig.issue) return
+    return transferConfig.issue
+}
 const hubOrigin = process.env.MADK_DESKTOP_HUB_ORIGIN
 const hubSecret = process.env.MADK_DESKTOP_HUB_BEARER
 delete process.env.MADK_DESKTOP_HUB_BEARER
@@ -53,6 +77,7 @@ function canUseGlass() {
 function state() {
     return {
         ...snapshot,
+        transferIssue: transferIssue(),
         legacy,
         hub: hubState,
         glass,
@@ -63,6 +88,7 @@ function state() {
 function publish(newSnapshot) {
     snapshot = newSnapshot
     if (quitting) return
+    if (!transferIssue()) transfer.clear()
     glance?.render(book?.rows() || [])
     if (window && !window.isDestroyed()) window.webContents.send('snapshot', state())
 }
@@ -104,7 +130,9 @@ function open() {
         }
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
         window.webContents.on('will-navigate', (e) => e.preventDefault())
+        window.webContents.on('did-start-navigation', transfer.clear)
         window.on('closed', () => {
+            transfer.clear()
             window = undefined
             if (!tray && !quitting && process.platform !== 'darwin') app.quit()
         })
@@ -272,6 +300,11 @@ async function handle(event, action, input) {
     if (action === 'status') return fromPanel ? glance.state(true) : state()
     if (action === 'display') return busy ? 'busy' : glance.toggle(input, fromPanel)
     if (fromPanel) throw Error('Unsupported panel request')
+    if (action === 'transfer') {
+        if (input?.action === 'clear') return transfer.clear()
+        if (!transferIssue() || quitting || busy) return { status: 'unavailable' }
+        return transfer.request(input?.action, input?.ticket)
+    }
     if (action === 'quit') return app.quit()
     if (busy) return 'busy'
     busy = true
@@ -373,6 +406,7 @@ else {
     app.on('window-all-closed', () => {})
     app.on('before-quit', () => {
         quitting = true
+        transfer.clear()
         hub?.stop()
         stop()
     })

@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('madk', {
+    transfer: (action, ticket) => ipcRenderer.invoke('monitor', 'transfer', { action, ticket }),
     status: () => ipcRenderer.invoke('monitor', 'status'),
     hub: (action) => ipcRenderer.invoke('monitor', 'hub', action),
     display: (name, value) => ipcRenderer.invoke('monitor', 'display', { name, value }),

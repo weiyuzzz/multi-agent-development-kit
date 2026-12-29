@@ -167,6 +167,8 @@ def _preview(adapter, credential, args):
         "checkpoint": tip,
         "from_session": report["from_session_id"],
         "previous_checklist": report["acceptance_checklist"],
+        "completed": report["completed"],
+        "tests_run": report["tests_run"],
         "remaining": report["remaining"],
         "blockers": report["blockers"],
         "released": released,
