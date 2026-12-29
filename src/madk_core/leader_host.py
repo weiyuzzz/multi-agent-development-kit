@@ -26,7 +26,7 @@ from .worker_host.store import StateStore
 
 
 def add_commands(commands):
-    for name in ("cycle", "decide"):
+    for name in ("cycle", "decide", "transfer"):
         p = commands.add_parser(name, allow_abbrev=False)
         p.add_argument("--project-repository", required=True)
         p.add_argument("--device", required=True)
@@ -34,9 +34,15 @@ def add_commands(commands):
         p.add_argument("--planning", default=Path(".planning"), type=Path)
         p.add_argument("--baseline", required=True)
         p.add_argument("--apply", action="store_true")
-        if name == "cycle":
+        if name in ("cycle", "transfer"):
             p.add_argument("--heartbeat-dir", required=True, type=Path)
             p.add_argument("--quota-snapshot", required=True, type=Path)
+        if name == "transfer":
+            p.add_argument("--handoff-id", required=True)
+            p.add_argument("--to-worker", required=True)
+            p.add_argument("--expires", required=True, type=int)
+            p.add_argument("--approve-transfer")
+        elif name == "cycle":
             p.add_argument("--compare-advice", type=Path, help="Private read-only evidence file")
             p.add_argument("--rounds", type=int, default=1, help="0 for continuous polling")
             p.add_argument("--interval", type=int, default=120)
@@ -452,11 +458,9 @@ def decide(adapter, credential, args):
     issue = entry["payload"]["issue_ref"]
     require(entry["payload"].get("baseline") == args.baseline, "wrong review baseline")
     packet = adapter.get_assignment_packet(issue, key)
-    require(
-        packet
-        == packet_for(config, issue, packet["preferred_worker_agent_id"], packet.get("rework_of")),
-        "review packet changed",
-    )
+    from .leader_transfer import verify_review_packet
+
+    verify_review_packet(config, events, packet)
     control = config["policies"]["outcome_control"]
     candidate = getattr(args, "candidate", None)
     kinds = {c["id"]: c["proof"] for c in control["tasks"][issue]["criteria"]}
@@ -527,6 +531,16 @@ def decide(adapter, credential, args):
 
 
 def run(adapter, credential, args):
+    if args.action == "transfer":
+        from .leader_transfer import transfer
+
+        if not args.apply:
+            print(json.dumps(transfer(adapter, credential, args)))
+            return 0
+        args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with StateStore(args.state_dir).host_lock(adapter.project_repository, args.device):
+            print(json.dumps(transfer(adapter, credential, args)))
+        return 0
     if getattr(args, "compare_advice", None) is not None:
         require(args.action == "cycle" and args.rounds == 1, "single comparison required")
         print(json.dumps(cycle(adapter, credential, args)))

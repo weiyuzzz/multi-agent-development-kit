@@ -167,7 +167,7 @@ def run(args):
                 print("Startup offline. Retrying identity next poll.", file=sys.stderr, flush=True)
                 time.sleep(args.interval)
         if args.command == "leader":
-            if args.action in ("cycle", "decide"):
+            if args.action in ("cycle", "decide", "transfer"):
                 from ..leader_host import run as coordinate
                 return coordinate(adapter, credential, args)
             return _leader(adapter, credential, args)
@@ -216,7 +216,7 @@ def run(args):
         from .runner import Blocked
 
         if isinstance(exc, Blocked) or (
-            args.action in ("cycle", "decide") and isinstance(exc, PolicyViolation)
+            args.action in ("cycle", "decide", "transfer") and isinstance(exc, PolicyViolation)
         ):
             raise
         raise PolicyViolation(
