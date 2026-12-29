@@ -6,6 +6,25 @@ const { join } = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { _electron } = require('@playwright/test')
 
+// Exercise the real archive after the first selection, without querying an account.
+async function verifyFirstSave(client, profile, interrupt) {
+    await client.evaluate(({ app, safeStorage }, { profile, entry, interrupt }) => {
+        if (app.getPath('userData') !== profile) throw Error('Wrong test instance')
+        const load = process.getBuiltinModule('node:module').createRequire(entry)
+        const file = load('node:path').join(profile, 'observations.v2.bin')
+        if (load('node:fs').existsSync(file) === interrupt) throw Error('Unexpected archive state')
+        const store = load('../host/book.cjs').archive(file, safeStorage)
+        if (interrupt) {
+            store.value.pools.push({ id: 1, proof: 'c'.repeat(64), note: '', history: [] })
+            store.save(store.value)
+            // The Windows launcher can be a shell. Interrupt only the test app itself.
+            setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)
+        } else if (store.value.pools.length !== 1 || store.value.pools[0].proof !== 'c'.repeat(64)) {
+            throw Error('Missing original pool')
+        }
+    }, { profile, entry: __filename, interrupt })
+}
+
 async function waitForExit(pid, name, timeout) {
     assert.ok(Number.isSafeInteger(pid) && pid > 0)
     const deadline = performance.now() + timeout
@@ -35,7 +54,7 @@ module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
         MADK_DESKTOP_NO_TRAY: '1',
     }
     let displayChecks = 0
-    for (const mode of ['close', 'interrupt', 'quit']) {
+    for (const mode of ['interrupt', 'close', 'quit']) {
         const marker = join(root, mode + '.txt')
         const client = await _electron.launch({
             executablePath: require('electron'), args: launchArgs(profile), env, timeout: 45000,
@@ -59,6 +78,11 @@ module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
                 })
                 return process.pid
             }, { root, profile, home, marker })
+            if (mode === 'close') {
+                // Check before reconnecting: a missing file must not pass as a new empty book.
+                await verifyFirstSave(client, profile, false)
+                console.log('Encrypted first save reopened after interruption')
+            }
             await page.getByText('选择实例目录', { exact: true }).click()
             await page.getByText(/未找到 Codex 桌面端附带的命令行工具/).waitFor()
             const pids = await collectors()
@@ -69,11 +93,7 @@ module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
             let launcherMs
             launcher.once('exit', () => { launcherMs = Date.now() - start })
             if (mode === 'interrupt') {
-                // The Windows launcher can be a shell. Interrupt only the test app itself.
-                await client.evaluate(({ app }, expected) => {
-                    if (app.getPath('userData') !== expected) throw Error('Wrong test instance')
-                    setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)
-                }, profile)
+                await verifyFirstSave(client, profile, true)
             } else if (mode === 'close') {
                 await client.evaluate(({ BrowserWindow }) => {
                     const main = BrowserWindow.getAllWindows().find(win => win.isVisible())
