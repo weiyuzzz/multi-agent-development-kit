@@ -2,6 +2,15 @@
 
 **暂缓发布。** 当前放行条件见[发版准备清单](RELEASE-PREP.md)和[两机验收记录表](V1-DEVICE-ACCEPTANCE.md)。历史结论见 [#175 合并后回读](V1-EVIDENCE-02.md)，涵盖 #22 释放回执、六项 CI、Windows 与 Web 证据，以及所有者的 V2 裁定。完整版功能清单、已知限制与发版前检查见[发版准备清单](RELEASE-PREP.md)。
 
+## 当前复核范围
+
+以 [#342 主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6) 为核查起点，候选尚未冻结。以下证据只适用于各自提交。
+
+- [#265 同机实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)在 #334 合并版验证私有双仓交接、推送前恢复、交付及释放。#246 两机暂缓，保留真实断网与设备隔离检查。
+- [#357 安装复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/357)分开记录本地初始化、构建和联网步骤。真实登记、认领预演、配对与管理员权限仍需候选版复验。
+- [完整 CI](CI.zh-CN.md)需同一候选提交的六项 Python、Web 浏览器、Windows 桌面及选择、汇总作业。下方旧版六项记录只作存档。
+- 下列协议 15 条继续按组核对。候选版证据、安全签核、范围裁决、版本和所有者批准未齐，保持暂缓。
+
 ## 原始核验快照
 
 2026-12-13 对照 [#19 的交付顺序][19] 核对 [main 快照 a962e5b][base]。
@@ -39,7 +48,7 @@
 | 14 额度来源与未知值 | [额度测试](../tests/test_quota.py) | 核对来源、单位、置信度、观测与接收时间。缺测显示未知，不凭空估算。 |
 | 15 项目隔离 | [本地访问模型](web-access/README.md)、[安全基线](SECURITY.md) | 以两个项目实证越界读写均被拒，日志不含凭证，管理员操作可追溯。 |
 
-## #30 放行前复查
+## #30 放行前复查（原始快照）
 
 - **安全评审**：按[权限矩阵](GITHUB-APP-PERMISSIONS.md)核对 Broker、项目隔离、Web 身份与审计边界。#30 原文仍要求真实 App 证据。#23 的延期决定需在最终验收中注明，不能把协作者权限外推到安装令牌。
 - **恢复与并发**：记录 Windows 离线期间产生的事件范围、恢复游标及重复导入结果。并发评论无法保证恰好一次，先对账再重试。按第 6–9 项演示账号暂停、交接与管理员权限。

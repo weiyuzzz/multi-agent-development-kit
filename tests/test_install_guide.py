@@ -3,7 +3,10 @@
 import argparse
 import json
 import re
+import shlex
 from pathlib import Path
+
+import pytest
 
 from madk_core.cli import build_parser, main
 from madk_core.self_check import REQUIRED_GITHUB, REQUIRED_TOP_LEVEL, collect_checks
@@ -25,6 +28,66 @@ def _guide_madk_commands():
         if match:
             commands.append((match.group(1), match.group(2)))
     return commands
+
+
+def test_guide_initializes_a_paused_enrollment_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    guide = GUIDE.read_text(encoding="utf-8").replace("\\\n", " ")
+    block = guide.split("## 2.", 1)[1].split("## 3.", 1)[0].split("```sh", 1)[1].split("```", 1)[0]
+    commands = [shlex.split(line) for line in block.splitlines() if line.strip()]
+    assert [cmd[:2] for cmd in commands] == [
+        ["madk", "init"],
+        ["madk", "validate-project"],
+        ["madk", "validate-events"],
+    ]
+    for cmd in commands:
+        assert main(cmd[1:]) == 0
+    root = tmp_path / ".madk"
+    assert {p.name for p in root.glob("agents.*")} == {"agents.json"}
+    assert {p.name for p in root.glob("project.*")} == {"project.json"}
+    config = json.loads((root / "project.json").read_text(encoding="utf-8"))
+    assert config["policies"]["dispatch"] == {"version": "1.0", "paused": True, "outcomes": {}}
+    assert json.loads((root / "agents.json").read_bytes())["agents"] == []
+    assert json.loads((root / "snapshots/current.json").read_bytes())["assignments"] == []
+    assert (root / "events/events.jsonl").read_bytes() == b""
+
+
+@pytest.mark.parametrize("suffix", ["json", "yml", "yaml"])
+def test_init_preserves_existing_state_and_never_adds_a_registry(tmp_path, suffix, capsys):
+    root = tmp_path / ".madk"
+    root.mkdir()
+    (root / f"agents.{suffix}").write_bytes(b"existing registry")
+    (root / f"project.{suffix}").write_bytes(b"existing project")
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    cmd = [
+        "init",
+        str(tmp_path),
+        "--project-id",
+        "demo",
+        "--name",
+        "Demo",
+        "--leader-agent-id",
+        "leader",
+        "--repository",
+        "owner/repo",
+    ]
+    for flags in ([], ["--json"]):
+        assert main(cmd + flags) == 2
+        assert ".madk" in capsys.readouterr().err
+        assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+
+
+def test_guide_arguments_parse_and_claim_has_private_state():
+    parser = build_parser()
+    guide = GUIDE.read_text(encoding="utf-8").replace("\\\n", " ")
+    modes = []
+    for command in re.findall(r"^madk .+$", guide, re.MULTILINE):
+        args = parser.parse_args(shlex.split(command)[1:])
+        if getattr(args, "github_command", None) == "auto-claim":
+            modes.append(args.claim)
+            if args.claim:
+                assert args.state_dir
+    assert modes == [False, True]
 
 
 def test_every_guide_command_exists_in_cli():

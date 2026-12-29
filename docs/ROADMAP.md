@@ -1,6 +1,6 @@
 # MADK Roadmap
 
-> Supervised V1 is under acceptance. The earlier drill covered claim through notification. [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30) still requires evidence on one candidate revision, including [two-device checks](V1-DEVICE-ACCEPTANCE.md), review, release of the execution lease and owner approval.
+> [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30) still requires one approved candidate, the [full CI matrix](CI.zh-CN.md), end-to-end evidence, [two-device checks](V1-DEVICE-ACCEPTANCE.md) and sign-off. The [Windows drill](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253) used two private repositories on one machine. Track [opt-in automation](AUTO-DELIVERY.zh-CN.md) separately under #51.
 
 ## Original delivery order for #19 (historical)
 
@@ -70,7 +70,11 @@ Use the [release gates](RELEASE-PREP.md) for the current milestone. The paired R
 - Performance metrics and history.
 - Better conflict/reconciliation tooling.
 
-## V3 — Intelligent scheduling
+## V3 — Desktop and scheduling
+
+- Follow [#283](https://github.com/weiyuzzz/multi-agent-development-kit/issues/283) for D01–D12 and their individual acceptance evidence. The [local desktop](v3-desktop/D01.zh-CN.md) and [quota windows](v3-desktop/D02.zh-CN.md) require separate verification. Advice cannot resume a paused Worker.
+
+### Longer-term scheduling goals
 
 - Agent capability and workload matching.
 - Better effort calibration and quota exhaustion prediction.
