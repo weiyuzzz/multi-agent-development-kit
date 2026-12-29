@@ -11,11 +11,9 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from madk_core.public_progress.github import REPO
 from madk_core.web_read_api.progress import read_snapshot
 
-CELLS = tuple(
-    f"test ({os_name}-latest, {version})"
-    for os_name in ("ubuntu", "windows", "macos")
-    for version in ("3.11", "3.12")
-)
+from .matrix import LEGACY as CELLS
+from .matrix import expected
+from .matrix import successful as successful
 
 
 class Incomplete(Exception):
@@ -81,6 +79,12 @@ def _matrix(number, sha, cells):
     run = max(matching, key=lambda r: _number(r["id"]))
     rid = run["id"]
     jobs = _collection(f"actions/runs/{rid}/jobs?filter=latest", "jobs")
+    names = [job["name"] for job in jobs]
+    planned = expected(names)
+    if not planned:
+        raise Incomplete("missing_jobs")
+    cells.clear()
+    cells.update(dict.fromkeys(planned, "missing"))
     seen = set()
     for job in jobs:
         name = job["name"]
@@ -88,7 +92,15 @@ def _matrix(number, sha, cells):
             name not in cells
             or name in seen
             or job["run_id"] != rid
-            or job["run_attempt"] != _number(run["run_attempt"])
+            or not 1 <= _number(job["run_attempt"]) <= _number(run["run_attempt"])
+            or (
+                job["run_attempt"] != run["run_attempt"]
+                and (
+                    planned == CELLS
+                    or name.startswith("required (")
+                    or job["conclusion"] != "success"
+                )
+            )
             or job["head_sha"] != sha
         ):
             raise Incomplete("inconsistent_jobs")
@@ -101,7 +113,7 @@ def _matrix(number, sha, cells):
             if result in ("success", "cancelled", "failure", "skipped", "timed_out")
             else "unknown"
         )
-    if seen != set(CELLS):
+    if seen != set(planned):
         raise Incomplete("missing_jobs")
     age = datetime.now(UTC) - datetime.fromisoformat(run["updated_at"])
     if not timedelta() <= age < timedelta(hours=24):

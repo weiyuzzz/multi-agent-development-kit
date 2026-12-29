@@ -64,7 +64,7 @@ def review(directory, worker, issue, identifier, *, live=False, account=None):
         result.update(status="已关闭历史", reason="仅供追溯")
     elif row["target"] != "main":
         result["reason"] = "目标分支不符"
-    elif not row["green"] or row["ci"] != dict.fromkeys(inbox.CELLS, "success"):
+    elif not row["green"] or not inbox.successful(row["ci"]):
         result["reason"] = "CI 未全部核实通过"
     else:
         result.update(status="提醒人工审查", reason="草稿" if row["draft"] else "仍需人工审核")

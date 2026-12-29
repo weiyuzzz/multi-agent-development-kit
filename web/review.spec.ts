@@ -121,7 +121,9 @@ for (const file of [process.env.REVIEW_OPEN, process.env.REVIEW_HISTORY]) {
                     data.items.map((i: any) => i.head),
                 );
                 await expect(page.locator("article td")).toHaveCount(
-                    6 * data.items.length,
+                    data.items.flatMap((item: { ci: object }) =>
+                        Object.keys(item.ci),
+                    ).length,
                 );
                 if (data.items.some((i: any) => i.reasons.includes("closed")))
                     await expect(page.locator(".rv")).toContainText(
@@ -129,4 +131,47 @@ for (const file of [process.env.REVIEW_OPEN, process.env.REVIEW_HISTORY]) {
                     );
             },
         );
+}
+
+for (const width of [1440, 320]) {
+    test(
+        "按本次范围展示检查，缺少计划内任务时拒绝导入 " + width,
+        async ({ page }) => {
+            await enter(page, width);
+            const ci = {
+                scope: "success",
+                browser: "success",
+                "required (web)": "success",
+            };
+            const good = {
+                ...sample,
+                observed_at: new Date().toISOString(),
+                items: [{ ...row, ci, draft: false, green: true, reasons: [] }],
+            };
+            await load(page, good);
+            await expect(
+                page.getByRole("columnheader", { name: "本轮检查" }),
+            ).toBeVisible();
+            await expect(
+                page.getByRole("rowheader", { name: "browser" }),
+            ).toBeVisible();
+            await expect(page.locator("article td")).toHaveText([
+                "通过",
+                "通过",
+                "通过",
+            ]);
+            expect(
+                await page.evaluate(() => document.documentElement.scrollWidth),
+            ).toBe(width);
+            const partial = { scope: "success", "required (web)": "success" };
+            await load(page, {
+                ...good,
+                items: [{ ...good.items[0], ci: partial }],
+            });
+            await expect(page.getByRole("alert")).toBeVisible();
+            await expect(
+                page.getByRole("rowheader", { name: "browser" }),
+            ).toBeVisible();
+        },
+    );
 }

@@ -1,25 +1,73 @@
 name: CI
 
 on:
-  push:
   pull_request:
+  milestone:
+    types: [closed]
+  push:
+    tags: ["v*", "rc-*", "milestone-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12"]
-    runs-on: ${{ matrix.os }}
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+      profile: ${{ steps.choose.outputs.profile }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install package and test dependencies
+          fetch-depth: 2
+          persist-credentials: false
+      - id: choose
+        run: python3 src/madk_core/review_inbox/matrix.py
+
+  check:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: matrix.suite == 'quick'
+        run: python3 -m compileall -q src tests
+      - if: matrix.suite == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.version }}
+      - if: matrix.suite == 'python'
         run: python -m pip install -e ".[dev,yaml]"
-      - name: Compile source and tests
+      - if: matrix.suite == 'python'
         run: python -m compileall -q src tests
-      - name: Run tests
+      - if: matrix.suite == 'python'
         run: python -m pytest -q
+      - if: matrix.suite == 'browser'
+        uses: ./.github/actions/workbench
+      - if: matrix.suite == 'desktop'
+        uses: ./.github/actions/desktop
+
+  required:
+    if: always()
+    needs: [scope, check]
+    name: required (${{ needs.scope.outputs.profile }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the selected matrix
+        env:
+          PLAN: ${{ needs.scope.result }}
+          TESTS: ${{ needs.check.result }}
+        run: test "$PLAN" = success && test "$TESTS" = success

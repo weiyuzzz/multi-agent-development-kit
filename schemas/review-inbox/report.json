@@ -76,15 +76,6 @@
           },
           "ci": {
             "type": "object",
-            "required": [
-              "test (ubuntu-latest, 3.11)",
-              "test (ubuntu-latest, 3.12)",
-              "test (windows-latest, 3.11)",
-              "test (windows-latest, 3.12)",
-              "test (macos-latest, 3.11)",
-              "test (macos-latest, 3.12)"
-            ],
-            "maxProperties": 6,
             "additionalProperties": {
               "enum": [
                 "missing",
@@ -96,7 +87,114 @@
                 "timed_out",
                 "unknown"
               ]
-            }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "test (ubuntu-latest, 3.11)",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.11)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.11)",
+                  "test (macos-latest, 3.12)"
+                ],
+                "maxProperties": 6
+              },
+              {
+                "required": [
+                  "scope",
+                  "quick",
+                  "required (docs)"
+                ],
+                "maxProperties": 3
+              },
+              {
+                "required": [
+                  "scope",
+                  "browser",
+                  "required (web)"
+                ],
+                "maxProperties": 3
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "required (python)"
+                ],
+                "maxProperties": 4
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "browser",
+                  "required (python-web)"
+                ],
+                "maxProperties": 5
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.12)",
+                  "required (platform)"
+                ],
+                "maxProperties": 5
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.12)",
+                  "browser",
+                  "required (platform-web)"
+                ],
+                "maxProperties": 6
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.12)",
+                  "desktop",
+                  "required (desktop)"
+                ],
+                "maxProperties": 6
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.12)",
+                  "browser",
+                  "desktop",
+                  "required (all)"
+                ],
+                "maxProperties": 7
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.11)",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.11)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.11)",
+                  "test (macos-latest, 3.12)",
+                  "browser",
+                  "desktop",
+                  "required (full)"
+                ],
+                "maxProperties": 10
+              }
+            ]
           },
           "green": {
             "type": "boolean"
