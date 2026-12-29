@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import leader_host, merge_gate, worker
+from .github_adapter import GitHubProjectAdapter
 from .lifecycle import digest
 from .merge_preview import candidate
 from .planning import require
@@ -188,10 +189,13 @@ def _test_candidate(review, repo, packet, timeout):
 
 
 def finish(adapter, secret, args, key, record):
-    config, agents, _, _ = leader_host._snapshot(adapter, secret, args)
+    config, agents, _, revision = leader_host._snapshot(adapter, secret, args)
     args.authorize(config, agents)
     require(record["passed"] and record["assignment_id"] == key, "Acceptance missing")
-    packet = adapter.get_assignment_packet(record["issue_ref"], key)
+    pinned = GitHubProjectAdapter(
+        adapter.client, adapter.project_repository, project_branch=revision
+    )
+    packet = pinned.get_assignment_packet(record["issue_ref"], key)
 
     def test_candidate(review, repo):
         require(
@@ -206,6 +210,7 @@ def finish(adapter, secret, args, key, record):
         key,
         confirm=True,
         expected=record["checkpoint"],
+        expected_packet=packet,
         authorize=args.authorize,
         test_candidate=test_candidate,
     )
