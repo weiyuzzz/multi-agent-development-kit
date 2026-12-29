@@ -11,6 +11,7 @@ from .. import dispatch_watch, leader_auto_review, worker
 from ..device import ReadExhausted, resilient_reads
 from ..errors import PolicyViolation
 from ..github_client import GitHubApiError
+from ..github_snapshot import SnapshotClient
 from . import claim
 
 
@@ -149,7 +150,14 @@ def run(args):
     ):
         raise PolicyViolation("Use 1–10 tasks. Multiple tasks require --interactive")
     try:
-        adapter = worker.GitHubProjectAdapter(worker.GhClient(), args.project_repository)
+        # Each lifecycle check pins its own revision. Reuse immutable Git objects
+        # within this command, never an earlier decision or mutable branch tip.
+        client = (
+            SnapshotClient(args.project_repository)
+            if args.command == "leader" and args.action in ("cycle", "transfer", "decide")
+            else worker.GhClient()
+        )
+        adapter = worker.GitHubProjectAdapter(client, args.project_repository)
         while True:
             try:
                 credential = worker.device_secret(adapter, args.device)
