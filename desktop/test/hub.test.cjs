@@ -55,6 +55,72 @@ function sample() {
         limits: { providers: [p, { ...p, sourceDeviceId: 'second' }] },
     }
 }
+// Token Monitor v0.115.0 can select just one of two simultaneous readings.
+function singleWinner() {
+    const raw = sample()
+    for (const [index, d] of raw.devices.entries())
+        d.limits = { providers: [structuredClone(raw.limits.providers[index])] }
+    raw.limits.providers.pop()
+    return raw
+}
+test('same-pool device disagreement survives either aggregate winner and clears on new evidence', () => {
+    for (const field of ['remainingPercent', 'resetsAt']) {
+        const raw = singleWinner()
+        const other = raw.devices[1].limits.providers[0]
+        other.windows[0][field] = field === 'resetsAt' ? iso(90000000) : 19
+        for (const winner of [raw.devices[0], raw.devices[1]]) {
+            raw.limits.providers = structuredClone(winner.limits.providers)
+            const apply = createStream()
+            const project = projection()
+            const first = project(apply({ ...base(), stats: raw }), null, t + 30)
+            assert.equal(first.windows.length, 1)
+            assert.equal(first.windows[0].conflict, true)
+            assert.equal(first.windows[0].remaining, null)
+            assert.doesNotMatch(JSON.stringify(first), /hidden-id|not-for-display|first|second/)
+            const next = apply(delta([
+                { op: 'replace', path: '/limits/providers/0/updatedAt', value: iso(31) },
+            ]))
+            const row = project(next, null, t + 35).windows[0]
+            assert.equal(row.conflict, false)
+            assert.equal(row.remaining, winner.limits.providers[0].windows[0].remainingPercent)
+        }
+    }
+})
+test('device detail can only contradict the same identifiable primary window', () => {
+    for (const change of [
+        (p) => (p.accountKey = ''),
+        (p) => (p.accountKey = 'other'),
+        (p) => (p.provider = 'other'),
+        (p) => (p.updatedAt = iso(-1)),
+        (p) => (p.updatedAt = iso(1)),
+        (p) => (p.windows[0].windowMinutes = 300),
+        (p) => (p.windows[0].additional = true),
+        (p) => (p.windows[0].limitId = 'other'),
+        (p) => (p.windows[0].remainingPercent = null),
+        (p) => (p.windows[0].resetsAt = null),
+        (p) => (p.status = 'disabled'),
+    ]) {
+        const raw = singleWinner()
+        const other = raw.devices[1].limits.providers[0]
+        other.windows[0].remainingPercent = 19
+        change(other)
+        const project = projection()
+        const [row] = project(raw, null, t + 20).windows
+        assert.equal(row.conflict, false)
+        assert.equal(row.remaining, 0)
+        raw.limits.providers = []
+        assert.deepEqual(project(raw, null, t + 20).windows, [])
+    }
+})
+test('removed devices cannot supply a source alias or retain a conflict', () => {
+    const raw = singleWinner()
+    const project = projection()
+    assert.equal(project(raw, null, t + 20).windows[0].source, 1)
+    raw.devices.shift()
+    const [row] = project(raw, null, t + 30).windows
+    assert.equal(row.source, null)
+    assert.equal(row.conflict, false)
+})
 const base = () => ({ type: 'stats', revision: 3, stats: sample() })
 const delta = (patch) => ({ type: 'delta', baseRevision: 3, revision: 4, patch })
 test('separate device, aggregate, provider and receipt clocks, no personal fields', () => {
