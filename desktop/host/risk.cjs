@@ -1,4 +1,5 @@
 // Diagnostic only: no host, dispatch or quota writes. All durations below are milliseconds.
+const { arrivalOrder } = require('./windows.cjs')
 const minute = 60000
 function cadence(reading, adaptive = false) {
     const values = (reading.quota || []).map((w) => w.remaining)
@@ -20,10 +21,23 @@ function cadence(reading, adaptive = false) {
 function summarize(history, item) {
     const samples = []
     let reason = null
+    let slot
     // The book supplies a single pool. Each period and reset boundary is independent.
     for (const r of history) {
         if (r.minutes !== item.minutes || r.observedAt > item.observedAt) continue
         const prev = samples.at(-1)
+        // History is ordered by observation time. Discard the entire conflicting
+        // timestamp, even if a third instance arrives with another value.
+        if (slot?.observedAt === r.observedAt) {
+            if (slot.reset !== r.reset || slot.remaining !== r.remaining) {
+                samples.length = 0
+                reason = 'conflict'
+            } else if (prev && arrivalOrder(r, prev) < 0) {
+                samples[samples.length - 1] = r
+            }
+            continue
+        }
+        slot = r
         if (
             r.reset !== item.reset ||
             r.receivedAt < r.observedAt ||
@@ -31,13 +45,6 @@ function summarize(history, item) {
         ) {
             samples.length = 0
             reason = 'boundary'
-            continue
-        }
-        if (prev && prev.observedAt === r.observedAt) {
-            if (prev.remaining !== r.remaining) {
-                samples.length = 0
-                reason = 'conflict'
-            }
             continue
         }
         if (prev && r.remaining > prev.remaining) {
@@ -142,11 +149,7 @@ function evaluate(events, cutoff) {
             continue
         }
         // Keep the first arrival, using the shorter validity when arrivals tie.
-        rows.sort((a, b) =>
-            a.receivedAt - b.receivedAt ||
-            a.observedAt - b.observedAt ||
-            (a.intervalMs ?? 180000) - (b.intervalMs ?? 180000),
-        )
+        rows.sort(arrivalOrder)
         const prefix = []
         let crossing = null,
             rule = null,

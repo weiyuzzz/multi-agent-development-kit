@@ -14,6 +14,25 @@ function balance(payload) {
     if (typeof digits !== 'string' || !/^\d{1,14}(\.\d{1,8})?$/.test(digits)) return null
     return Number(digits)
 }
+function arrivalOrder(a, b) {
+    return (
+        a.receivedAt - b.receivedAt ||
+        a.observedAt - b.observedAt ||
+        (a.intervalMs ?? 180000) - (b.intervalMs ?? 180000)
+    )
+}
+function expiry(reading, reset) {
+    return Math.min(
+        reading.observedAt + (reading.intervalMs ?? 180000) + 60000,
+        reset === null ? Infinity : reset * 1000,
+    )
+}
+function bindUntil(reading) {
+    if (!validTime(reading.observedAt) || reading.observedAt > reading.receivedAt) return 0
+    // A pool can be confirmed while at least one independent reading is usable.
+    if (Number.isFinite(reading.credits) && reading.credits >= 0) return expiry(reading, null)
+    return Math.max(0, ...(reading.quota || []).map((q) => expiry(reading, q.reset)))
+}
 function record(pool, reading, receivedAt) {
     if (!validTime(receivedAt) || !validTime(reading.observedAt)) throw Error('Invalid observation')
     for (const sample of reading.quota || []) {
@@ -43,13 +62,10 @@ function record(pool, reading, receivedAt) {
             e.minutes === sample.minutes &&
             e.remaining === sample.remaining &&
             e.reset === sample.reset
-        if (!pool.history.some(equal))
-            pool.history.push({
-                ...sample,
-                observedAt,
-                receivedAt,
-                intervalMs: reading.intervalMs ?? 180000,
-            })
+        const index = pool.history.findIndex(equal)
+        const row = { ...sample, observedAt, receivedAt, intervalMs: reading.intervalMs ?? 180000 }
+        if (index === -1) pool.history.push(row)
+        else if (arrivalOrder(row, pool.history[index]) < 0) pool.history[index] = row
     }
     if (pool.history.length > 0) {
         pool.history = pool.history
@@ -68,12 +84,9 @@ function project(history, now) {
     return [...groups]
         .sort(([a], [b]) => a - b)
         .map(([minutes, latest]) => {
-            const first = latest[0]
+            const first = latest.reduce((a, b) => (arrivalOrder(a, b) <= 0 ? a : b))
             const t = first.observedAt
-            const freshUntil = Math.min(
-                first.observedAt + (first.intervalMs || 180000) + 60000,
-                first.reset === null ? Infinity : first.reset * 1000,
-            )
+            const freshUntil = expiry(first, first.reset)
             let state = 'current'
             if (latest.some((s) => s.receivedAt < s.observedAt || s.receivedAt > now))
                 state = 'future'
@@ -99,4 +112,4 @@ function legacySummary(row) {
     const remaining = row.state === 'known' && observedAt !== null ? row.remaining_percent : null
     return { remaining, observedAt, unit: 'legacy-percent', state: row.state }
 }
-module.exports = { project, record, balance, legacySummary, lifetime }
+module.exports = { project, record, balance, legacySummary, lifetime, bindUntil, arrivalOrder }

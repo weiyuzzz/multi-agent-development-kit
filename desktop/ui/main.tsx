@@ -60,6 +60,7 @@ export type Snapshot = GlanceState & {
     plan?: string
     quota?: Reading[]
     observedAt?: number
+    bindUntil?: number
     next?: number
     scheduled?: number
     glass: boolean
@@ -271,6 +272,7 @@ function App() {
     const blocked = ['login', 'changed', 'disconnected', 'storage'].includes(s.status)
     const pools = new Set(s.instances?.map((i) => i.pool).filter(Boolean))
     const readings = s.balance ? [...(s.quota || []), s.balance] : s.quota
+    const expired = !s.bindUntil || now >= s.bindUntil
     const cooldown = Math.max(0, Math.ceil(((s.next || 0) - now) / 1000))
     return (
         <div className={s.glass ? 'surface glass' : 'surface'}>
@@ -580,9 +582,13 @@ function App() {
                                     <p>
                                         请核对当前账号与工作区。仅当两个实例使用同一份额度时，才选择已有池。确认后加密保存本机历史。
                                     </p>
+                                    {expired && (
+                                        <p role="status">读数已失效，请等待下次采集或刷新后再确认。</p>
+                                    )}
                                     {s.options?.map((p) => (
                                         <button
                                             key={p.id}
+                                            disabled={expired}
                                             onClick={() =>
                                                 run(() => api.bind(s.focus!, p.id, s.observedAt!))
                                             }
@@ -592,6 +598,7 @@ function App() {
                                     ))}
                                     <button
                                         className="primary"
+                                        disabled={expired}
                                         onClick={() =>
                                             run(() => api.bind(s.focus!, 0, s.observedAt!))
                                         }
