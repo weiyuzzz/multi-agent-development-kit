@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from statistics import median
 
-from . import _ID, STAGES
+from . import _ID, STAGES, LedgerConflict, _counter_index
 
 
 def _check(value):
@@ -69,7 +69,7 @@ def _validate(doc):
                     isinstance(r, dict)
                     and set(r) == {"artifact", "purpose"}
                     and _name(r["artifact"])
-                    and r["purpose"] in ("work", "authority", "acceptance")
+                    and r["purpose"] in ("work", "authority", "acceptance", "retry")
                 )
     return attempts
 
@@ -79,7 +79,6 @@ def _fraction(value, total):
 
 
 def _metrics(row, entries, alias):
-    seen = set()
     covered = repeated = reads = waiting = known_wait = 0
     attempts = []
     models = set()
@@ -87,6 +86,7 @@ def _metrics(row, entries, alias):
     complete = True
     for a in row["attempts"]:
         groups = Counter()
+        seen = set()
         if a["reads"] is not None:
             covered += 1
             for read in a["reads"]:
@@ -170,6 +170,7 @@ def _report(db, doc, detail):
     binding = _validate(doc)
     _check(db.execute("SELECT project,version FROM scope").fetchall() == [(doc["project"], 1)])
     _check(db.execute("SELECT COALESCE(MAX(id),0) FROM increments").fetchone()[0] == doc["through"])
+    _counter_index(db)
     aliases = defaultdict(dict)
 
     def alias(prefix, value):
@@ -247,6 +248,8 @@ def main(argv=None):
             grants={project: "summary" if args.summary else "owner"},
             enabled=True,
         )
+    except LedgerConflict as exc:
+        cli.error(str(exc))
     except (
         ValueError,
         TypeError,
