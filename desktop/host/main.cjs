@@ -21,6 +21,13 @@ const { archive, createBook } = require('./book.cjs')
 const { legacySummary } = require('./windows.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
+const { createHub, endpoint } = require('./hub.cjs')
+const hubOrigin = process.env.MADK_DESKTOP_HUB_ORIGIN
+const hubSecret = process.env.MADK_DESKTOP_HUB_BEARER
+delete process.env.MADK_DESKTOP_HUB_BEARER
+delete process.env.MADK_DESKTOP_HUB_ORIGIN
+let hub,
+    hubState = { status: 'disabled' }
 
 const entry = join(__dirname, '..', 'dist', 'index.html')
 const url = pathToFileURL(entry).href
@@ -47,6 +54,7 @@ function state() {
     return {
         ...snapshot,
         legacy,
+        hub: hubState,
         glass,
         canUseGlass: canUseGlass(),
         ...glance?.state(false, snapshot.focus),
@@ -256,6 +264,28 @@ async function handle(event, action, input) {
     busy = true
     try {
         switch (action) {
+            case 'hub':
+                if (input === 'disconnect') {
+                    hub?.stop()
+                    return
+                }
+                if (input !== 'connect' || !hubOrigin) return 'noHub'
+                try {
+                    endpoint(hubOrigin)
+                } catch {
+                    return 'noHub'
+                }
+                if (!hub)
+                    hub = createHub({
+                        origin: hubOrigin,
+                        secret: hubSecret,
+                        send: (next) => {
+                            hubState = next
+                            publish(snapshot)
+                        },
+                    })
+                void hub.start()
+                return
             case 'task':
             case 'visit':
                 return await glance.task(action, input, snapshot.focus)
@@ -310,6 +340,7 @@ else {
     app.on('window-all-closed', () => {})
     app.on('before-quit', () => {
         quitting = true
+        hub?.stop()
         stop()
     })
     app.whenReady().then(() => {

@@ -19,6 +19,7 @@ import {
     Terminal,
 } from 'lucide-react'
 import './style.css'
+import { HubView, type Hub } from './hub'
 import { Glance, Options, type GlanceState } from './glance'
 
 export type Sample = {
@@ -30,6 +31,7 @@ export type Sample = {
 }
 export type Reading = Sample & { state: string; freshUntil: number }
 export type Snapshot = GlanceState & {
+    hub: Hub
     status: string
     focus?: number
     instances?: { id: number; status: string; pool: number | null }[]
@@ -55,6 +57,7 @@ declare global {
     interface Window {
         madk: {
             status: () => Promise<Snapshot>
+            hub: (action: 'connect' | 'disconnect') => ReturnType<Action>
             display: (name: string, value?: string | number | boolean) => ReturnType<Action>
             task: (id: number, url: string) => ReturnType<Action>
             visit: (id: number, url: string) => ReturnType<Action>
@@ -84,6 +87,7 @@ const instructions: Record<string, string> = {
     timeout: '读取超过 20 秒，已结束本次请求。请检查网络后重试。',
 }
 const notices: Record<string, string> = {
+    noHub: '未配置受支持的私有 Hub。请核对启动环境中的 MADK_DESKTOP_HUB_ORIGIN。',
     badIssue: '请填写完整的 GitHub Issue 地址，不包含查询参数。',
     storage: instructions.storage,
     stale: '实例或读数已改变，请重新核对。',
@@ -190,6 +194,7 @@ function App() {
     const [now, tick] = useState(Date.now)
     const [notice, notify] = useState('')
     const [settings, configure] = useState(false)
+    const [remote, selectRemote] = useState(false)
     useEffect(() => {
         let received = false
         const off = api.subscribe((next) => {
@@ -304,269 +309,311 @@ function App() {
                         {notice}
                     </p>
                 )}
-                <div className="heading">
-                    <div>
-                        <div className="overline">
-                            <Laptop /> 本机 · WINDOWS
-                        </div>
-                        <h1>{idle ? '连接本机 Codex' : 'Codex 用量窗口'}</h1>
-                    </div>
-                    {!!s.focus && (
-                        <div className="actions">
-                            <button onClick={() => run(api.unlink)}>
-                                <Link2Off />
-                                断开
-                            </button>
-                            {!blocked && (
-                                <button
-                                    disabled={busy || !!cooldown}
-                                    onClick={() => run(api.refresh)}
-                                >
-                                    <RefreshCw />
-                                    {busy
-                                        ? '读取中'
-                                        : cooldown
-                                          ? '刷新 · ' + cooldown + 's'
-                                          : '刷新'}
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </div>
-                {!!s.instances?.length && (
-                    <nav className="actions instances" aria-label="切换本机实例">
-                        {s.instances.map((i) => (
-                            <button
-                                key={i.id}
-                                aria-pressed={s.focus === i.id}
-                                onClick={() => run(() => api.focus(i.id))}
-                            >
-                                实例 {i.id} ·{' '}
-                                {i.status === 'changed' || i.status === 'login'
-                                    ? '需复核'
-                                    : i.pool
-                                      ? '池 ' + i.pool
-                                      : '未绑定'}
-                            </button>
-                        ))}
-                        <small className="right">
-                            {s.instances.length} 个实例 · {pools.size} 个已确认额度池
-                        </small>
-                    </nav>
-                )}
-                <div className="columns">
-                    <article>
-                        <div className="line">
-                            <h2>{idle ? '首次连接' : s.pool ? '额度池 ' + s.pool : '当前实例'}</h2>
-                            <em className={ready ? 'live' : ''}>
-                                {idle ? '未连接' : ready ? '已读取' : busy ? '读取中' : '待核对'}
-                            </em>
-                        </div>
-                        {idle && <Route active={ready} />}
-                        {idle ? (
-                            <>
-                                <h2>选择一个已获准的实例目录</h2>
-                                <p>
-                                    找到该实例的 <code>CODEX_HOME</code>，其中应包含{' '}
-                                    <code>config.toml</code>
-                                    。选择后会读取登录工作区与平台可见的额度，每 3
-                                    分钟更新一次。读数最多有效 4 分钟。
-                                </p>
-                            </>
-                        ) : (
-                            <>
-                                {instructions[s.status] && (
-                                    <p className="warning">
-                                        <CircleAlert />
-                                        {instructions[s.status]}
-                                    </p>
-                                )}
-                                <dl>
-                                    <dt>数据来源</dt>
-                                    <dd>{s.source || 'Codex App Server'}</dd>
-                                    {s.plan && (
-                                        <>
-                                            <dt>套餐</dt>
-                                            <dd>{s.plan}</dd>
-                                        </>
-                                    )}
-                                    {s.identity && (
-                                        <>
-                                            <dt>本次登录标识</dt>
-                                            <dd>身份 {s.identity}</dd>
-                                        </>
-                                    )}
-                                    <dt>登录工作区</dt>
-                                    <dd>{s.workspace || '未提供'}</dd>
-                                    <dt>观测时间</dt>
-                                    <dd>{time(s.observedAt)}</dd>
-                                    <dt>下次读取</dt>
-                                    <dd>{time(s.scheduled)}</dd>
-                                </dl>
-                                {!!s.pool &&
-                                    !s.display.privacy &&
-                                    (s.task ? (
-                                        <div className="actions alias">
-                                            <button
-                                                disabled={!ready}
-                                                onClick={() =>
-                                                    run(() => api.visit(s.focus!, s.task!.url))
-                                                }
-                                            >
-                                                打开 {s.task.project} #{s.task.number}
-                                            </button>
-                                            <button
-                                                disabled={!ready}
-                                                onClick={() => run(() => api.task(s.focus!, ''))}
-                                            >
-                                                解除关联
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <form
-                                            key={'task' + s.focus}
-                                            className="actions alias"
-                                            onSubmit={(e) => {
-                                                e.preventDefault()
-                                                const url = String(
-                                                    new FormData(e.currentTarget).get('issue'),
-                                                ).trim()
-                                                run(() => api.task(s.focus!, url))
-                                            }}
-                                        >
-                                            <input
-                                                name="issue"
-                                                type="url"
-                                                placeholder="GitHub Issue 地址 · 仅本次连接"
-                                                required
-                                                maxLength={240}
-                                                aria-label="GitHub Issue 地址"
-                                            />
-                                            <button disabled={!ready}>确认关联</button>
-                                        </form>
-                                    ))}
-                                {!!s.pool && (
-                                    <form
-                                        key={s.pool}
-                                        className="actions alias"
-                                        onSubmit={(e) => {
-                                            e.preventDefault()
-                                            const value = String(
-                                                new FormData(e.currentTarget).get('alias'),
-                                            )
-                                            run(() => api.note(s.focus!, value))
-                                        }}
-                                    >
-                                        <input
-                                            name="alias"
-                                            aria-label="本机额度池备注"
-                                            placeholder="本机额度池备注"
-                                            maxLength={48}
-                                            defaultValue={s.note}
-                                        />
-                                        <button>保存备注</button>
-                                    </form>
-                                )}
-                            </>
-                        )}
-                        <button className="primary" disabled={busy} onClick={() => run(api.choose)}>
-                            <FolderOpen />
-                            {idle ? '选择实例目录' : blocked ? '重新选择实例' : '添加实例'}
-                            <ChevronRight />
-                        </button>
-                    </article>
-                    {idle ? (
-                        <section className="privacy">
-                            <ShieldCheck size={29} />
-                            <h2>由你控制读取范围</h2>
-                            <p>
-                                未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。确认后本机加密保存额度池绑定和备注，写入时清理超过
-                                14 天的读数。
-                            </p>
-                            <hr />
-                            <h3>关闭窗口后</h3>
-                            <p>工作台留在系统托盘，点击托盘图标即可重新打开。</p>
-                            <h3>退出监控后</h3>
-                            <p>只停止本机观察服务，Worker 继续运行。下次启动需要重新选择。</p>
-                        </section>
-                    ) : ready && !s.pool ? (
-                        <section className="confirm">
-                            <ShieldCheck />
-                            <h2>确认额度归属</h2>
-                            <p>
-                                请核对当前账号与工作区。仅当两个实例使用同一份额度时，才选择已有池。确认后加密保存本机历史。
-                            </p>
-                            {s.options?.map((p) => (
-                                <button
-                                    key={p.id}
-                                    onClick={() =>
-                                        run(() => api.bind(s.focus!, p.id, s.observedAt!))
-                                    }
-                                >
-                                    确认共用池 {p.id} {p.note}
-                                </button>
-                            ))}
-                            <button
-                                className="primary"
-                                onClick={() => run(() => api.bind(s.focus!, 0, s.observedAt!))}
-                            >
-                                新建独立额度池
-                            </button>
-                        </section>
-                    ) : (
-                        <div className="readings" aria-live="polite">
-                            {readings?.length ? (
-                                readings.map((item) => (
-                                    <ReadingCard key={item.minutes} item={item} now={now} />
-                                ))
-                            ) : (
-                                <section className="reading">
-                                    <Activity />
-                                    <h2>{busy ? '正在读取额度' : '暂无可核对的读数'}</h2>
-                                    <small>仅显示当前工作区实际提供的窗口。</small>
-                                </section>
-                            )}
-                        </div>
-                    )}
-                </div>
-                {!!s.history?.length && (
-                    <details key={s.pool} className="history">
-                        <summary>
-                            池 {s.pool} · 近期观测（{s.history.length} 条）
-                        </summary>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>窗口</th>
-                                    <th>当时剩余</th>
-                                    <th>观测</th>
-                                    <th>接收</th>
-                                    <th>重置</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {s.history.map((r, i) => (
-                                    <tr key={i}>
-                                        <td>{period(r.minutes)}</td>
-                                        <td>
-                                            {r.remaining}
-                                            {r.minutes ? '%' : ' 点'}
-                                        </td>
-                                        <td>{time(r.observedAt)}</td>
-                                        <td>{time(r.receivedAt)}</td>
-                                        <td>{r.reset ? time(r.reset * 1000) : '—'}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </details>
-                )}
-                <footer>
-                    <ShieldCheck /> 仅在本机读取 <span>·</span> 不参与派单或释放租约
-                    <button className="right" onClick={() => run(api.exportReport)}>
-                        脱敏诊断 <ArrowRight />
+                <nav className="actions sources" aria-label="选择数据来源">
+                    <button aria-pressed={!remote} onClick={() => selectRemote(false)}>
+                        本机 Codex
                     </button>
-                </footer>
+                    <button aria-pressed={remote} onClick={() => selectRemote(true)}>
+                        私有 Hub
+                    </button>
+                </nav>
+                {remote ? (
+                    <HubView hub={s.hub} now={now} run={run} />
+                ) : (
+                    <>
+                        <div className="heading">
+                            <div>
+                                <div className="overline">
+                                    <Laptop /> 本机 · WINDOWS
+                                </div>
+                                <h1>{idle ? '连接本机 Codex' : 'Codex 用量窗口'}</h1>
+                            </div>
+                            {!!s.focus && (
+                                <div className="actions">
+                                    <button onClick={() => run(api.unlink)}>
+                                        <Link2Off />
+                                        断开
+                                    </button>
+                                    {!blocked && (
+                                        <button
+                                            disabled={busy || !!cooldown}
+                                            onClick={() => run(api.refresh)}
+                                        >
+                                            <RefreshCw />
+                                            {busy
+                                                ? '读取中'
+                                                : cooldown
+                                                  ? '刷新 · ' + cooldown + 's'
+                                                  : '刷新'}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {!!s.instances?.length && (
+                            <nav className="actions instances" aria-label="切换本机实例">
+                                {s.instances.map((i) => (
+                                    <button
+                                        key={i.id}
+                                        aria-pressed={s.focus === i.id}
+                                        onClick={() => run(() => api.focus(i.id))}
+                                    >
+                                        实例 {i.id} ·{' '}
+                                        {i.status === 'changed' || i.status === 'login'
+                                            ? '需复核'
+                                            : i.pool
+                                              ? '池 ' + i.pool
+                                              : '未绑定'}
+                                    </button>
+                                ))}
+                                <small className="right">
+                                    {s.instances.length} 个实例 · {pools.size} 个已确认额度池
+                                </small>
+                            </nav>
+                        )}
+                        <div className="columns">
+                            <article>
+                                <div className="line">
+                                    <h2>
+                                        {idle
+                                            ? '首次连接'
+                                            : s.pool
+                                              ? '额度池 ' + s.pool
+                                              : '当前实例'}
+                                    </h2>
+                                    <em className={ready ? 'live' : ''}>
+                                        {idle
+                                            ? '未连接'
+                                            : ready
+                                              ? '已读取'
+                                              : busy
+                                                ? '读取中'
+                                                : '待核对'}
+                                    </em>
+                                </div>
+                                {idle && <Route active={ready} />}
+                                {idle ? (
+                                    <>
+                                        <h2>选择一个已获准的实例目录</h2>
+                                        <p>
+                                            找到该实例的 <code>CODEX_HOME</code>，其中应包含{' '}
+                                            <code>config.toml</code>
+                                            。选择后会读取登录工作区与平台可见的额度，每 3
+                                            分钟更新一次。读数最多有效 4 分钟。
+                                        </p>
+                                    </>
+                                ) : (
+                                    <>
+                                        {instructions[s.status] && (
+                                            <p className="warning">
+                                                <CircleAlert />
+                                                {instructions[s.status]}
+                                            </p>
+                                        )}
+                                        <dl>
+                                            <dt>数据来源</dt>
+                                            <dd>{s.source || 'Codex App Server'}</dd>
+                                            {s.plan && (
+                                                <>
+                                                    <dt>套餐</dt>
+                                                    <dd>{s.plan}</dd>
+                                                </>
+                                            )}
+                                            {s.identity && (
+                                                <>
+                                                    <dt>本次登录标识</dt>
+                                                    <dd>身份 {s.identity}</dd>
+                                                </>
+                                            )}
+                                            <dt>登录工作区</dt>
+                                            <dd>{s.workspace || '未提供'}</dd>
+                                            <dt>观测时间</dt>
+                                            <dd>{time(s.observedAt)}</dd>
+                                            <dt>下次读取</dt>
+                                            <dd>{time(s.scheduled)}</dd>
+                                        </dl>
+                                        {!!s.pool &&
+                                            !s.display.privacy &&
+                                            (s.task ? (
+                                                <div className="actions alias">
+                                                    <button
+                                                        disabled={!ready}
+                                                        onClick={() =>
+                                                            run(() =>
+                                                                api.visit(s.focus!, s.task!.url),
+                                                            )
+                                                        }
+                                                    >
+                                                        打开 {s.task.project} #{s.task.number}
+                                                    </button>
+                                                    <button
+                                                        disabled={!ready}
+                                                        onClick={() =>
+                                                            run(() => api.task(s.focus!, ''))
+                                                        }
+                                                    >
+                                                        解除关联
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <form
+                                                    key={'task' + s.focus}
+                                                    className="actions alias"
+                                                    onSubmit={(e) => {
+                                                        e.preventDefault()
+                                                        const url = String(
+                                                            new FormData(e.currentTarget).get(
+                                                                'issue',
+                                                            ),
+                                                        ).trim()
+                                                        run(() => api.task(s.focus!, url))
+                                                    }}
+                                                >
+                                                    <input
+                                                        name="issue"
+                                                        type="url"
+                                                        placeholder="GitHub Issue 地址 · 仅本次连接"
+                                                        required
+                                                        maxLength={240}
+                                                        aria-label="GitHub Issue 地址"
+                                                    />
+                                                    <button disabled={!ready}>确认关联</button>
+                                                </form>
+                                            ))}
+                                        {!!s.pool && (
+                                            <form
+                                                key={s.pool}
+                                                className="actions alias"
+                                                onSubmit={(e) => {
+                                                    e.preventDefault()
+                                                    const value = String(
+                                                        new FormData(e.currentTarget).get('alias'),
+                                                    )
+                                                    run(() => api.note(s.focus!, value))
+                                                }}
+                                            >
+                                                <input
+                                                    name="alias"
+                                                    aria-label="本机额度池备注"
+                                                    placeholder="本机额度池备注"
+                                                    maxLength={48}
+                                                    defaultValue={s.note}
+                                                />
+                                                <button>保存备注</button>
+                                            </form>
+                                        )}
+                                    </>
+                                )}
+                                <button
+                                    className="primary"
+                                    disabled={busy}
+                                    onClick={() => run(api.choose)}
+                                >
+                                    <FolderOpen />
+                                    {idle ? '选择实例目录' : blocked ? '重新选择实例' : '添加实例'}
+                                    <ChevronRight />
+                                </button>
+                            </article>
+                            {idle ? (
+                                <section className="privacy">
+                                    <ShieldCheck size={29} />
+                                    <h2>由你控制读取范围</h2>
+                                    <p>
+                                        未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。确认后本机加密保存额度池绑定和备注，写入时清理超过
+                                        14 天的读数。
+                                    </p>
+                                    <hr />
+                                    <h3>关闭窗口后</h3>
+                                    <p>工作台留在系统托盘，点击托盘图标即可重新打开。</p>
+                                    <h3>退出监控后</h3>
+                                    <p>
+                                        只停止本机观察服务，Worker 继续运行。下次启动需要重新选择。
+                                    </p>
+                                </section>
+                            ) : ready && !s.pool ? (
+                                <section className="confirm">
+                                    <ShieldCheck />
+                                    <h2>确认额度归属</h2>
+                                    <p>
+                                        请核对当前账号与工作区。仅当两个实例使用同一份额度时，才选择已有池。确认后加密保存本机历史。
+                                    </p>
+                                    {s.options?.map((p) => (
+                                        <button
+                                            key={p.id}
+                                            onClick={() =>
+                                                run(() => api.bind(s.focus!, p.id, s.observedAt!))
+                                            }
+                                        >
+                                            确认共用池 {p.id} {p.note}
+                                        </button>
+                                    ))}
+                                    <button
+                                        className="primary"
+                                        onClick={() =>
+                                            run(() => api.bind(s.focus!, 0, s.observedAt!))
+                                        }
+                                    >
+                                        新建独立额度池
+                                    </button>
+                                </section>
+                            ) : (
+                                <div className="readings" aria-live="polite">
+                                    {readings?.length ? (
+                                        readings.map((item) => (
+                                            <ReadingCard key={item.minutes} item={item} now={now} />
+                                        ))
+                                    ) : (
+                                        <section className="reading">
+                                            <Activity />
+                                            <h2>{busy ? '正在读取额度' : '暂无可核对的读数'}</h2>
+                                            <small>仅显示当前工作区实际提供的窗口。</small>
+                                        </section>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {!!s.history?.length && (
+                            <details key={s.pool} className="history">
+                                <summary>
+                                    池 {s.pool} · 近期观测（{s.history.length} 条）
+                                </summary>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>窗口</th>
+                                            <th>当时剩余</th>
+                                            <th>观测</th>
+                                            <th>接收</th>
+                                            <th>重置</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {s.history.map((r, i) => (
+                                            <tr key={i}>
+                                                <td>{period(r.minutes)}</td>
+                                                <td>
+                                                    {r.remaining}
+                                                    {r.minutes ? '%' : ' 点'}
+                                                </td>
+                                                <td>{time(r.observedAt)}</td>
+                                                <td>{time(r.receivedAt)}</td>
+                                                <td>{r.reset ? time(r.reset * 1000) : '—'}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </details>
+                        )}
+                    </>
+                )}
+                {!remote && (
+                    <footer>
+                        <ShieldCheck /> 仅在本机读取 <span>·</span> 不参与派单或释放租约
+                        <button className="right" onClick={() => run(api.exportReport)}>
+                            脱敏诊断 <ArrowRight />
+                        </button>
+                    </footer>
+                )}
             </main>
         </div>
     )

@@ -346,6 +346,18 @@ progress::-webkit-progress-value {
     flex-wrap: wrap;
     margin-bottom: 18px;
 }
+.sources {
+    margin-bottom: 16px;
+}
+.sources button {
+    font-size: 12px;
+    padding: 6px 12px;
+}
+.sources [aria-pressed='true'] {
+    background: #15333e;
+    border-color: var(--accent);
+    color: var(--accent);
+}
 .instances button[aria-pressed='true'] {
     border-color: var(--accent);
     background: #15333e;
