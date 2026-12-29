@@ -236,7 +236,9 @@ def test_repair_after_lost_comment(managed):
 
 def test_cli_read_only_then_confirm(managed, monkeypatch, capsys):
     adapter, args = managed
-    monkeypatch.setattr(host.worker, "GhClient", lambda: adapter.client)
+    monkeypatch.setattr(
+        "madk_core.worker_host.flow.SnapshotClient", lambda project: adapter.client
+    )
     monkeypatch.setattr(host.worker, "device_secret", lambda *a: LEADER)
     cfg = adapter.load_project_config()
     cfg["policies"]["lifecycle"]["mode"] = "supervised"

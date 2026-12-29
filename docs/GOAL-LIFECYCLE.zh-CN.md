@@ -67,6 +67,8 @@ madk worker deliver @worker --assignment-id ASSIGNMENT --confirm
 
 也可用 worker run --interactive --codex-goal。保留 RUN 和 DELIVER 两次确认。仅当 outcome_control 的依赖图通过完整核验且 lifecycle 允许时自动认领依赖任务。历史自由文本依赖、交接仍需人工检查。未传 --codex-goal 继续原有单轮执行。
 
+同一进程内，`leader cycle`、`leader transfer` 和 `leader decide` 复用管理仓固定提交的目录树和已核对内容的文件。树被截断时回退到逐文件读取。每次复核仍重新获取当前版本，账号、Issue、评论和分支状态不使用该缓存。进程退出后缓存消失。交接确认期限保持不变。
+
 显式指定 --codex-goal 会使用本机已登录的 [Codex App Server](https://developers.openai.com/codex/app-server/) 和模型额度。Leader 宿主以持久化基线持续推进，每个有实质变化的派单或评审快照各绑定一个只读 Goal，不让空闲轮询反复请求模型。前者只可否决候选，后者只返回需要复核的验收 ID。Worker 在受监督的私有副本中使用独立 Goal。输入包含任务数据、验收 ID 和必要的返工意见。不要提供任何秘密。目标上限 4000 个字符，过长时缩小范围后重新审核。无脚本会替代人工确认。禁止把 Goal 状态视为停工、验收或释放证据。
 
 Worker 的模型只能提出完整文本文件，宿主校验范围、路径和大小后落盘。测试仍在 DELIVER 确认后运行。主机上只执行可信测试。私有 [目标回执](../schemas/goal-receipt.schema.json) 记录线程绑定、轮次、用量和响应摘要。[执行回执 1.2](worker-execution.schema.json) 绑定目标证据摘要，保留旧 1.0、1.1 读取。遇中断，先检查原线程和现场。在已保存绑定、尚无执行回执且工作副本未变化时使用以下命令。
