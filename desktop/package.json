@@ -1,6 +1,6 @@
 {
   "name": "madk-desktop",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "private": true,
   "description": "MADK desktop observer",
   "author": "MADK contributors",
@@ -17,7 +17,6 @@
     "@playwright/test": "^1.66.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "ajv": "^8.20.0",
     "electron": "42.11.18",
     "electron-builder": "26.0.12",
     "lucide-react": "^1.91.0",
@@ -34,7 +33,12 @@
     },
     "files": [
       "dist/**",
-      "host/**"
+      "host/**",
+      {
+        "from": "../schemas",
+        "to": "schemas",
+        "filter": ["desktop-observations.schema.json", "quota-summary.schema.json"]
+      }
     ],
     "win": {
       "target": "nsis",
@@ -49,5 +53,8 @@
       "oneClick": true,
       "runAfterFinish": false
     }
+  },
+  "dependencies": {
+    "ajv": "^8.20.0"
   }
 }

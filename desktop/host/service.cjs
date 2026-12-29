@@ -1,15 +1,21 @@
 const { createMonitor } = require('./monitor.cjs')
 const port = process.parentPort
-const monitor = createMonitor((data) => port.postMessage(data))
-port.on('message', ({ data }) => {
-    if (data.action === 'select') monitor.select(data.selection)
-    if (data.action === 'refresh') monitor.poll()
-    if (data.action === 'stop') {
-        monitor.clear()
-        process.exit(0)
-    }
-})
-port.on('close', () => {
-    monitor.clear()
+const monitors = new Map()
+function stop() {
+    for (const monitor of monitors.values()) monitor.clear()
     process.exit(0)
+}
+port.on('message', ({ data }) => {
+    if (data.action === 'select') {
+        const monitor = createMonitor((result) => port.postMessage(result))
+        monitors.set(data.selection.generation, monitor)
+        monitor.select(data.selection)
+    }
+    if (data.action === 'refresh') monitors.get(data.id)?.poll()
+    if (data.action === 'remove') {
+        monitors.get(data.id)?.clear()
+        monitors.delete(data.id)
+    }
+    if (data.action === 'stop') stop()
 })
+port.on('close', stop)

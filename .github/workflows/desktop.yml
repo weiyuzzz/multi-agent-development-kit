@@ -3,12 +3,14 @@ on:
   push:
     paths:
       - "desktop/**"
-      - "schemas/desktop-diagnostics.schema.json"
+      - "schemas/desktop-*.schema.json"
+      - "schemas/quota-summary.schema.json"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
       - "desktop/**"
-      - "schemas/desktop-diagnostics.schema.json"
+      - "schemas/desktop-*.schema.json"
+      - "schemas/quota-summary.schema.json"
       - ".github/workflows/desktop.yml"
 
 permissions:

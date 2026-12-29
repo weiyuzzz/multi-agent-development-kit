@@ -18,14 +18,12 @@ async function run() {
     const client = await _electron.launch({ executablePath, args, timeout: 45000 })
     const metrics = () =>
         client.evaluate(({ app }) =>
-            app
-                .getAppMetrics()
-                .map(({ name, type, pid, memory }) => ({
-                    name,
-                    type,
-                    pid,
-                    kib: memory.workingSetSize,
-                })),
+            app.getAppMetrics().map(({ name, type, pid, memory }) => ({
+                name,
+                type,
+                pid,
+                kib: memory.workingSetSize,
+            })),
         )
     const collectors = async () => (await metrics()).filter((m) => m.name === 'MADK Observer')
     try {
@@ -62,10 +60,19 @@ async function run() {
                 .locator('article em')
                 .filter({ hasText: /已读取|待核对/ })
                 .waitFor({ timeout: 35000 })
+            await page.getByText('新建独立额度池').waitFor()
+            assert.equal(
+                await page.evaluate(async () => (await window.madk.status()).quota.length),
+                0,
+            )
+            await page.getByText('新建独立额度池').click()
+            await page.locator('.history').waitFor()
             const state = await page.evaluate(async () => {
-                const { status, quota, plan, workspace, observedAt } = await window.madk.status()
+                const { status, quota, plan, workspace, observedAt, balance } =
+                    await window.madk.status()
                 return {
                     status,
+                    hasBalance: !!balance,
                     periods: quota?.map((q) => q.minutes),
                     hasWorkspace: !!workspace,
                     hasPlan: !!plan,
@@ -74,7 +81,10 @@ async function run() {
             })
             console.log('Native sample (redacted)', state)
             assert.equal(state.status, 'ready')
-            assert.equal(await page.locator('.reading').count(), state.periods.length)
+            assert.equal(
+                await page.locator('.reading').count(),
+                state.periods.length + Number(state.hasBalance),
+            )
             assert.equal(
                 await page.getByText('5 小时额度').count(),
                 Number(state.periods.includes(300)),
@@ -83,6 +93,8 @@ async function run() {
                 await page.getByText('每周额度').count(),
                 Number(state.periods.includes(10080)),
             )
+            await page.getByText('添加实例').click()
+            assert.equal(await page.locator('.instances button').count(), 1)
             await page.reload()
             await page.getByText('已读取').waitFor()
             const active = await collectors()

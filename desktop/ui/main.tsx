@@ -20,11 +20,27 @@ import {
 } from 'lucide-react'
 import './style.css'
 
-type Reading = { minutes: number; remaining: number; reset: number }
+type Sample = {
+    minutes: number
+    remaining: number | null
+    reset: number | null
+    observedAt: number
+    receivedAt: number
+}
+type Reading = Sample & { state: string; freshUntil: number }
 type Snapshot = {
     status: string
+    focus?: number
+    instances?: { id: number; status: string; pool: number | null }[]
+    options?: { id: number; note: string }[]
+    pool?: number
+    note?: string
+    balance?: Reading
+    history?: Sample[]
+    legacy?: { observedAt: number | null; remaining: number | null; state: string }
     source?: string
     workspace?: string
+    identity?: number
     plan?: string
     quota?: Reading[]
     observedAt?: number
@@ -41,6 +57,10 @@ declare global {
             choose: Action
             refresh: Action
             unlink: Action
+            legacy: Action
+            bind: (id: number, pool: number, at: number) => ReturnType<Action>
+            note: (id: number, note: string) => ReturnType<Action>
+            focus: (id: number) => ReturnType<Action>
             exportReport: Action
             toggleGlass: Action
             quit: Action
@@ -50,6 +70,7 @@ declare global {
 }
 const api = window.madk
 const instructions: Record<string, string> = {
+    storage: '无法安全保存本机历史，已停止监控。请检查 Windows 用户及目录权限。',
     login: '未识别到 ChatGPT 登录。请先在 Codex 登录，再重新选择实例。',
     unknown: '平台没有提供可核对的额度窗口。请稍后刷新。',
     changed: '登录身份或工作区已改变。已暂停采集，请重新选择实例。',
@@ -59,12 +80,15 @@ const instructions: Record<string, string> = {
     timeout: '读取超过 20 秒，已结束本次请求。请检查网络后重试。',
 }
 const notices: Record<string, string> = {
+    storage: instructions.storage,
+    stale: '实例或读数已改变，请重新核对。',
+    badLegacy: '无法识别这份文件。请选择 MADK 1.0 额度摘要。',
     saved: '诊断已保存。',
     invalid: '请选取本地、包含 config.toml 的 Codex 实例目录。',
     failed: '保存失败。请使用新的文件名并检查目录权限。',
     busy: '请先完成已打开的对话框。',
 }
-function time(value?: number) {
+function time(value?: number | null) {
     return value
         ? new Date(value).toLocaleString('zh-CN', {
               month: '2-digit',
@@ -77,32 +101,56 @@ function time(value?: number) {
         : '暂无'
 }
 function period(minutes: number) {
+    if (minutes === 0) return '点数余额'
     if (minutes === 10080) return '每周'
     if (minutes === 1440) return '每日'
     if (minutes % 1440 === 0) return minutes / 1440 + ' 天'
     if (minutes % 60 === 0) return minutes / 60 + ' 小时'
     return minutes + ' 分钟'
 }
-function ReadingCard({ item, snapshot, now }: { item: Reading; snapshot: Snapshot; now: number }) {
-    const usable =
-        item.reset * 1000 > now &&
-        !!snapshot.observedAt &&
-        now - snapshot.observedAt <= 600000 &&
-        now >= snapshot.observedAt
+const reasons: Record<string, string> = {
+    future: '时间异常，请核对设备时钟',
+    conflict: '同刻读数冲突，暂停采用',
+    reset: '已重置，等待读取',
+    stale: '读数已过期',
+}
+function ReadingCard({ item, now }: { item: Reading; now: number }) {
+    const state =
+        item.state !== 'current'
+            ? item.state
+            : now < item.receivedAt
+              ? 'future'
+              : item.reset && now >= item.reset * 1000
+                ? 'reset'
+                : now >= item.freshUntil
+                  ? 'stale'
+                  : 'current'
+    const usable = state === 'current' && item.remaining !== null
+    const percent = item.minutes !== 0
+    const low = usable && percent && item.remaining! <= 15
     return (
-        <section className={'reading' + (usable && item.remaining <= 15 ? ' low' : '')}>
+        <section className={'reading' + (low ? ' low' : '')}>
             <div className="line">
-                <h3>{period(item.minutes)}额度</h3>
+                <h3>
+                    {period(item.minutes)}
+                    {percent ? '额度' : ''}
+                </h3>
                 <Clock3 size={16} />
             </div>
-            <strong>{usable ? item.remaining + '%' : '—'}</strong>
-            <span>{usable ? '剩余' : '需要重新核对'}</span>
-            {usable && <progress value={item.remaining} max="100" aria-label="剩余额度" />}
-            <small>{usable ? '重置于 ' + time(item.reset * 1000) : '窗口已重置或观测已过期'}</small>
-            {usable && item.remaining <= 15 && (
+            <strong>{usable ? item.remaining + (percent ? '%' : ' 点') : '—'}</strong>
+            <span>{usable ? '剩余' : reasons[state] || '需要重新核对'}</span>
+            {usable && percent && (
+                <progress value={item.remaining!} max="100" aria-label="剩余额度" />
+            )}
+            <small>
+                观测 {time(item.observedAt)} · 接收 {time(item.receivedAt)}
+            </small>
+            {usable && <small>有效至 {time(item.freshUntil)}</small>}
+            {item.reset !== null && <small>重置于 {time(item.reset * 1000)}</small>}
+            {low && (
                 <p className="warning">
                     <CircleAlert />
-                    剩余额度较低
+                    {period(item.minutes)}额度{item.remaining === 0 ? '已用完' : '偏低'}
                 </p>
             )}
         </section>
@@ -166,7 +214,9 @@ function App() {
     const idle = s.status === 'idle',
         busy = s.status === 'loading',
         ready = s.status === 'ready'
-    const blocked = ['login', 'changed', 'disconnected'].includes(s.status)
+    const blocked = ['login', 'changed', 'disconnected', 'storage'].includes(s.status)
+    const pools = new Set(s.instances?.map((i) => i.pool).filter(Boolean))
+    const readings = s.balance ? [...(s.quota || []), s.balance] : s.quota
     const cooldown = Math.max(0, Math.ceil(((s.next || 0) - now) / 1000))
     return (
         <div className={s.glass ? 'surface glass' : 'surface'}>
@@ -205,11 +255,22 @@ function App() {
                                 <Download />
                                 导出脱敏诊断
                             </button>
+                            <button onClick={() => run(api.legacy)}>读取旧摘要</button>
                             <button onClick={() => run(api.quit)}>
                                 <Power />
                                 退出监控
                             </button>
                         </div>
+                        {s.legacy && (
+                            <p>
+                                未分窗 · 历史摘要{' '}
+                                {s.legacy.remaining === null
+                                    ? '无可用读数'
+                                    : s.legacy.remaining + '%'}
+                                （{s.legacy.state}） · 观测 {time(s.legacy.observedAt)}
+                                ，不计入当前额度。
+                            </p>
+                        )}
                         <small>
                             诊断仅含版本、平台、显示缩放、采集状态、观测时间与可见周期。不含身份、目录或额度值。
                         </small>
@@ -227,7 +288,7 @@ function App() {
                         </div>
                         <h1>{idle ? '连接本机 Codex' : 'Codex 用量窗口'}</h1>
                     </div>
-                    {!idle && (
+                    {!!s.focus && (
                         <div className="actions">
                             <button onClick={() => run(api.unlink)}>
                                 <Link2Off />
@@ -249,22 +310,44 @@ function App() {
                         </div>
                     )}
                 </div>
+                {!!s.instances?.length && (
+                    <nav className="actions instances" aria-label="切换本机实例">
+                        {s.instances.map((i) => (
+                            <button
+                                key={i.id}
+                                aria-pressed={s.focus === i.id}
+                                onClick={() => run(() => api.focus(i.id))}
+                            >
+                                实例 {i.id} ·{' '}
+                                {i.status === 'changed' || i.status === 'login'
+                                    ? '需复核'
+                                    : i.pool
+                                      ? '池 ' + i.pool
+                                      : '未绑定'}
+                            </button>
+                        ))}
+                        <small className="right">
+                            {s.instances.length} 个实例 · {pools.size} 个已确认额度池
+                        </small>
+                    </nav>
+                )}
                 <div className="columns">
                     <article>
                         <div className="line">
-                            <h2>{idle ? '首次连接' : '当前实例'}</h2>
+                            <h2>{idle ? '首次连接' : s.pool ? '额度池 ' + s.pool : '当前实例'}</h2>
                             <em className={ready ? 'live' : ''}>
                                 {idle ? '未连接' : ready ? '已读取' : busy ? '读取中' : '待核对'}
                             </em>
                         </div>
-                        <Route active={ready} />
+                        {idle && <Route active={ready} />}
                         {idle ? (
                             <>
                                 <h2>选择一个已获准的实例目录</h2>
                                 <p>
                                     找到该实例的 <code>CODEX_HOME</code>，其中应包含{' '}
                                     <code>config.toml</code>
-                                    。选择后会读取登录工作区与平台可见的额度，每 5 分钟更新一次。
+                                    。选择后会读取登录工作区与平台可见的额度，每 3
+                                    分钟更新一次。读数最多有效 4 分钟。
                                 </p>
                             </>
                         ) : (
@@ -284,6 +367,12 @@ function App() {
                                             <dd>{s.plan}</dd>
                                         </>
                                     )}
+                                    {s.identity && (
+                                        <>
+                                            <dt>本次登录标识</dt>
+                                            <dd>身份 {s.identity}</dd>
+                                        </>
+                                    )}
                                     <dt>登录工作区</dt>
                                     <dd>{s.workspace || '未提供'}</dd>
                                     <dt>观测时间</dt>
@@ -291,11 +380,33 @@ function App() {
                                     <dt>下次读取</dt>
                                     <dd>{time(s.scheduled)}</dd>
                                 </dl>
+                                {!!s.pool && (
+                                    <form
+                                        key={s.pool}
+                                        className="actions alias"
+                                        onSubmit={(e) => {
+                                            e.preventDefault()
+                                            const value = String(
+                                                new FormData(e.currentTarget).get('alias'),
+                                            )
+                                            run(() => api.note(s.focus!, value))
+                                        }}
+                                    >
+                                        <input
+                                            name="alias"
+                                            aria-label="本机额度池备注"
+                                            placeholder="本机额度池备注"
+                                            maxLength={48}
+                                            defaultValue={s.note}
+                                        />
+                                        <button>保存备注</button>
+                                    </form>
+                                )}
                             </>
                         )}
                         <button className="primary" disabled={busy} onClick={() => run(api.choose)}>
                             <FolderOpen />
-                            {idle ? '选择实例目录' : blocked ? '重新选择实例' : '切换实例'}
+                            {idle ? '选择实例目录' : blocked ? '重新选择实例' : '添加实例'}
                             <ChevronRight />
                         </button>
                     </article>
@@ -303,23 +414,45 @@ function App() {
                         <section className="privacy">
                             <ShieldCheck size={29} />
                             <h2>由你控制读取范围</h2>
-                            <p>未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。</p>
+                            <p>
+                                未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。确认绑定后，本机加密保存关联和备注，写入时清理超过
+                                14 天的读数。
+                            </p>
                             <hr />
                             <h3>关闭窗口后</h3>
                             <p>工作台留在系统托盘，点击托盘图标即可重新打开。</p>
                             <h3>退出监控后</h3>
                             <p>只停止本机观察服务，Worker 继续运行。下次启动需要重新选择。</p>
                         </section>
+                    ) : ready && !s.pool ? (
+                        <section className="confirm">
+                            <ShieldCheck />
+                            <h2>确认额度归属</h2>
+                            <p>
+                                请核对当前账号与工作区。仅当两个实例使用同一份额度时，才选择已有池。确认后加密保存本机历史。
+                            </p>
+                            {s.options?.map((p) => (
+                                <button
+                                    key={p.id}
+                                    onClick={() =>
+                                        run(() => api.bind(s.focus!, p.id, s.observedAt!))
+                                    }
+                                >
+                                    确认共用池 {p.id} {p.note}
+                                </button>
+                            ))}
+                            <button
+                                className="primary"
+                                onClick={() => run(() => api.bind(s.focus!, 0, s.observedAt!))}
+                            >
+                                新建独立额度池
+                            </button>
+                        </section>
                     ) : (
                         <div className="readings" aria-live="polite">
-                            {s.quota?.length ? (
-                                s.quota.map((item) => (
-                                    <ReadingCard
-                                        key={item.minutes}
-                                        item={item}
-                                        snapshot={s}
-                                        now={now}
-                                    />
+                            {readings?.length ? (
+                                readings.map((item) => (
+                                    <ReadingCard key={item.minutes} item={item} now={now} />
                                 ))
                             ) : (
                                 <section className="reading">
@@ -331,6 +464,38 @@ function App() {
                         </div>
                     )}
                 </div>
+                {!!s.history?.length && (
+                    <details key={s.pool} className="history">
+                        <summary>
+                            池 {s.pool} · 近期观测（{s.history.length} 条）
+                        </summary>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>窗口</th>
+                                    <th>当时剩余</th>
+                                    <th>观测</th>
+                                    <th>接收</th>
+                                    <th>重置</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {s.history.map((r, i) => (
+                                    <tr key={i}>
+                                        <td>{period(r.minutes)}</td>
+                                        <td>
+                                            {r.remaining}
+                                            {r.minutes ? '%' : ' 点'}
+                                        </td>
+                                        <td>{time(r.observedAt)}</td>
+                                        <td>{time(r.receivedAt)}</td>
+                                        <td>{r.reset ? time(r.reset * 1000) : '—'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </details>
+                )}
                 <footer>
                     <ShieldCheck /> 仅在本机读取 <span>·</span> 不参与派单或释放租约
                     <button className="right" onClick={() => run(api.exportReport)}>
