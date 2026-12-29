@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "properties": {
     "version": {
-      "const": 1
+      "enum": [1,2]
     },
     "salt": {
       "type": "string",
@@ -39,6 +39,7 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
+                    "intervalMs": {"enum":[120000,180000,300000]},
                     "minutes": {
                       "type": "integer",
                       "minimum": 1,
@@ -77,6 +78,7 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
+                    "intervalMs": {"enum":[120000,180000,300000]},
                     "minutes": {
                       "const": 0
                     },

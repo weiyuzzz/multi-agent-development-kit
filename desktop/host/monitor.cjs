@@ -1,5 +1,5 @@
 const { observe, source } = require('./observer.cjs')
-const interval = 3 * 60_000
+const { cadence } = require('./risk.cjs')
 const retryAfter = 60_000
 
 // All state is in memory. The renderer never receives the directory or account key.
@@ -44,10 +44,28 @@ function createMonitor(emit, read = observe, now = Date.now) {
             return
         }
         if (fingerprint) identity = fingerprint
-        const scheduled = now() + interval
-        emit({ ...safe, ...(selected.key ? { fingerprint } : {}), generation, next, scheduled })
-        timer = setTimeout(poll, interval)
-        timer.unref()
+        const policy = cadence(report, selected.adaptive)
+        if (report.retryAfterMs) next = Math.max(next, now() + policy.manual)
+        const scheduled = now() + policy.wait
+        emit({
+            ...safe,
+            ...(selected.key ? { fingerprint } : {}),
+            generation,
+            next,
+            scheduled,
+            intervalMs: policy.interval,
+        })
+        function schedule(delay) {
+            timer = setTimeout(
+                () => {
+                    if (next > now()) schedule(next - now())
+                    else void poll()
+                },
+                Math.min(delay, 2_147_483_647),
+            )
+            timer.unref()
+        }
+        schedule(policy.wait)
     }
     return {
         select(selection) {

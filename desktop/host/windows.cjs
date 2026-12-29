@@ -43,7 +43,13 @@ function record(pool, reading, receivedAt) {
             e.minutes === sample.minutes &&
             e.remaining === sample.remaining &&
             e.reset === sample.reset
-        if (!pool.history.some(equal)) pool.history.push({ ...sample, observedAt, receivedAt })
+        if (!pool.history.some(equal))
+            pool.history.push({
+                ...sample,
+                observedAt,
+                receivedAt,
+                intervalMs: reading.intervalMs ?? 180000,
+            })
     }
     if (pool.history.length > 0) {
         pool.history = pool.history
@@ -65,7 +71,7 @@ function project(history, now) {
             const first = latest[0]
             const t = first.observedAt
             const freshUntil = Math.min(
-                first.observedAt + lifetime,
+                first.observedAt + (first.intervalMs || 180000) + 60000,
                 first.reset === null ? Infinity : first.reset * 1000,
             )
             let state = 'current'
