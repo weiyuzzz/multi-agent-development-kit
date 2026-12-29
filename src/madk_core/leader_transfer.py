@@ -55,6 +55,29 @@ def verify_review_packet(config, events, packet):
         and packet == _replacement(config, history[-2], worker),
         "review packet changed",
     )
+    return history[-2]
+
+
+def verify_takeover(config, events, packet, permit):
+    """A published transfer needs independent stop evidence AND local consent."""
+    handoff = verify_review_packet(config, events, packet)
+    # The stop attestation must precede publication, not just exist at replay time.
+    creation = next(
+        (i for i, e in enumerate(events) if e["event_type"] == "assignment.created"
+         and e["aggregate_id"] == packet["assignment_id"]), 0
+    )
+    require(
+        handoff is not None
+        and handoff["aggregate_id"] in decisions._closed(
+            events[:creation], config["leader"]["agent_id"]
+        )
+        and config["policies"]["lifecycle"]["mode"] == "auto_delivery"
+        and permit["assignment_id"] == packet["assignment_id"]
+        and permit["worker"] == packet["preferred_worker_agent_id"]
+        and permit["handoff_id"] == handoff["payload"]["handoff_id"]
+        and permit["checkpoint"] == handoff["payload"]["checkpoint_commit"],
+        "Automatic takeover not authorized",
+    )
 
 
 def _check_publication(adapter, issue, kind, key, value, *, optional=False):

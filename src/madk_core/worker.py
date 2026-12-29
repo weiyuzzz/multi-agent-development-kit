@@ -178,10 +178,11 @@ def _smoke_command(adapter, repo, base):
     return list(entries[0]["smoke_command"])
 
 
-def _smoke(repo, base, command):
+def _smoke(repo, base, command, expected_head=None):
     with tempfile.TemporaryDirectory(prefix="madk-smoke-") as temp:
         root = Path(temp).resolve() / "base"
         head = _checkout(root, repo, base)
+        _require(expected_head is None or head == expected_head, "Unapproved smoke baseline")
         ref = "refs/heads/" + base
         _check_tip(root, head, ref)
         argv = [sys.executable, *command[1:]] if command[0] == "python" else command
@@ -222,7 +223,7 @@ def _start(args, folder):
     command = _smoke_command(adapter, repo, base)
     if command != getattr(args, "expected_smoke", command):
         raise Blocked("Smoke command changed. Review the new preview and confirm again.")
-    smoke = _smoke(repo, base, command)
+    smoke = _smoke(repo, base, command, getattr(args, "expected_base_sha", None))
     _require(
         _current(adapter, issue, actor) == (packet, prev)
         and _business(adapter, packet) == (repo, base)

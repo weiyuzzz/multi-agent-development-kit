@@ -35,7 +35,7 @@ def _head(adapter):
     return revision
 
 
-def _candidate(pinned, identity):
+def _candidate(pinned, identity, takeover=None):
     config = pinned.load_project_config()
     plan = config["policies"].get("dispatch")
     validate_plan(plan)
@@ -77,10 +77,21 @@ def _candidate(pinned, identity):
         raise PolicyViolation("Assignment changed")
     gate(config, packet, events, registry, starting=True)
     managed = config["policies"].get("lifecycle", {})
-    if previous or (packet["dependencies"] and (
+    if takeover is not None:
+        from ..leader_transfer import verify_takeover
+        from ..lifecycle import digest
+
+        verify_takeover(config, events, packet, takeover)
+        if previous != takeover["handoff_id"] or digest(
+            pinned.get_handoff_report(previous)
+        ) != takeover["report_sha256"]:
+            raise PolicyViolation("Handoff evidence changed")
+    elif previous:
+        return "manual_review", packet, events
+    if packet["dependencies"] and (
         managed.get("mode") not in ("supervised", "auto_dispatch", "auto_delivery")
         or packet["issue_ref"] not in managed["tasks"]
-    )):
+    ):
         return "manual_review", packet, events
     return "would_claim", packet, events
 
@@ -129,7 +140,7 @@ def _record(store, key, packet, events):
     return "awaiting_confirmation"
 
 
-def _snapshot(adapter, credential, device):
+def _snapshot(adapter, credential, device, takeover=None):
     revision = _head(adapter)
     pinned = GitHubProjectAdapter(
         adapter.client, adapter.project_repository, project_branch=revision
@@ -140,14 +151,14 @@ def _snapshot(adapter, credential, device):
     key = identity["project_id"], identity["agent_id"]
     _validate_id(key[0], "project")
     _validate_id(key[1], "worker")
-    status, packet, events = _candidate(pinned, identity)
+    status, packet, events = _candidate(pinned, identity, takeover)
     if adapter.check_identity(credential, device) != identity:
         raise PolicyViolation("Worker identity changed")
     return revision, key, status, packet, events
 
 
-def inspect_once(adapter, credential, args):
-    revision, key, status, packet, events = _snapshot(adapter, credential, args.device)
+def inspect_once(adapter, credential, args, *, takeover=None):
+    revision, key, status, packet, events = _snapshot(adapter, credential, args.device, takeover)
     result = {
         "project_id": key[0],
         "worker": key[1],
