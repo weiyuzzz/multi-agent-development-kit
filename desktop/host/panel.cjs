@@ -162,7 +162,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         publish()
     }
     function refreshTip() {
-        tray.setToolTip(tooltip(cards, Date.now(), protectedView()))
+        tray?.setToolTip(tooltip(cards, Date.now(), protectedView()))
     }
     function render(nextRows) {
         rows = nextRows

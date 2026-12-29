@@ -88,7 +88,7 @@ function open() {
             minHeight: 560,
             show: false,
             backgroundColor: '#0b111b',
-            autoHideMenuBar: true,
+            autoHideMenuBar: Boolean(tray),
             webPreferences: {
                 preload: join(__dirname, 'preload.cjs'),
                 sandbox: true,
@@ -98,11 +98,15 @@ function open() {
                 devTools: !app.isPackaged,
             },
         })
-        window.removeMenu()
+        if (process.platform !== 'darwin') {
+            if (tray) window.removeMenu()
+            else window.setMenuBarVisibility(true)
+        }
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
         window.webContents.on('will-navigate', (e) => e.preventDefault())
         window.on('closed', () => {
             window = undefined
+            if (!tray && !quitting && process.platform !== 'darwin') app.quit()
         })
         window.once('ready-to-show', () => {
             updateMaterial(glass)
@@ -359,7 +363,11 @@ else {
         session.defaultSession.setPermissionCheckHandler(() => false)
         ipcMain.handle('monitor', handle)
         nativeTheme.on('updated', () => updateMaterial(glass))
-        tray = new Tray(icon())
+        try {
+            if (process.env.MADK_DESKTOP_NO_TRAY !== '1') tray = new Tray(icon())
+        } catch {
+            tray = undefined
+        }
         glance = createPanel({
             file: entry,
             tray,
@@ -369,9 +377,8 @@ else {
             publish: () => publish(book?.view() || snapshot),
         })
         glance.start()
-        tray.setToolTip('MADK · 本机工作台')
-        tray.setContextMenu(
-            Menu.buildFromTemplate([
+        tray?.setToolTip('MADK · 本机工作台')
+        const commands = [
                 { label: '打开工作台', click: open },
                 { label: '额度小窗', click: () => glance.show('mini') },
                 { label: '右侧贴边', click: () => glance.show('right') },
@@ -380,9 +387,15 @@ else {
                 { label: '断开全部实例', click: stop },
                 { type: 'separator' },
                 { label: '退出监控', click: () => app.quit() },
-            ]),
-        )
-        tray.on('click', open)
+        ]
+        if (tray) {
+            tray.setContextMenu(Menu.buildFromTemplate(commands))
+            tray.on('click', open)
+        } else {
+            Menu.setApplicationMenu(
+                Menu.buildFromTemplate([{ label: 'MADK', submenu: commands }]),
+            )
+        }
         app.on('activate', open)
         open()
     })

@@ -7,6 +7,7 @@
   "license": "MIT",
   "main": "host/main.cjs",
   "scripts": {
+    "observe": "node host/headless.cjs",
     "backtest": "node host/backtest.cjs",
     "build": "tsc --noEmit && vite build --base=./ && node host/icon.cjs",
     "start": "npm run build && electron .",

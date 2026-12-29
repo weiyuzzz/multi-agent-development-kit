@@ -31,6 +31,14 @@ async function run() {
     const collectors = async () => (await metrics()).filter((m) => m.name === 'MADK Observer')
     try {
         let page = await client.firstWindow()
+        if (env.MADK_DESKTOP_NO_TRAY === '1') {
+            assert.equal(await client.evaluate(({ Menu }) =>
+                Menu.getApplicationMenu()?.items[0].label), 'MADK')
+            if (process.platform !== 'darwin') {
+                assert.equal(await client.evaluate(({ BrowserWindow }) =>
+                    BrowserWindow.getAllWindows().some((w) => w.isMenuBarVisible())), true)
+            }
+        }
         page.setDefaultTimeout(25000)
         await page.getByText('连接本机 Codex').waitFor()
         const coldStart = Date.now() - start
@@ -183,6 +191,16 @@ async function run() {
         await page.getByText('脱敏诊断', { exact: true }).click()
         await page.getByText('保存失败。', { exact: false }).waitFor()
         assert.deepEqual(JSON.parse(await readFile(report, 'utf8')), data)
+        if (env.MADK_DESKTOP_NO_TRAY === '1') {
+            assert.equal((await collectors()).length, 0)
+            if (process.platform !== 'darwin') {
+                const exit = client.waitForEvent('close', { timeout: 15000 })
+                await page.close({ runBeforeUnload: true })
+                await exit
+            }
+            console.log({ tray: false, fallbackMenu: true, diagnostics: data.status })
+            return
+        }
         const closed = page.waitForEvent('close')
         await client.evaluate(({ BrowserWindow }) =>
             BrowserWindow.getAllWindows()
