@@ -27,8 +27,9 @@ madk leader gsd --project proposal.json --planning examples/leader/planning
 | manual | 只给派单建议。使用 --apply 可以依据正式证据重建本地规划摘要。 |
 | supervised | 预览后由 Leader 用本次完整 approval 指纹确认单笔发布。 |
 | auto_dispatch | 仅在明确预授权的项目和任务中，Leader 可以连续发布。 |
+| auto_delivery | 配合[本机授权清单](AUTO-DELIVERY.zh-CN.md)运行自动执行、测试、交付和返工，最终合并逐个确认完整 SHA。 |
 
-仅 lifecycle.tasks 列出的同基线任务参与。用户暂停始终阻止新增派单。模式与 dispatch.paused 分别管理。正式项目管理员需独立核实账号可用性、人员授权、实际设备、外部额度来源、测试环境及仓库保护。执行、交付、释放、合并、发布各自保留原有权限和人工确认。
+仅 lifecycle.tasks 列出的同基线任务参与。用户暂停始终阻止新增派单。模式与 dispatch.paused 分别管理。正式项目管理员需独立核实账号可用性、人员授权、实际设备、外部额度来源、测试环境及仓库保护。下文的受监督命令仍保留原有确认。仅显式启动 automate 才会自动执行与交付。
 
 ## 2. Leader 预览和循环
 

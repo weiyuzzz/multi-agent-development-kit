@@ -396,7 +396,7 @@ def recommend(project, events, registry, workers):
             priority=tasks[i]["priority"],
             unlocks=unlocks[i],
             manual_review=heartbeats[w] is None or bool(tasks[i]["depends"]) and (
-                automation.get("mode") not in ("supervised", "auto_dispatch")
+                automation.get("mode") not in ("supervised", "auto_dispatch", "auto_delivery")
                 or i not in automation["tasks"]
             ),
         )

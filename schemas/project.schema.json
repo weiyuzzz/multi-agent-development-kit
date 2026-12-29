@@ -445,7 +445,7 @@
           "type": "object", "additionalProperties": false,
           "required": ["mode", "baseline", "tasks", "feedback"],
           "properties": {
-            "mode": {"enum": ["manual", "supervised", "auto_dispatch"]},
+            "mode": {"enum": ["manual", "supervised", "auto_dispatch", "auto_delivery"]},
             "baseline": {"type": "string", "minLength": 1},
             "feedback": {
               "type": "object", "propertyNames": {"pattern": "^asg_[a-f0-9]{32}$"},

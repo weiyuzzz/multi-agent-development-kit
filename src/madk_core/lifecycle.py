@@ -20,7 +20,7 @@ def validate(policies):
     control = policies["outcome_control"]
     require(
         set(spec) == {"mode", "baseline", "tasks", "feedback"}
-        and spec["mode"] in ("manual", "supervised", "auto_dispatch")
+        and spec["mode"] in ("manual", "supervised", "auto_dispatch", "auto_delivery")
         and spec["baseline"] == control["baseline"]
         and isinstance(spec["feedback"], dict)
         and isinstance(spec["tasks"], dict)

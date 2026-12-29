@@ -97,7 +97,7 @@ def _confirm(review):
     _require(sys.stdin.readline().rstrip("\n") == phrase, "Confirmation refused")
 
 
-def merge_gate(adapter, credential, key, confirm=False):
+def merge_gate(adapter, credential, key, confirm=False, *, expected=None, authorize=None):
     _require(
         credential and not (adapter.project_branch or adapter.agents_path or adapter.config_path),
         "Use an Agent credential and default project paths",
@@ -108,8 +108,11 @@ def merge_gate(adapter, credential, key, confirm=False):
         if not confirm:
             return review
         _require(review["recommendation"] == "merge", "Review held. No merge attempted")
+        _require(expected is None or expected == review["checkpoint"], "Reviewed SHA changed")
         _confirm(review)
         _require(snapshot == _review(adapter, credential, key), "Review changed. Confirm again")
+        if authorize:
+            authorize(adapter.load_project_config(), adapter.load_agents_registry())
         audit = f".madk/merge-gates/{key}/{review['base_sha']}"
         record = dict(review, human_confirmed=True, stopped_session=review["session"])
         adapter._write_immutable_json(audit + "/confirmed.json", record, f"Confirm merge {key}")

@@ -92,7 +92,13 @@ class GitHubProjectAdapter:
             "is_leader": config["leader"]["agent_id"] == actor["agent_id"],
         }
 
+    def _read_ref(self):
+        if not self.project_branch and hasattr(self.client, "project_revision"):
+            return self.client.project_revision(self.project_repository)
+        return self.project_branch
+
     def load_project_config(self) -> dict[str, Any]:
+        ref = self._read_ref()
         candidates = [self.config_path] if self.config_path else [
             ".madk/project.yml",
             ".madk/project.yaml",
@@ -104,7 +110,7 @@ class GitHubProjectAdapter:
                 continue
             try:
                 remote_file = self.client.get_contents(
-                    self.project_repository, path, ref=self.project_branch
+                    self.project_repository, path, ref=ref
                 )
             except NotFoundError as exc:
                 last_error = exc
@@ -121,6 +127,7 @@ class GitHubProjectAdapter:
         ) from last_error
 
     def load_agents_registry(self) -> dict[str, Any]:
+        ref = self._read_ref()
         candidates = [self.agents_path] if self.agents_path else [
             ".madk/agents.yml",
             ".madk/agents.yaml",
@@ -132,7 +139,7 @@ class GitHubProjectAdapter:
                 continue
             try:
                 remote_file = self.client.get_contents(
-                    self.project_repository, path, ref=self.project_branch
+                    self.project_repository, path, ref=ref
                 )
             except NotFoundError as exc:
                 last_error = exc
@@ -633,6 +640,11 @@ class GitHubProjectAdapter:
         }
 
     def read_events(self) -> list[dict[str, Any]]:
+        ref = self._read_ref()
+        if ref != self.project_branch:
+            return GitHubProjectAdapter(
+                self.client, self.project_repository, project_branch=ref
+            ).read_events()
         try:
             manifest_file = self.client.get_contents(
                 self.project_repository, _EVENT_MANIFEST_PATH, ref=self.project_branch

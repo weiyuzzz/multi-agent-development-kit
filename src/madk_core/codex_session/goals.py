@@ -9,6 +9,10 @@ from ..worker_host.runner import Blocked, _unique, require
 from .transport import connect
 
 
+class GoalHeld(Blocked):
+    """A hold is not a transport failure."""
+
+
 def _save(path, data):
     with path.open("x", encoding="utf8") as stream:
         json.dump(data, stream)
@@ -112,9 +116,8 @@ def run_goal(folder, root, objective, binding, timeout, verify, *, resume=False,
                 "Goal cleared or changed",
             )
             status = goal["status"]
-            require(
-                status in ("active", "complete"), f"Goal held ({status}). Reconcile before retry."
-            )
+            if status not in ("active", "complete"):
+                raise GoalHeld(f"Goal held ({status}). Reconcile before retry.")
             thread = _thread(server, tid, root)
             turns = thread["turns"]
             idle = thread["status"]["type"] == "idle"
@@ -234,8 +237,21 @@ def worker_goal(folder, work, packet, config, timeout, verify, *, resume=False):
         'Finish with JSON only {"files":[{"path":"...","content":"..."}]}. Task data: '
         + json.dumps(task, ensure_ascii=False)
     )
+    # Leave existing bindings byte-for-byte resumable. The Worker owns only
+    # the proposal. CI and independent review run after its Goal terminates.
+    scope = (
+        "Your Goal ends at proposing files. Leave post-publish evidence pending until "
+        "supplied by Leader feedback. Call update_goal to mark the proposal complete "
+        "before the final files JSON. "
+    )
+    binding = [packet, control["baseline"]]
+    if policies["lifecycle"]["mode"] == "auto_delivery" and (
+        not resume or _read(folder / "goal.json")["binding"]
+        != digest([binding, str(work.resolve()), objective])
+    ):
+        objective = scope + objective
     result = run_goal(
-        folder, work, objective, [packet, control["baseline"]], timeout, verify,
+        folder, work, objective, binding, timeout, verify,
         resume=resume, worker_recovery=resume,
     )
     require(
@@ -262,7 +278,8 @@ def leader_goal(folder, plan, baseline, timeout, verify):
         + json.dumps(plan, ensure_ascii=False)
     )
     result = run_goal(
-        run, work, objective, identity, timeout, verify, resume=(run / "goal.json").exists()
+        run, work, objective, identity, timeout, verify, resume=(run / "goal.json").exists(),
+        worker_recovery=True,
     )
     require(
         isinstance(result, dict) and set(result) == {"proceed"} and result["proceed"] is True,
@@ -285,7 +302,8 @@ def review_goal(folder, snapshot, timeout, verify):
         + json.dumps(snapshot, ensure_ascii=False)
     )
     result = run_goal(
-        run, work, objective, identity, timeout, verify, resume=(run / "goal.json").exists()
+        run, work, objective, identity, timeout, verify, resume=(run / "goal.json").exists(),
+        worker_recovery=True,
     )
     require(
         isinstance(result, dict)
