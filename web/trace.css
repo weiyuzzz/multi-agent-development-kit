@@ -1,0 +1,59 @@
+.wb .sessionTrace {
+    overflow-wrap: anywhere;
+}
+.wb .traceButtons {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.wb .traceButtons [aria-pressed="true"] {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+.wb .sessionTrace summary {
+    cursor: pointer;
+    padding: 12px 0;
+}
+.wb .sessionTrace details {
+    border-bottom: 1px solid #8192af55;
+}
+.wb .sessionTrace select {
+    max-width: 100%;
+    padding: 6px;
+    font: inherit;
+}
+.wb .sessionTrace label {
+    min-width: 0;
+}
+.wb .traceRow {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    padding: 10px 0;
+}
+.wb .traceGraph .traceRow {
+    margin-left: 12px;
+    padding-left: 18px;
+    border-left: 2px solid #6894bb;
+    position: relative;
+}
+.wb .traceGraph .traceRow::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 16px;
+    border: 4px solid #6894bb;
+    border-radius: 50%;
+}
+.wb .sessionTrace .traceCount {
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 800px) {
+    .wb .traceRow {
+        grid-template-columns: 1fr;
+        gap: 3px;
+    }
+    .wb .sessionTrace .wbLine {
+        flex-wrap: wrap;
+    }
+}

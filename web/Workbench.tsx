@@ -5,6 +5,7 @@ import {
     type Evidence,
 } from "./evidence";
 import { label, issueUrl } from "./recordLabels";
+import { SessionTrace, validTrace, type SessionFlow } from "./SessionTrace";
 import { RecordDrawer, RecordRow, type RecordTarget } from "./RecordDrawer";
 import { Controls, LeaseReview, type Management } from "./Management";
 import { BusinessView, validBusiness, type Business } from "./Business";
@@ -49,6 +50,7 @@ type Session = {
     freshness: string;
 };
 export type Project = {
+    trace?: SessionFlow;
     outcomes?: Outcomes;
     management?: Management;
     project_id: string;
@@ -134,7 +136,8 @@ function valid(p: Project) {
                     s.control_status,
                     s.freshness,
                 ].every((x) => typeof x === "string"),
-        )
+        ) &&
+        validTrace(p)
     );
 }
 
@@ -334,10 +337,11 @@ function Records({
         values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
     const [now, tick] = useState(Date.now);
     useEffect(() => {
-        if (!p.workers.some((w) => w.heartbeat_at || w.quota)) return;
+        if (!p.trace && !p.workers.some((w) => w.heartbeat_at || w.quota))
+            return;
         const timer = setInterval(() => tick(Date.now()), 1000);
         return () => clearInterval(timer);
-    }, [p.workers]);
+    }, [p.workers, p.trace]);
     const workers = p.workers.map((record) => {
         const w =
             record.quota?.reset_at &&
@@ -511,6 +515,14 @@ function Records({
                 </div>
             )}
             {page === 0 && p.outcomes && <OutcomeView report={p.outcomes} />}
+            {page === 0 && !stale && p.trace && (
+                <SessionTrace
+                    key={p.revision}
+                    project={p}
+                    trace={p.trace}
+                    now={now}
+                />
+            )}
             {page === 0 && p.activity && (
                 <ActivityChart values={p.activity} end={p.checked_at} />
             )}

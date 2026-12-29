@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Trusted host session links for a single verified project revision",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    }
+  },
+  "type": "object",
+  "required": [
+    "version",
+    "repository",
+    "project_id",
+    "revision",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+$"
+    },
+    "project_id": {
+      "$ref": "#/$defs/id"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "links": {
+      "type": "array",
+      "maxItems": 4000,
+      "items": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "assignment_id",
+          "session_id",
+          "device_id",
+          "thread_id",
+          "issue_ref",
+          "observed_at",
+          "relation",
+          "previous_session_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "$ref": "#/$defs/id"
+          },
+          "assignment_id": {
+            "$ref": "#/$defs/id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/id"
+          },
+          "device_id": {
+            "$ref": "#/$defs/id"
+          },
+          "thread_id": {
+            "$ref": "#/$defs/id"
+          },
+          "issue_ref": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "relation": {
+            "enum": [
+              "root",
+              "child",
+              "resume"
+            ]
+          },
+          "previous_session_id": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "relation": {
+              "const": "root"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "previous_session_id": {
+              "type": "null"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "previous_session_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    }
+  }
+}
