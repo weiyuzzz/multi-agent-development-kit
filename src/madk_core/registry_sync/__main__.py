@@ -36,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     offline = commands.add_parser("unavailable")
     offline.add_argument("project")
     commands.add_parser("recover")
+    pull = commands.add_parser("pull", help="Import named private project histories once")
+    pull.add_argument("--github-user-id", type=int, required=True)
+    pull.add_argument("--source", nargs=3, action="append", required=True,
+                       metavar=("PROJECT", "OWNER/REPO", "REPO_ID"))
     show = commands.add_parser("show")
     show.add_argument("project")
     show.add_argument("--generated-at")
@@ -55,6 +59,13 @@ def main(argv: list[str] | None = None) -> int:
         ):
             raise ValueError("Expected an existing Registry Sync directory")
         sync = RegistrySync(args.state_dir)
+        if args.action == "pull":
+            from ..device import GhClient
+            from .pull import sweep
+
+            report = sweep(sync, GhClient(), args.github_user_id, args.source)
+            print(json.dumps(report))
+            return int(any(row["status"] != "imported" for row in report["projects"]))
         if args.action == "audit-suspension":
             heads = [(project, int(rev), anchor) for project, rev, anchor in args.expect]
             result = sync.suspension_audit(args.account, heads)
@@ -84,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
             result = sync.report(args.project, generated_at=args.generated_at)
         print(json.dumps(result, indent=2, ensure_ascii=True))
     except (PendingSyncError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
+        if args.action == "pull":
+            parser.exit(1, "Project sync unavailable. Check sources and recover local writes.\n")
         if args.action == "audit-suspension":
             parser.exit(1, "Suspension audit unavailable. Verify inputs and recover pending jobs.\n")
         parser.exit(1, f"Registry Sync: {exc}\n")
