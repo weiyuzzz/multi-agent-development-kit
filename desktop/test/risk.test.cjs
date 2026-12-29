@@ -121,3 +121,42 @@ test('v1 is read into a separate v2 store and retained for rollback', () => {
     assert.equal(fs.readFileSync(prior, 'utf8'), raw)
     assert.equal(archive(file, storage, prior).value.version, 2)
 })
+test('a contradictory zero cannot satisfy the backtest threshold in either arrival order', () => {
+    const periods = Array.from({ length: 30 }, (_, i) =>
+        Array.from({ length: 21 }, (_, j) => event(j, 100 - j * 5, { pool: i + 1 })),
+    ).flat()
+    const conflicts = Array.from({ length: 30 }, (_, i) => event(20, 17, { pool: i + 1 }))
+    const control = Array.from({ length: 41 }, (_, i) => event(i, 8, { pool: 31 }))
+    const rows = [...periods, ...conflicts, ...control]
+    const result = evaluate(rows, t)
+    assert.deepEqual(result, evaluate([...rows].reverse(), t))
+    assert.equal(result.excluded, 30)
+    assert.equal(result.events, 0)
+    assert.equal(result.controls, 1)
+    assert.equal(result.adaptive.alerts, 0)
+    assert.equal(result.thresholdMet, false)
+    assert.equal(result.enabled, false)
+})
+test('late contradictions invalidate affected periods only, even after an observed zero', () => {
+    const used = [20, 10, 0].map((n, i) => event(i, n))
+    const otherWindow = used.map(r => ({ ...r, minutes: 300 }))
+    const otherPool = used.map(r => ({ ...r, pool: 2 }))
+    const late = event(0, 12, { receivedAt: t + 7 * min })
+    const rows = [...used, ...otherWindow, ...otherPool, late]
+    assert.equal(evaluate(rows, t).events, 2)
+    assert.equal(evaluate(rows, t).excluded, 1)
+    const differentReset = event(2, 0, { reset: used[2].reset + 1 })
+    const report = evaluate([...used, differentReset], t)
+    assert.equal(report.excluded, 2)
+    assert.equal(report.events, 0)
+})
+test('identical simultaneous observations use the shorter validity for tied arrivals', () => {
+    const short = event(0, 12, { intervalMs: 120000 })
+    const long = event(0, 12, { intervalMs: 300000 })
+    const zero = event(0, 0, { observedAt: t + 5 * min, receivedAt: t + 5 * min })
+    for (const pair of [[long, short], [short, long]]) {
+        assert.equal(evaluate([...pair, zero], t).excluded, 1)
+    }
+    const later = { ...short, receivedAt: t + min }
+    assert.equal(evaluate([later, long, zero], t).events, 1)
+})
