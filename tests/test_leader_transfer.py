@@ -71,6 +71,8 @@ def test_separate_stop_and_fresh_acceptance(stopped):
     before = adapter.read_events()
     result = transfer(adapter, LEADER, args)
     assert result["status"] == "awaiting_stop_confirmation" and "approval" not in result
+    assert result["completed"] == report["completed"]
+    assert result["tests_run"] == report["tests_run"]
     args.apply = True
     with pytest.raises(PolicyViolation, match="independent release"):
         transfer(adapter, LEADER, args)

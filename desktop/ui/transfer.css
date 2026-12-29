@@ -1,0 +1,58 @@
+.transfer {
+    overflow-wrap: anywhere;
+}
+.transfer .columns {
+    margin-top: 20px;
+    align-items: start;
+    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+}
+.transfer section {
+    display: grid;
+    gap: 18px;
+}
+.transfer h2 {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+}
+.transfer h3 {
+    font-size: 14px;
+}
+.transfer span,
+.transfer li,
+.transfer p[role='status'] {
+    color: var(--muted);
+}
+.transfer ol,
+.transfer ul {
+    margin: 4px 0;
+    padding-left: 20px;
+}
+.transfer ol li {
+    padding: 9px 0;
+    border-top: 1px solid var(--edge);
+    color: inherit;
+}
+.transfer li span {
+    margin-right: 12px;
+    color: var(--accent);
+    font-size: 12px;
+}
+.transfer dd {
+    font-family: Consolas, monospace;
+}
+@media (max-width: 860px) {
+    .transfer .columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.transfer section > p,
+.transfer dl {
+    margin: 0;
+}
+.transfer section > div {
+    min-width: 0;
+}
+.transfer section > h2 {
+    flex-wrap: wrap;
+}

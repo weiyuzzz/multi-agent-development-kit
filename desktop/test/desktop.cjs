@@ -18,6 +18,53 @@ async function run() {
     const env = { ...process.env }
     delete env.MADK_DESKTOP_HUB_ORIGIN
     delete env.MADK_DESKTOP_HUB_BEARER
+    // Isolate this test from any operator settings. The executable intentionally does not exist.
+    env.MADK_DESKTOP_LEADER_CLI = join(work, 'madk.exe')
+    env.MADK_DESKTOP_TRANSFER_ISSUE = 'one/business#12'
+    env.MADK_DESKTOP_TRANSFER_ARGS = JSON.stringify([
+        '--project-repository', 'one/control', '--device', 'leader-a', '--baseline', 'b1',
+        '--state-dir', work, '--planning', work, '--heartbeat-dir', work, '--quota-snapshot', work,
+        '--handoff-id', 'handoff-id', '--to-worker', 'worker-b',
+    ])
+    if (!live && env.MADK_DESKTOP_NO_TRAY !== '1') {
+        const sandbox = await mkdtemp(join(tmpdir(), 'madk-review-'))
+        const offline = await _electron.launch({
+            executablePath,
+            args: [join(__dirname, 'transfer-window.cjs'), '--user-data-dir=' + sandbox],
+            env,
+            timeout: 45000,
+        })
+        try {
+            const view = await offline.firstWindow()
+            view.setDefaultTimeout(10000)
+            await view.getByRole('button', { name: '交接核对' }).click()
+            await view.getByRole('button', { name: '只读预演' }).click()
+            await view.getByText('等待人工确认').waitFor()
+            await view.getByText('python -m pytest · passed').waitFor()
+            assert.ok(!(await view.locator('body').innerText()).includes('a'.repeat(64)))
+            await view.setViewportSize({ width: 680, height: 635 })
+            assert.ok(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+            await view.setViewportSize({ width: 1180, height: 760 })
+            await view.screenshot({ path: 'test-results/transfer.png', fullPage: true, scale: 'css' })
+            await offline.evaluate(({ dialog }) => {
+                let count = 0
+                dialog.showMessageBox = async (_, options) => {
+                    if (options.defaultId !== 0 || options.cancelId !== 0 ||
+                        !options.detail.includes('asg_second')) throw Error('Unexpected confirmation')
+                    return { response: count++ }
+                }
+            })
+            const submit = view.getByRole('button', { name: '核对并发布交接' })
+            await submit.click()
+            await view.getByText(/已取消本次确认/).waitFor()
+            await view.getByRole('button', { name: '重新预演与回读' }).click()
+            await submit.click()
+            await view.getByText('已发布并回读').waitFor()
+            assert.equal(await submit.count(), 0)
+        } finally {
+            await offline.close()
+        }
+    }
     const client = await _electron.launch({ executablePath, args, env, timeout: 45000 })
     const metrics = () =>
         client.evaluate(({ app }) =>
@@ -63,6 +110,14 @@ async function run() {
         await page.getByText(/未配置受支持的私有 Hub/).waitFor()
         await page.getByText('本机 Codex', { exact: true }).click()
         assert.equal((await collectors()).length, 0)
+        const review = page.getByRole('button', { name: '交接核对', exact: true })
+        await review.click()
+        await page.getByText('one/business#12', { exact: true }).waitFor()
+        await page.getByRole('button', { name: '只读预演' }).click()
+        await page.getByText(/未取得有效预演/).waitFor()
+        assert.equal(await page.getByText('核对并发布交接').count(), 0)
+        assert.equal((await page.locator('body').innerText()).includes(work), false)
+        await page.getByText('本机 Codex', { exact: true }).click()
         let previous
         if (live) {
             await client.evaluate(({ dialog }) => {
@@ -147,7 +202,12 @@ async function run() {
         assert.equal(
             await panel.evaluate(async () => {
                 const s = await window.madk.status()
-                return !('workspace' in s) && !('task' in s) && s.display.panel
+                try {
+                    await window.madk.transfer('preview')
+                    return false
+                } catch {
+                    return !('workspace' in s) && !('task' in s) && !('transferIssue' in s) && s.display.panel
+                }
             }),
             true,
         )
@@ -165,6 +225,7 @@ async function run() {
         await page.getByText('监控设置').click()
         await page.getByText('浮窗隐私').click()
         await panel.getByText('已隐藏额度信息').waitFor()
+        await review.waitFor({ state: 'hidden' })
         assert.equal(await panel.evaluate(async () => (await window.madk.status()).cards.length), 0)
         await page.getByText('浮窗隐私').click()
         await page.getByText('左侧贴边').click()
