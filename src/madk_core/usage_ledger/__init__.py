@@ -1,0 +1,332 @@
+"""Private, per-project counter ledger. Never authorizes scheduling or quota changes."""
+
+import csv
+import json
+import re
+import sqlite3
+from collections import Counter
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+
+from ..overview.trace import _links, _load, trace
+
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+PARTS = ("input", "cache_read", "cache_write", "output", "reasoning")
+RATES = ("input", "cache_read", "cache_write", "output")
+STAGES = ("execution", "rework", "review", "handoff")
+_KEYS = {
+    "project_id",
+    "counter_id",
+    "epoch",
+    "origin",
+    "model",
+    "observed_at",
+    "stage",
+    "session_id",
+    "assignment_id",
+    "total",
+    "components",
+}
+DDL = """
+CREATE TABLE IF NOT EXISTS scope(project TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tips(
+    stream TEXT PRIMARY KEY, stamp TEXT NOT NULL, sample TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS increments(
+    id INTEGER PRIMARY KEY, stream TEXT NOT NULL, stamp TEXT NOT NULL,
+    issue TEXT, attempt TEXT, stage TEXT, model TEXT NOT NULL, quantity INTEGER NOT NULL,
+    components TEXT, reason TEXT NOT NULL, UNIQUE(stream,stamp)
+);
+CREATE TABLE IF NOT EXISTS prices(version TEXT PRIMARY KEY, rates TEXT NOT NULL);
+"""
+
+
+def bindings(project, repository, file):
+    """Join to verified D05 evidence only. No directory or session-name heuristics."""
+    result = trace(project, repository)
+    if result["project_id"] != project["project_id"]:
+        raise ValueError
+    records = _load(file, project, repository)
+    tasks = {t["assignment_id"]: t for t in project["assignments"]}
+    sessions = {s["session_id"]: s for s in project["sessions"]}
+    links = _links(records, tasks, sessions, datetime.now(UTC))
+    return {
+        (project["project_id"], aid, sid, link["thread_id"]): link["issue_ref"]
+        for (aid, sid), link in links.items()
+    }
+
+
+def local_sample(observation, *, counter_id, epoch, model, assignment_id, stage):
+    """Accept an explicitly supplied local_usage observation without opening a rollout."""
+    if observation["unit"] != "tokens" or observation["source"] != "local-estimate":
+        raise ValueError("Expected local usage observation")
+    return {
+        "project_id": observation["project_id"],
+        "session_id": observation["session_id"],
+        "counter_id": counter_id,
+        "epoch": epoch,
+        "model": model,
+        "origin": "local",
+        "assignment_id": assignment_id,
+        "stage": stage,
+        "observed_at": observation["observed_at"],
+        "total": observation["value"],
+        "components": None,
+    }
+
+
+def _number(n):
+    return type(n) is int and 0 <= n < 2**63
+
+
+def _stamp(value):
+    if type(value) is not str or "T" not in value:
+        raise ValueError
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        raise ValueError
+    return dt.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _valid_parts(parts, total):
+    return (
+        type(parts) is dict
+        and set(parts) == set(PARTS)
+        and all(_number(v) for v in parts.values())
+        and parts["input"] + parts["output"] == total
+        and parts["cache_read"] + parts["cache_write"] <= parts["input"]
+        and parts["reasoning"] <= parts["output"]
+    )
+
+
+def _difference(old, new, delta):
+    if old is None or new is None:
+        return None
+    parts = {k: new[k] - old[k] for k in PARTS}
+    if not _valid_parts(parts, delta):
+        return None
+    parts["input"] -= parts["cache_read"] + parts["cache_write"]
+    # Reasoning is an output subset, never an extra billed component.
+    return json.dumps(parts)
+
+
+def _validate(row, project):
+    if (
+        type(row) is not dict
+        or set(row) != _KEYS
+        or row["project_id"] != project
+        or row["origin"] not in ("local", "receipt", "hub", "goal")
+        or row["stage"] not in STAGES
+        or not _number(row["total"])
+        or not all(
+            type(row[k]) is str and _ID.fullmatch(row[k])
+            for k in ("counter_id", "epoch", "model", "session_id", "assignment_id")
+        )
+        or (row["components"] is not None and not _valid_parts(row["components"], row["total"]))
+    ):
+        raise ValueError("Invalid cumulative measurement")
+
+
+class Ledger:
+    def __init__(self, path: Path, project: str):
+        if not _ID.fullmatch(project) or path.is_symlink():
+            raise ValueError("Bad ledger scope")
+        self.project = project
+        self.db = sqlite3.connect(path, timeout=15)
+        try:
+            self.db.executescript(DDL)
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                rows = self.db.execute("SELECT project,version FROM scope").fetchall()
+                if not rows:
+                    self.db.execute("INSERT INTO scope VALUES (?,1)", (project,))
+                elif rows != [(project, 1)]:
+                    raise ValueError("Wrong ledger scope or version")
+        except Exception:
+            self.db.close()
+            raise
+
+    def close(self):
+        self.db.close()
+
+    def ingest(self, readings, verified):
+        counts = Counter()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            for row in readings:
+                counts[self._record(row, verified)] += 1
+        return dict(counts)
+
+    def _record(self, row, verified):
+        _validate(row, self.project)
+        stamp = _stamp(row["observed_at"])
+        stream = json.dumps([row["counter_id"], row["epoch"], row["model"]])
+        prior = self.db.execute(
+            "SELECT stamp,sample FROM tips WHERE stream=?", (stream,)
+        ).fetchone()
+        current = {
+            k: row[k]
+            for k in ("stage", "assignment_id", "session_id", "total", "components", "origin")
+        }
+        key = (self.project, row["assignment_id"], row["session_id"], row["counter_id"])
+        current["issue"] = verified.get(key)
+        if prior:
+            old_stamp, raw = prior
+            old = json.loads(raw)
+            if row["origin"] != old["origin"]:
+                return "overlap"
+            if old.get("truncated"):
+                return "needs_new_epoch"
+            if stamp < old_stamp:
+                return "late"
+            delta = row["total"] - old["total"]
+            if stamp == old_stamp:
+                if current == old:
+                    return "duplicate"
+                raise ValueError("Conflicting sample at the same time")
+            if delta < 0:
+                old["truncated"] = True
+                self.db.execute(
+                    "UPDATE tips SET sample=? WHERE stream=?", (json.dumps(old), stream)
+                )
+                return "needs_new_epoch"
+            if delta:
+                same = all(
+                    old[k] == current[k] for k in ("issue", "assignment_id", "session_id", "stage")
+                )
+                issue = current["issue"] if same else None
+                reason = "attributed" if issue else ("unverified" if same else "boundary")
+                parts = _difference(old["components"], current["components"], delta)
+                self.db.execute(
+                    "INSERT INTO increments(stream,stamp,issue,attempt,stage,model,quantity,"
+                    "components,reason) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        stream,
+                        stamp,
+                        issue,
+                        row["assignment_id"] if issue else None,
+                        row["stage"] if issue else None,
+                        row["model"],
+                        delta,
+                        parts,
+                        reason,
+                    ),
+                )
+            outcome = "increment" if delta else "unchanged"
+        else:
+            outcome = "baseline"
+        self.db.execute(
+            "INSERT OR REPLACE INTO tips VALUES (?,?,?)", (stream, stamp, json.dumps(current))
+        )
+        return outcome
+
+    def prices(self, version, rates):
+        """Immutable integer nano-USD per token. An absent model remains unpriced."""
+        if (
+            not _ID.fullmatch(version)
+            or type(rates) is not dict
+            or any(
+                not _ID.fullmatch(m)
+                or type(values) is not dict
+                or set(values) != set(RATES)
+                or not all(map(_number, values.values()))
+                for m, values in rates.items()
+            )
+        ):
+            raise ValueError("Invalid rate card")
+        raw = json.dumps(rates, sort_keys=True)
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO prices VALUES (?,?)", (version, raw))
+            if self._prices(version) != rates:
+                raise ValueError("Price version cannot be changed")
+
+    def _prices(self, version):
+        entry = self.db.execute("SELECT rates FROM prices WHERE version=?", (version,)).fetchone()
+        if not entry:
+            raise ValueError("Unknown price version")
+        return json.loads(entry[0])
+
+    def report(self, version=None, offset_minutes=0, *, redacted=True):
+        if type(offset_minutes) is not int or not -720 <= offset_minutes <= 840:
+            raise ValueError("Invalid UTC offset")
+        zone = timezone(timedelta(minutes=offset_minutes))
+        rates = self._prices(version) if version else {}
+        groups = {}
+        aliases = {}
+
+        def label(prefix, value):
+            if not redacted or value is None:
+                return value
+            table = aliases.setdefault(prefix, {})
+            return table.setdefault(value, f"{prefix}-{len(table) + 1}")
+
+        for stamp, issue, aid, stage, model, count, parts, reason in self.db.execute(
+            "SELECT stamp,issue,attempt,stage,model,quantity,components,reason "
+            "FROM increments ORDER BY id"
+        ):
+            day = str(datetime.fromisoformat(stamp).astimezone(zone).date())
+            key = (day, issue, aid, stage, model, reason)
+            if key not in groups:
+                groups[key] = {
+                    "day": day,
+                    "issue": label("issue", issue),
+                    "attempt": label("attempt", aid),
+                    "stage": stage,
+                    "model": label("model", model),
+                    "reason": reason,
+                    "tokens": 0,
+                    "unknown_components": 0,
+                    "api_nano_usd": 0,
+                    **{k: 0 for k in PARTS},
+                }
+            group = groups[key]
+            group["tokens"] += count
+            if parts:
+                values = json.loads(parts)
+                for k in PARTS:
+                    group[k] += values[k]
+                if model in rates and group["api_nano_usd"] is not None:
+                    group["api_nano_usd"] += sum(values[k] * rates[model][k] for k in RATES)
+                else:
+                    group["api_nano_usd"] = None
+            else:
+                group["unknown_components"] += count
+                group["api_nano_usd"] = None
+        return {
+            "schema_version": 1,
+            "offset_minutes": offset_minutes,
+            "price_version": version,
+            "total_tokens": sum(g["tokens"] for g in groups.values()),
+            "unassigned_tokens": sum(g["tokens"] for g in groups.values() if not g["issue"]),
+            "rows": list(groups.values()),
+        }
+
+    def export(self, path, version=None, offset_minutes=0):
+        report = self.report(version, offset_minutes)
+        if path.suffix not in (".json", ".csv"):
+            raise ValueError("Choose CSV or JSON")
+        with path.open("x", encoding="utf8", newline="") as out:
+            if path.suffix == ".json":
+                json.dump(report, out, ensure_ascii=False, allow_nan=False)
+                out.write("\n")
+            else:
+                fields = [
+                    "price_version",
+                    "offset_minutes",
+                    "day",
+                    "issue",
+                    "attempt",
+                    "stage",
+                    "model",
+                    "reason",
+                    "tokens",
+                    "unknown_components",
+                    "api_nano_usd",
+                    *PARTS,
+                ]
+                writer = csv.DictWriter(out, fieldnames=fields)
+                writer.writeheader()
+                for row in report["rows"]:
+                    writer.writerow(
+                        {**row, "price_version": version, "offset_minutes": offset_minutes}
+                    )
