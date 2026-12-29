@@ -1,6 +1,6 @@
 {
   "name": "madk-desktop",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "description": "MADK desktop observer",
   "author": "MADK contributors",
@@ -37,7 +37,10 @@
       {
         "from": "../schemas",
         "to": "schemas",
-        "filter": ["desktop-observations.schema.json", "quota-summary.schema.json"]
+        "filter": [
+          "desktop-observations.schema.json",
+          "quota-summary.schema.json"
+        ]
       }
     ],
     "win": {

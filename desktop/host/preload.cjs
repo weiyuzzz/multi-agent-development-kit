@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('madk', {
     status: () => ipcRenderer.invoke('monitor', 'status'),
+    display: (name, value) => ipcRenderer.invoke('monitor', 'display', { name, value }),
+    task: (id, url) => ipcRenderer.invoke('monitor', 'task', { id, url }),
+    visit: (id, url) => ipcRenderer.invoke('monitor', 'visit', { id, url }),
     choose: () => ipcRenderer.invoke('monitor', 'choose'),
     refresh: () => ipcRenderer.invoke('monitor', 'refresh'),
     unlink: () => ipcRenderer.invoke('monitor', 'unlink'),

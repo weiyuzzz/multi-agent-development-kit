@@ -19,16 +19,17 @@ import {
     Terminal,
 } from 'lucide-react'
 import './style.css'
+import { Glance, Options, type GlanceState } from './glance'
 
-type Sample = {
+export type Sample = {
     minutes: number
     remaining: number | null
     reset: number | null
     observedAt: number
     receivedAt: number
 }
-type Reading = Sample & { state: string; freshUntil: number }
-type Snapshot = {
+export type Reading = Sample & { state: string; freshUntil: number }
+export type Snapshot = GlanceState & {
     status: string
     focus?: number
     instances?: { id: number; status: string; pool: number | null }[]
@@ -54,6 +55,9 @@ declare global {
     interface Window {
         madk: {
             status: () => Promise<Snapshot>
+            display: (name: string, value?: string | number | boolean) => ReturnType<Action>
+            task: (id: number, url: string) => ReturnType<Action>
+            visit: (id: number, url: string) => ReturnType<Action>
             choose: Action
             refresh: Action
             unlink: Action
@@ -80,6 +84,7 @@ const instructions: Record<string, string> = {
     timeout: '读取超过 20 秒，已结束本次请求。请检查网络后重试。',
 }
 const notices: Record<string, string> = {
+    badIssue: '请填写完整的 GitHub Issue 地址，不包含查询参数。',
     storage: instructions.storage,
     stale: '实例或读数已改变，请重新核对。',
     badLegacy: '无法识别这份文件。请选择 MADK 1.0 额度摘要。',
@@ -195,9 +200,21 @@ function App() {
         api.status().then((next) => {
             if (!received) set(next)
         })
+        const keyboard = (e: KeyboardEvent) => {
+            if (e.ctrlKey && e.key.toLowerCase() === 'm') {
+                e.preventDefault()
+                api.display('mode', 'mini')
+            }
+            if (e.key === 'Escape') {
+                configure(false)
+                api.display('mode', 'hidden')
+            }
+        }
+        window.addEventListener('keydown', keyboard)
         const t = setInterval(() => tick(Date.now()), 1000)
         return () => {
             off()
+            window.removeEventListener('keydown', keyboard)
             clearInterval(t)
         }
     }, [])
@@ -211,6 +228,7 @@ function App() {
         }
     }
     if (!s) return <p>正在连接本机工作台…</p>
+    if (s.display.panel) return <Glance s={s} now={now} />
     const idle = s.status === 'idle',
         busy = s.status === 'loading',
         ready = s.status === 'ready'
@@ -227,9 +245,13 @@ function App() {
                 <span>本机工作台</span>
                 <button
                     className="right"
-                    aria-expanded={settings}
-                    onClick={() => configure(!settings)}
+                    title="Ctrl + M"
+                    onClick={() => run(() => api.display('mode', 'mini'))}
                 >
+                    <Monitor />
+                    额度小窗
+                </button>
+                <button aria-expanded={settings} onClick={() => configure(!settings)}>
                     <SlidersHorizontal />
                     监控设置
                 </button>
@@ -241,6 +263,7 @@ function App() {
                             <h3>显示与隐私</h3>
                             <button onClick={() => configure(false)}>收起</button>
                         </div>
+                        <Options {...s} />
                         <p>
                             {s.canUseGlass
                                 ? '可在纯色和系统透明材质之间切换。'
@@ -380,6 +403,48 @@ function App() {
                                     <dt>下次读取</dt>
                                     <dd>{time(s.scheduled)}</dd>
                                 </dl>
+                                {!!s.pool &&
+                                    !s.display.privacy &&
+                                    (s.task ? (
+                                        <div className="actions alias">
+                                            <button
+                                                disabled={!ready}
+                                                onClick={() =>
+                                                    run(() => api.visit(s.focus!, s.task!.url))
+                                                }
+                                            >
+                                                打开 {s.task.project} #{s.task.number}
+                                            </button>
+                                            <button
+                                                disabled={!ready}
+                                                onClick={() => run(() => api.task(s.focus!, ''))}
+                                            >
+                                                解除关联
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <form
+                                            key={'task' + s.focus}
+                                            className="actions alias"
+                                            onSubmit={(e) => {
+                                                e.preventDefault()
+                                                const url = String(
+                                                    new FormData(e.currentTarget).get('issue'),
+                                                ).trim()
+                                                run(() => api.task(s.focus!, url))
+                                            }}
+                                        >
+                                            <input
+                                                name="issue"
+                                                type="url"
+                                                placeholder="GitHub Issue 地址 · 仅本次连接"
+                                                required
+                                                maxLength={240}
+                                                aria-label="GitHub Issue 地址"
+                                            />
+                                            <button disabled={!ready}>确认关联</button>
+                                        </form>
+                                    ))}
                                 {!!s.pool && (
                                     <form
                                         key={s.pool}
@@ -415,7 +480,7 @@ function App() {
                             <ShieldCheck size={29} />
                             <h2>由你控制读取范围</h2>
                             <p>
-                                未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。确认绑定后，本机加密保存关联和备注，写入时清理超过
+                                未选择时不启动采集。不会扫描其他实例、读取对话内容或变更任务。确认后本机加密保存额度池绑定和备注，写入时清理超过
                                 14 天的读数。
                             </p>
                             <hr />

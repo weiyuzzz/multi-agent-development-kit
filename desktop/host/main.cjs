@@ -19,7 +19,8 @@ const { lstat, writeFile, readFile } = require('node:fs/promises')
 const { diagnostics } = require('./monitor.cjs')
 const { archive, createBook } = require('./book.cjs')
 const { legacySummary } = require('./windows.cjs')
-let book, legacy
+let book, legacy, glance
+const { createPanel } = require('./panel.cjs')
 
 const entry = join(__dirname, '..', 'dist', 'index.html')
 const url = pathToFileURL(entry).href
@@ -43,10 +44,18 @@ function canUseGlass() {
     )
 }
 function state() {
-    return { ...snapshot, legacy, glass, canUseGlass: canUseGlass() }
+    return {
+        ...snapshot,
+        legacy,
+        glass,
+        canUseGlass: canUseGlass(),
+        ...glance?.state(false, snapshot.focus),
+    }
 }
 function publish(newSnapshot) {
     snapshot = newSnapshot
+    if (quitting) return
+    glance?.render(book?.rows() || [])
     if (window && !window.isDestroyed()) window.webContents.send('snapshot', state())
 }
 function updateMaterial(enabled) {
@@ -231,20 +240,25 @@ async function readLegacy() {
     publish(snapshot)
 }
 async function handle(event, action, input) {
+    const fromPanel = glance?.isPanel(event.sender)
     if (
-        !window ||
-        event.sender !== window.webContents ||
-        event.senderFrame !== window.webContents.mainFrame ||
+        (!fromPanel && (!window || event.sender !== window.webContents)) ||
+        event.senderFrame !== event.sender.mainFrame ||
         event.senderFrame.url !== url
     ) {
         throw Error('Untrusted view')
     }
-    if (action === 'status') return state()
+    if (action === 'status') return fromPanel ? glance.state(true) : state()
+    if (action === 'display') return busy ? 'busy' : glance.toggle(input, fromPanel)
+    if (fromPanel) throw Error('Unsupported panel request')
     if (action === 'quit') return app.quit()
     if (busy) return 'busy'
     busy = true
     try {
         switch (action) {
+            case 'task':
+            case 'visit':
+                return await glance.task(action, input, snapshot.focus)
             case 'refresh':
                 service?.postMessage({ action: 'refresh', id: snapshot.focus })
                 return
@@ -291,7 +305,7 @@ function icon() {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
     app.on('second-instance', () => {
-        if (app.isReady()) open()
+        if (app.isReady() && !quitting) open()
     })
     app.on('window-all-closed', () => {})
     app.on('before-quit', () => {
@@ -306,10 +320,23 @@ else {
         ipcMain.handle('monitor', handle)
         nativeTheme.on('updated', () => updateMaterial(glass))
         tray = new Tray(icon())
+        glance = createPanel({
+            file: entry,
+            tray,
+            main: () => window,
+            open,
+            focus: (id) => book?.focus(id),
+            publish: () => publish(book?.view() || snapshot),
+        })
+        glance.start()
         tray.setToolTip('MADK · 本机工作台')
         tray.setContextMenu(
             Menu.buildFromTemplate([
                 { label: '打开工作台', click: open },
+                { label: '额度小窗', click: () => glance.show('mini') },
+                { label: '右侧贴边', click: () => glance.show('right') },
+                { label: '隐藏浮窗', click: () => glance.show('hidden') },
+                { label: '切换勿扰', click: () => glance.toggle({ name: 'quiet' }, false) },
                 { label: '断开全部实例', click: stop },
                 { type: 'separator' },
                 { label: '退出监控', click: () => app.quit() },

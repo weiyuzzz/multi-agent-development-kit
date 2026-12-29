@@ -101,6 +101,73 @@ async function run() {
             assert.equal(active.length, 1)
             previous = active[0].pid
         }
+        const before = await page.evaluate(async () => {
+            const s = await window.madk.status()
+            return [s.observedAt, s.scheduled, s.history?.length]
+        })
+        if (live) {
+            await page
+                .getByLabel('GitHub Issue 地址')
+                .fill('https://github.com/weiyuzzz/multi-agent-development-kit/issues/286')
+            await page.getByText('确认关联').click()
+            await page.getByText('解除关联').waitFor()
+        }
+        const panelReady = client.waitForEvent('window')
+        await page.keyboard.press('Control+m')
+        const panel = await panelReady
+        panel.setDefaultTimeout(10000)
+        await panel.getByText('MADK · 本机').waitFor()
+        assert.equal(
+            await panel.evaluate(async () => {
+                try {
+                    await window.madk.refresh()
+                    return false
+                } catch {
+                    return true
+                }
+            }),
+            true,
+        )
+        assert.equal(
+            await panel.evaluate(async () => {
+                const s = await window.madk.status()
+                return !('workspace' in s) && !('task' in s) && s.display.panel
+            }),
+            true,
+        )
+        if (live) {
+            const pool = panel.getByLabel('查看池 1 的任务')
+            await pool.focus()
+            await panel.getByText('最近观测').waitFor()
+            const observation = await panel.evaluate(
+                async () => (await window.madk.status()).cards[0].windows[0].observedAt,
+            )
+            assert.equal(observation, before[0])
+            await pool.click()
+            await page.getByText('解除关联').waitFor()
+        } else await panel.screenshot({ path: 'test-results/mini-idle.png', scale: 'css' })
+        await page.getByText('监控设置').click()
+        await page.getByText('浮窗隐私').click()
+        await panel.getByText('已隐藏额度信息').waitFor()
+        assert.equal(await panel.evaluate(async () => (await window.madk.status()).cards.length), 0)
+        await page.getByText('浮窗隐私').click()
+        await page.getByText('左侧贴边').click()
+        await panel.waitForFunction(
+            async () => (await window.madk.status()).display.mode === 'left',
+        )
+        await panel.evaluate(() => window.madk.display('expand', true))
+        await panel.getByLabel('固定展开').waitFor()
+        await panel.keyboard.press('Escape')
+        await page.waitForFunction(
+            async () => (await window.madk.status()).display.mode === 'hidden',
+        )
+        await page.getByText('收起', { exact: true }).click()
+        const after = await page.evaluate(async () => {
+            const s = await window.madk.status()
+            return [s.observedAt, s.scheduled, s.history?.length]
+        })
+        assert.deepEqual(after, before)
+        if (live) await page.getByText('解除关联').click()
         await page.getByText('脱敏诊断', { exact: true }).click()
         await page.getByText('诊断已保存。').waitFor()
         const data = JSON.parse(await readFile(report, 'utf8'))
@@ -109,7 +176,11 @@ async function run() {
         await page.getByText('保存失败。', { exact: false }).waitFor()
         assert.deepEqual(JSON.parse(await readFile(report, 'utf8')), data)
         const closed = page.waitForEvent('close')
-        await client.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+        await client.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()
+                .find((win) => win.isVisible())
+                .close(),
+        )
         await closed
         const reopened = client.waitForEvent('window', { timeout: 30000 })
         const second = spawn(executablePath, args, { windowsHide: true, stdio: 'ignore' })
@@ -117,7 +188,13 @@ async function run() {
         page = await reopened
         await page.getByText(live ? '已读取' : '连接本机 Codex').waitFor()
         assert.equal(await secondExit, 0)
-        assert.equal(client.windows().length, 1)
+        assert.equal(
+            await client.evaluate(
+                ({ BrowserWindow }) =>
+                    BrowserWindow.getAllWindows().filter((win) => win.isVisible()).length,
+            ),
+            1,
+        )
         if (live) {
             const active = await collectors()
             assert.equal(active.length, 1)
