@@ -16,6 +16,7 @@
 · [观测覆盖与离线风险回测](docs/v3-desktop/D07.zh-CN.md)
 · [Leader 只读候选比较](docs/v3-desktop/D08.zh-CN.md)
 · [核对停工和跨设备接手](docs/v3-desktop/D09.zh-CN.md)
+· [无界面采集与平台支持](docs/v3-desktop/D10.zh-CN.md)
 
 **MADK** is a GitHub-centered collaboration protocol and reference toolkit for coordinating multiple AI coding agents across projects, accounts, models, and platforms.
 
