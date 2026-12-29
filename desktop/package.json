@@ -14,12 +14,14 @@
     "test": "node --test test/*.test.cjs",
     "test:desktop": "npm run build && node test/desktop.cjs",
     "test:storage": "electron test/storage.cjs",
-    "package:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+    "package:win": "npm run build && electron-builder --win nsis --x64 --publish never && node tools/notices.cjs"
   },
   "devDependencies": {
+    "@electron/asar": "3.2.18",
     "@playwright/test": "^1.66.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "7zip-bin": "5.2.0",
     "electron": "42.11.18",
     "electron-builder": "26.0.12",
     "lucide-react": "^1.91.0",
@@ -34,6 +36,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "./tools/notices.cjs",
     "files": [
       "dist/**",
       "host/**",
