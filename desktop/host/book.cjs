@@ -1,35 +1,13 @@
 // Host-only identity decisions. A candidate match never binds a new instance.
 const { randomBytes, createHmac } = require('node:crypto')
-const fs = require('node:fs')
+const { openArchive } = require('./recovery.cjs')
 const { record, project, lifetime } = require('./windows.cjs')
-const { check } = require('./validation.cjs')
 const { source } = require('./observer.cjs')
 const { summarize } = require('./risk.cjs')
 const empty = () => ({ version: 2, salt: randomBytes(32).toString('hex'), pools: [], bindings: [] })
 
 function archive(path, storage, previous) {
-    // An unreadable store is left intact. Never fall back to writing plaintext.
-    if (!storage.isEncryptionAvailable()) throw Error('Storage unavailable')
-    let value = empty()
-    const input = fs.existsSync(path) ? path : previous
-    if (input && fs.existsSync(input)) {
-        value = JSON.parse(storage.decryptString(fs.readFileSync(input)))
-        check(value)
-        value.version = 2
-    }
-    return {
-        value,
-        save(next) {
-            check(next)
-            const temp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
-            fs.writeFileSync(temp, storage.encryptString(JSON.stringify(next)), {
-                flag: 'wx',
-                mode: 0o600,
-                flush: true,
-            })
-            fs.renameSync(temp, path)
-        },
-    }
+    return openArchive(path, storage, previous, empty)
 }
 
 function createBook(storage, now = Date.now) {

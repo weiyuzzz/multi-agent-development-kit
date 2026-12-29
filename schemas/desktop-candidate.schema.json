@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local candidate review v1",
+  "type": "object",
+  "required": [
+    "version",
+    "candidate",
+    "artifact",
+    "platform",
+    "checks",
+    "cold_start_ms",
+    "open_panel_ms",
+    "local_update_ms",
+    "lan_update_ms",
+    "hidden_seconds",
+    "cpu_percent",
+    "private_mb",
+    "soak_seconds"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "candidate": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "artifact": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "platform": {
+      "enum": [
+        "win32",
+        "linux",
+        "darwin"
+      ]
+    },
+    "checks": {
+      "type": "object",
+      "required": [
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "D08",
+        "D09",
+        "D10",
+        "D11",
+        "signature",
+        "licenses",
+        "regression",
+        "clean_install",
+        "upgrade",
+        "interrupted_migration",
+        "disk_full",
+        "projection_damage",
+        "rollback",
+        "ui_restart",
+        "multiple_instances",
+        "two_devices",
+        "offline_recovery",
+        "sleep_resume",
+        "hub_reconnect",
+        "role_isolation",
+        "pause",
+        "ambiguous_write",
+        "no_duplicate_assignment",
+        "no_implicit_release",
+        "no_evidence_loss",
+        "memory_stability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "D01": {
+          "$ref": "#/$defs/check"
+        },
+        "D02": {
+          "$ref": "#/$defs/check"
+        },
+        "D03": {
+          "$ref": "#/$defs/check"
+        },
+        "D04": {
+          "$ref": "#/$defs/check"
+        },
+        "D05": {
+          "$ref": "#/$defs/check"
+        },
+        "D06": {
+          "$ref": "#/$defs/check"
+        },
+        "D07": {
+          "$ref": "#/$defs/check"
+        },
+        "D08": {
+          "$ref": "#/$defs/check"
+        },
+        "D09": {
+          "$ref": "#/$defs/check"
+        },
+        "D10": {
+          "$ref": "#/$defs/check"
+        },
+        "D11": {
+          "$ref": "#/$defs/check"
+        },
+        "signature": {
+          "$ref": "#/$defs/check"
+        },
+        "licenses": {
+          "$ref": "#/$defs/check"
+        },
+        "regression": {
+          "$ref": "#/$defs/check"
+        },
+        "clean_install": {
+          "$ref": "#/$defs/check"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/check"
+        },
+        "interrupted_migration": {
+          "$ref": "#/$defs/check"
+        },
+        "disk_full": {
+          "$ref": "#/$defs/check"
+        },
+        "projection_damage": {
+          "$ref": "#/$defs/check"
+        },
+        "rollback": {
+          "$ref": "#/$defs/check"
+        },
+        "ui_restart": {
+          "$ref": "#/$defs/check"
+        },
+        "multiple_instances": {
+          "$ref": "#/$defs/check"
+        },
+        "two_devices": {
+          "$ref": "#/$defs/check"
+        },
+        "offline_recovery": {
+          "$ref": "#/$defs/check"
+        },
+        "sleep_resume": {
+          "$ref": "#/$defs/check"
+        },
+        "hub_reconnect": {
+          "$ref": "#/$defs/check"
+        },
+        "role_isolation": {
+          "$ref": "#/$defs/check"
+        },
+        "pause": {
+          "$ref": "#/$defs/check"
+        },
+        "ambiguous_write": {
+          "$ref": "#/$defs/check"
+        },
+        "no_duplicate_assignment": {
+          "$ref": "#/$defs/check"
+        },
+        "no_implicit_release": {
+          "$ref": "#/$defs/check"
+        },
+        "no_evidence_loss": {
+          "$ref": "#/$defs/check"
+        },
+        "memory_stability": {
+          "$ref": "#/$defs/check"
+        }
+      }
+    },
+    "cold_start_ms": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "open_panel_ms": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "local_update_ms": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "lan_update_ms": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "hidden_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cpu_percent": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "private_mb": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "soak_seconds": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "check": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "candidate",
+            "artifact",
+            "platform",
+            "passed",
+            "evidence"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "artifact": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "platform": {
+              "enum": [
+                "win32",
+                "linux",
+                "darwin"
+              ]
+            },
+            "passed": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,96}$"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

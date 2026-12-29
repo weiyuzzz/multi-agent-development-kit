@@ -345,6 +345,26 @@ function icon() {
     const pixels = require('./icon.cjs')(32)
     return nativeImage.createFromBitmap(pixels, { width: 32, height: 32 })
 }
+async function restoreObservations() {
+    const answer = await dialog.showMessageBox({
+        type: 'question',
+        message: '恢复上一版加密观测记录？',
+        detail: '请先断开全部实例，并单独保留原文件。只在当前文件不存在时恢复，不会更改 Worker 或远端任务。',
+        buttons: ['取消', '恢复本地副本'],
+        defaultId: 0,
+        cancelId: 0,
+    })
+    if (answer.response !== 1) return
+    try {
+        if (service || busy || quitting) throw Error('In use')
+        const file = join(app.getPath('userData'), 'observations.v2.bin')
+        require('./recovery.cjs').recover(file, safeStorage)
+    } catch {
+        dialog.showErrorBox('未恢复', '请检查实例已断开、原文件已另存、备份可读且磁盘空间充足。')
+        return
+    }
+    await dialog.showMessageBox({ message: '已恢复本地副本。请重新选择并核对实例。' })
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
     app.on('second-instance', () => {
@@ -385,6 +405,7 @@ else {
                 { label: '隐藏浮窗', click: () => glance.show('hidden') },
                 { label: '切换勿扰', click: () => glance.toggle({ name: 'quiet' }, false) },
                 { label: '断开全部实例', click: stop },
+                { label: '恢复上一版观测记录…', click: restoreObservations },
                 { type: 'separator' },
                 { label: '退出监控', click: () => app.quit() },
         ]
