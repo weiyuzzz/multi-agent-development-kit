@@ -84,6 +84,8 @@ function summarize(history, item) {
 function evaluate(events, cutoff) {
     if (!Number.isSafeInteger(cutoff)) throw Error('Evaluation cutoff required')
     const groups = new Map()
+    const observations = new Map()
+    const conflicts = new Set()
     for (const row of events) {
         const { observedAt, receivedAt, reset, remaining, minutes, pool } = row
         if (
@@ -102,6 +104,15 @@ function evaluate(events, cutoff) {
         )
             throw Error('Invalid replay event')
         const key = [pool, minutes, reset].join('/')
+        // Check the whole period before scoring. A conflicting report can arrive
+        // after the first zero, or put the same observation into another period.
+        const slot = [pool, minutes, observedAt].join('/')
+        const first = observations.get(slot)
+        if (!first) observations.set(slot, { key, remaining })
+        else if (first.key !== key || first.remaining !== remaining) {
+            conflicts.add(first.key)
+            conflicts.add(key)
+        }
         if (!groups.has(key)) groups.set(key, [])
         groups.get(key).push(row)
     }
@@ -119,14 +130,23 @@ function evaluate(events, cutoff) {
         excluded = 0
     const fixed = counter(),
         adaptive = counter()
-    for (const rows of groups.values()) {
-        rows.sort((a, b) => a.receivedAt - b.receivedAt || a.observedAt - b.observedAt)
+    for (const [key, rows] of groups) {
         // Whole periods only. Never leak a crossing in the training period into evaluation.
         if (rows.some((r) => r.receivedAt < cutoff || r.observedAt < cutoff)) continue
         if (rows.some((r) => r.intervention)) {
             interventions++
             continue
         }
+        if (conflicts.has(key)) {
+            excluded++
+            continue
+        }
+        // Keep the first arrival, using the shorter validity when arrivals tie.
+        rows.sort((a, b) =>
+            a.receivedAt - b.receivedAt ||
+            a.observedAt - b.observedAt ||
+            (a.intervalMs ?? 180000) - (b.intervalMs ?? 180000),
+        )
         const prefix = []
         let crossing = null,
             rule = null,
@@ -134,11 +154,7 @@ function evaluate(events, cutoff) {
             bad = false
         for (const r of rows) {
             const last = prefix.at(-1)
-            if (last && last.observedAt > r.observedAt) continue
-            if (last && last.observedAt === r.observedAt) {
-                if (last.remaining !== r.remaining) bad = true
-                continue
-            }
+            if (last && last.observedAt >= r.observedAt) continue
             if (
                 r.receivedAt >= r.reset * 1000 ||
                 r.receivedAt - r.observedAt >= (r.intervalMs || 180000) + minute
