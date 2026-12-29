@@ -37,6 +37,7 @@ def add_commands(commands):
         if name == "cycle":
             p.add_argument("--heartbeat-dir", required=True, type=Path)
             p.add_argument("--quota-snapshot", required=True, type=Path)
+            p.add_argument("--compare-advice", type=Path, help="Private read-only evidence file")
             p.add_argument("--rounds", type=int, default=1, help="0 for continuous polling")
             p.add_argument("--interval", type=int, default=120)
             p.add_argument(
@@ -107,7 +108,7 @@ def _latest(events):
     return {e["payload"]["issue_ref"]: e for e in events if e["event_type"] == "assignment.created"}
 
 
-def _select(adapter, config, registry, events, args):
+def _select(adapter, config, registry, events, args, *, rows=None):
     """Recover incomplete writes before selecting new work. No local cursor is authoritative."""
     policies = config["policies"]
     spec = policies["lifecycle"]
@@ -154,7 +155,8 @@ def _select(adapter, config, registry, events, args):
         return None, {"status": "awaiting_review", "assignments": pending}
     if stopping:
         return None, {"status": "awaiting_stop_confirmation", "assignments": stopping}
-    rows = _workers(config, registry, events, args)
+    if rows is None:
+        rows = _workers(config, registry, events, args)
     # Unmanaged tasks must not consume matching capacity.
     from copy import deepcopy
 
@@ -205,6 +207,12 @@ def _branch(adapter, packet, check):
 def cycle(adapter, credential, args):
     from .worker_host.supervised import _safe
 
+    advice = getattr(args, "compare_advice", None)
+    if advice is not None:
+        require(
+            not (args.apply or args.approve_assignment or args.codex_goal),
+            "comparison is read-only",
+        )
     config, registry, events, revision = _snapshot(adapter, credential, args)
     policies = config["policies"]
     mode = policies["lifecycle"]["mode"]
@@ -214,6 +222,17 @@ def cycle(adapter, credential, args):
         # Detect unsupported writeback formats before the first live dispatch.
         _config_file(adapter, revision, config)
     mapping = sync(args.planning, policies, write=args.apply)
+    if advice is not None:
+        from .leader_advice import compare, read_evidence
+
+        evidence = read_evidence(advice)
+        rows = _workers(config, registry, events, args)
+        packet, state = _select(adapter, config, registry, events, args, rows=rows)
+        require(_head(adapter) == revision, "project moved during comparison")
+        return compare(
+            config, registry, events, revision, rows, packet, state,
+            mapping["disagreement"], evidence, int(time.time()),
+        )
     packet, result = _select(adapter, config, registry, events, args)
     result.update(
         revision=revision,
@@ -508,6 +527,10 @@ def decide(adapter, credential, args):
 
 
 def run(adapter, credential, args):
+    if getattr(args, "compare_advice", None) is not None:
+        require(args.action == "cycle" and args.rounds == 1, "single comparison required")
+        print(json.dumps(cycle(adapter, credential, args)))
+        return 0
     args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     store = StateStore(args.state_dir)
     if args.action == "decide":
