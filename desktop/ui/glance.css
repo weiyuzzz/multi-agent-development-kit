@@ -1,0 +1,126 @@
+.dock,
+.glance {
+    background: #0b111b;
+    height: 100vh;
+    overflow: auto;
+    padding: 14px;
+    font-variant-numeric: tabular-nums;
+}
+.dock {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 4px;
+}
+.dock button,
+.bar button {
+    border: 0;
+    padding: 8px;
+    background: #162538;
+    color: var(--accent);
+}
+.dock button {
+    flex-direction: column;
+    width: 100%;
+    gap: 3px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    align-items: center;
+}
+.dock button:first-child {
+    font-weight: 800;
+    background: var(--accent);
+    color: #122338;
+}
+.dock button b {
+    font-size: 16px;
+}
+.dock small,
+.glance small {
+    margin: 0;
+    font-size: 11px;
+}
+.dock .risk,
+.glance .risk {
+    color: #ffbc65;
+    --accent: #ffbc65;
+}
+.bar {
+    margin-bottom: 14px;
+}
+.bar b {
+    flex: 1;
+    line-height: 32px;
+    letter-spacing: 0.08em;
+}
+.drag {
+    -webkit-app-region: drag;
+}
+.options {
+    flex-wrap: wrap;
+    margin: 16px 0;
+}
+.options [aria-pressed='true'],
+.bar [aria-pressed='true'] {
+    color: #a8f9e8;
+    background: #19414b;
+}
+.glancePool {
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+    margin: 10px 0;
+}
+.glancePool button {
+    width: 100%;
+    display: block;
+    border: none;
+    padding: 14px;
+    background: transparent;
+}
+.meter {
+    display: grid;
+    grid-template-columns: 40px auto 1fr 60px;
+    gap: 10px;
+    align-items: center;
+    color: var(--accent);
+    text-align: left;
+    margin-top: 6px;
+}
+.meter strong {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+}
+.meter progress {
+    margin: 0;
+    height: 5px;
+}
+.glance time {
+    font-size: 12px;
+    color: var(--muted);
+}
+.samples {
+    padding: 12px;
+    border-top: 1px solid var(--edge);
+    font-size: 12px;
+}
+.samples .line {
+    padding-top: 4px;
+}
+.alias button {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+@media (max-width: 700px) {
+    header > span {
+        display: none;
+    }
+}
+@media (forced-colors: active) {
+    .meter,
+    .glancePool button,
+    .dock button {
+        border: 1px solid ButtonText;
+    }
+}

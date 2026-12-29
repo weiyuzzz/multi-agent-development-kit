@@ -155,8 +155,8 @@ function createBook(storage, now = Date.now) {
         instances.delete(id)
         if (current === id) current = instances.keys().next().value
     }
-    function view() {
-        const slot = instances.get(current)
+    function view(id = current) {
+        const slot = instances.get(id)
         if (!slot) return { status: 'idle', instances: [] }
         const { status, workspace, plan, observedAt, next, scheduled } = slot.sample
         const pool = lookup(slot.pool)
@@ -177,7 +177,7 @@ function createBook(storage, now = Date.now) {
             observedAt,
             next,
             scheduled,
-            focus: current,
+            focus: id,
             identity: identities.get(slot.sample.fingerprint),
             pool: slot.pool,
             note: pool?.note,
@@ -188,6 +188,9 @@ function createBook(storage, now = Date.now) {
             history: pool?.history.slice(-40).reverse() || [],
         }
     }
-    return { key, add, focus, observe, bind, note, remove, view }
+    function rows() {
+        return Array.from(instances.keys(), view)
+    }
+    return { key, add, focus, observe, bind, note, remove, view, rows }
 }
 module.exports = { empty, archive, createBook }
