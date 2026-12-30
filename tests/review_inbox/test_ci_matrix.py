@@ -142,6 +142,8 @@ def test_workflow_contract():
     assert headless[1]["run"] == (
         "node --test desktop/test/headless-cli.test.cjs desktop/test/headless.test.cjs"
     )
+    disk, = [step for step in steps if step.get("run") == "bash desktop/test/archive-full.sh"]
+    assert disk["if"] == "matrix.headless && runner.os == 'Linux'"
     for name in ("desktop", "workbench"):
         assert not (directory / f"workflows/{name}.yml").exists()
         action = yaml.load(
