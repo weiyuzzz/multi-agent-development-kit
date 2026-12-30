@@ -1,6 +1,7 @@
 import { Workspace, type Access } from "./Workspace";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, LogOut, ShieldCheck, RefreshCw } from "lucide-react";
+import { watchAccess } from "./watchAccess";
 import "./login.css";
 
 interface Identity {
@@ -24,6 +25,7 @@ function post(path: string, csrf?: string) {
 export function WebLogin() {
     const [user, setUser] = useState<Identity | null>(null);
     const [scope, setScope] = useState<Access>();
+    const [suspended, setSuspended] = useState(false);
     const [busy, setBusy] = useState(true);
     const [message, setMessage] = useState("");
     const [retry, setRetry] = useState(0);
@@ -34,6 +36,7 @@ export function WebLogin() {
         async function load() {
             setBusy(true);
             setOffline(false);
+            setSuspended(false);
             setUser(null);
             setScope(undefined);
             setMessage("");
@@ -87,58 +90,11 @@ export function WebLogin() {
     }, [retry]);
     useEffect(() => {
         if (!user) return;
-        const controller = new AbortController();
-        let granted = false;
-        let timer: number;
-        const check = async () => {
-            try {
-                const result = await fetch("/api/access", {
-                    cache: "no-store",
-                    redirect: "error",
-                    signal: controller.signal,
-                });
-                if (controller.signal.aborted) return;
-                if (
-                    result.status === 401 ||
-                    (granted && result.status === 403)
-                ) {
-                    setScope(undefined);
-                    setUser(null);
-                    setMessage("会话已到期或授权已变化，请重新登录。");
-                    return;
-                }
-                granted ||= result.ok;
-                const access = result.ok ? await result.json() : null;
-                if (!controller.signal.aborted) {
-                    const allowed =
-                        (access?.role === "admin" &&
-                            access.accountAdmin === true) ||
-                        (access?.role === "leader" &&
-                            access.usageEnabled === true) ||
-                        (access?.role === "worker" &&
-                            access.workspaceEnabled === true);
-                    setScope(
-                        allowed
-                            ? {
-                                  role: access.role,
-                                  projects: access.projects ?? [],
-                              }
-                            : undefined,
-                    );
-                }
-            } catch {
-                if (!controller.signal.aborted) {
-                    setScope(undefined);
-                }
-            }
-            if (!controller.signal.aborted)
-                timer = window.setTimeout(check, 30000);
-        };
-        void check();
-        return () => {
-            controller.abort();
-            clearTimeout(timer);
-        };
+        return watchAccess(user.csrf, setScope, setSuspended, () => {
+            setScope(undefined);
+            setUser(null);
+            setMessage("会话已到期或授权已变化，请刷新页面核对当前登录。");
+        });
     }, [user]);
     async function change() {
         if (offline) {
@@ -173,18 +129,23 @@ export function WebLogin() {
     }
     if (user && scope)
         return (
-            <Workspace
-                key={JSON.stringify([
-                    scope.role,
-                    scope.projects.map((p) => p.id),
-                ])}
-                access={scope}
-                name={user.name}
-                csrf={user.csrf}
-                leaving={busy}
-                logout={change}
-                error={message}
-            />
+            <>
+                {suspended && <p role="status">正在复核工作台权限…</p>}
+                <div hidden={suspended} inert={suspended}>
+                    <Workspace
+                        key={JSON.stringify([
+                            scope.role,
+                            scope.projects.map((p) => p.id),
+                        ])}
+                        access={scope}
+                        name={user.name}
+                        csrf={user.csrf}
+                        leaving={busy}
+                        logout={change}
+                        error={message}
+                    />
+                </div>
+            </>
         );
     return (
         <div className="web-login">
@@ -211,7 +172,7 @@ export function WebLogin() {
                     <>
                         <strong>{user.name}</strong>
                         <p>
-                            已验证本人身份。当前仅可查看个人登录状态，尚未开放项目和管理权限。
+                            已验证本人身份。暂未确认工作台权限，当前仅显示登录状态。页面会自动复查。
                         </p>
                     </>
                 ) : (

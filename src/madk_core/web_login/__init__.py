@@ -216,6 +216,16 @@ def create_app(
             item = sessions.get(key)
             if not item:
                 abort(401)
+            # A second tab can replace the shared cookie after logout and login.
+            # Reject only the stale page, leaving the new session untouched.
+            if (
+                request.endpoint == "access"
+                and "X-MADK-CSRF" in request.headers
+                and not secrets.compare_digest(
+                    request.headers["X-MADK-CSRF"].encode(), csrf(key).encode()
+                )
+            ):
+                abort(401)
             g.actor = item.actor
             grant = resolve(policy, item.subject)
             if item.revision is None:

@@ -92,3 +92,37 @@ def test_policy_version(tmp_path, version):
     else:
         with pytest.raises(ValueError):
             policy.resolve("subject")
+
+
+def test_access_poll_bound_to_original_login_without_ending_new_session(tmp_path):
+    client, _, _ = setup(tmp_path)
+    original = client.get("/auth/session").json["csrf"]
+    headers = {"X-MADK-CSRF": original}
+    assert client.get("/api/access", headers=headers).status_code == 200
+
+    assert (
+        client.post("/auth/logout", json={}, headers={**headers, "Origin": ORIGIN}).status_code
+        == 200
+    )
+    login = client.post("/auth/login", json={}, headers={"Origin": ORIGIN})
+    assert client.get(login.json["location"]).location == "/login"
+    current = client.get("/auth/session").json["csrf"]
+    assert current != original
+    stale = client.get("/api/access", headers=headers)
+    assert stale.status_code == 401
+    assert stale.headers["Cache-Control"] == "no-store"
+    assert original.encode() not in stale.data and current.encode() not in stale.data
+    assert client.get("/auth/session").json["csrf"] == current
+    fresh = client.get("/api/access", headers={"X-MADK-CSRF": current})
+    assert fresh.json == client.get("/api/access").json
+    assert fresh.status_code == 200
+
+
+def test_access_poll_does_not_extend_idle_session(tmp_path):
+    now = [0]
+    client, _, _ = setup(tmp_path, clock=lambda: now[0])
+    headers = {"X-MADK-CSRF": client.get("/auth/session").json["csrf"]}
+    now[0] = 899
+    assert client.get("/api/access", headers=headers).status_code == 200
+    now[0] = 900
+    assert client.get("/api/access", headers=headers).status_code == 401
