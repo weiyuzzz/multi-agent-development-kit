@@ -20,6 +20,7 @@ const { diagnostics } = require('./monitor.cjs')
 const { legacySummary } = require('./windows.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
+const { fitWorkbench } = require('./work-area.cjs')
 const { createHub, endpoint } = require('./hub.cjs')
 const { reviewer, launchOptions } = require('./transfer.cjs')
 const transferConfig = launchOptions(process.env)
@@ -109,8 +110,6 @@ function open() {
             icon: join(__dirname, '..', 'dist', 'madk.ico'),
             width: 1180,
             height: 760,
-            minWidth: 640,
-            minHeight: 560,
             show: false,
             backgroundColor: '#0b111b',
             autoHideMenuBar: Boolean(tray),
@@ -135,7 +134,20 @@ function open() {
             window = undefined
             if (!tray && !quitting && process.platform !== 'darwin') app.quit()
         })
+        const owner = window
+        let displayId
+        function fit() {
+            if (owner.isDestroyed()) return
+            displayId = screen.getDisplayMatching(owner.getBounds()).id
+            fitWorkbench(owner, screen)
+        }
+        owner.on('moved', () => {
+            if (screen.getDisplayMatching(owner.getBounds()).id !== displayId) fit()
+        })
+        owner.on('restore', fit)
+        owner.on('unmaximize', fit)
         window.once('ready-to-show', () => {
+            fit()
             updateMaterial(glass)
             window?.show()
             setImmediate(() => {
@@ -151,6 +163,7 @@ function open() {
         return
     }
     if (window.isMinimized()) window.restore()
+    fitWorkbench(window, screen)
     window.show()
     window.focus()
 }

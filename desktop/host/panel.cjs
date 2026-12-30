@@ -1,6 +1,7 @@
 const { BrowserWindow, screen, powerMonitor, Notification, shell } = require('electron')
 const { join } = require('node:path')
-const { issue, panels, alertQueue, layout, clamp, tooltip } = require('./glance.cjs')
+const { issue, panels, alertQueue, layout, tooltip } = require('./glance.cjs')
+const { fitWorkbench, positionPanel } = require('./work-area.cjs')
 
 function createPanel({ file, tray, main, open, focus, publish }) {
     let panel,
@@ -38,14 +39,10 @@ function createPanel({ file, tray, main, open, focus, publish }) {
     function position() {
         if (!panel || panel.isDestroyed() || mode === 'hidden') return
         const area = screen.getDisplayMatching(panel.getBounds()).workArea
-        panel.setBounds(layout(area, mode, expanded, cards.length, previous), false)
+        positionPanel(panel, layout(area, mode, expanded, cards.length, previous), area)
     }
     function recover() {
-        const win = main()
-        if (win && !win.isDestroyed() && !win.isMaximized() && !win.isMinimized()) {
-            const rect = win.getBounds()
-            win.setBounds(clamp(rect, screen.getDisplayMatching(rect).workArea))
-        }
+        fitWorkbench(main(), screen)
         position()
         publish()
     }
