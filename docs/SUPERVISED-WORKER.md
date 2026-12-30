@@ -10,6 +10,14 @@
 
 执行后根据 checklist_path 核对每项证据，只改 passes。若已进入 DELIVER 提示且仍有未勾选项，先用 Ctrl+C 退出，核验并保存后单独运行 deliver 重新预览和确认。测试失败、清单不完整或确认后清单变化都会阻止交付。Leader 按[四项检查](CORE-PROTOCOL.md#start-and-release-checks)复核后再明确确认释放。
 
+### 检查交付测试环境
+
+派单要求 `pytest -q` 或 `python -m pytest -q` 时，Worker 用运行 MADK 的 Python 检查能否找到 pytest。确认新执行后先检查，再启动工作区和模型。确认交付后再查一次。配对与自动模式沿用同一检查。检查不导入业务代码，不使用工作目录或 PYTHONPATH 里的同名文件，也不安装依赖。它只确认模块存在，交付仍须实际运行测试。
+
+收到 `Missing pytest` 时，在运行 Worker 的虚拟环境中，从 MADK 仓库根目录运行 `python -m pip install ".[device,dev]"`，再用 `python -m pytest --version` 核对。若提示 `Cannot check pytest`，先检查该解释器能否启动并在 10 秒内响应。沿用原认领重试受阻阶段。已有执行回执时只重试交付，不重发任务或重新运行开发。每次重试仍须通过原有授权检查。
+
+只读预览、仅用 unittest 的派单、既有 Goal 重连和补回执行回执都不启动此检查。重连后需要交付时仍检查。
+
 ## Windows Worker（PowerShell）
 
 ```powershell
