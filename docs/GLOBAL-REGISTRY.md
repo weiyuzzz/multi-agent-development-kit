@@ -146,7 +146,7 @@ authority. Do not assign the whole counter to the current task.
 ## Sync quota summaries to the management repository
 
 Export one read-only summary per account into a checkout of the management
-repository, then commit `.madk/quota/` through the normal review flow:
+repository, then commit only `.madk/quota/<account_id>.json` files through the normal review flow:
 
 ```sh
 python -m madk_core.global_registry "$root" export-quota path/to/project/.madk/quota
@@ -159,13 +159,26 @@ a no-op, and same-time disagreement is recorded as `conflict`. Summaries carry
 no source free text or Session IDs. This is a manual sync step; nothing is
 pushed automatically.
 
-Use one writer per local snapshot directory. The Python exporter compares
+Use one manual exporter per local snapshot directory. The Python exporter compares
 observation and reset times as UTC instants, including fractional seconds.
 For sequential exports, conflicting values, confidence or reset times at
 the same instant suppress the percentage until a newer observation arrives.
 Replaying the same reading cannot restore an expired snapshot. The reader
 checks the observation and reset times again without rewriting the file.
 Future observations, incomplete readings and expired windows require review.
+
+Workers sharing a local automation manifest can probe in parallel. A process
+lock (`.madk-worker-quota.lock` beside the manifest) serializes the local
+compare, write and read-back before the heartbeat. The OS releases the lock
+on exit. Leave the lock file in place. A rejected older reading or failed
+replacement stops that probe and the coordinator must recheck before dispatch.
+Keep manual exports and older Workers out of this runtime directory.
+
+The Python writer flushes a temporary file next to the target and replaces
+the JSON file in one step. A stopped process may leave a `.tmp` file,
+ignored by readers. Keep it local and remove it only after writers stop.
+This protects one local filesystem. Separate checkouts still need Git
+reconciliation and review.
 
 The Worker now writes the existing 1.0 confidence value `reported` for
 App Server percentages. The Python reader also accepts the former `high`

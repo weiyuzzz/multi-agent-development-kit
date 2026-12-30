@@ -10,6 +10,7 @@ from .codex_session.goals import GoalHeld
 from .codex_session.launch import _verify_claim
 from .codex_session.transport import connect
 from .dispatch_watch import _digest
+from .event_store import _process_lock
 from .leader_transfer import verify_takeover
 from .lifecycle import packet_for
 from .overview.heartbeat import report_path
@@ -44,7 +45,13 @@ def probe(args, project, account):
         "observation_id": args.device + str(time.time_ns()),
     }
     summaries = build_quota_summaries([reading], [account])
-    write_quota_summaries(args.quota_snapshot, summaries)
+    # Device host locks are independent, but aliases share the manifest's quota directory.
+    lock = args.quota_snapshot.parent / ".madk-worker-quota.lock"
+    if lock.is_symlink() or (lock.exists() and (not lock.is_file() or lock.stat().st_nlink != 1)):
+        raise ValueError("Invalid Worker quota lock")
+    with _process_lock(lock):
+        write_quota_summaries(args.quota_snapshot, summaries)
+        snapshot = read_quota_summaries(args.quota_snapshot, account_id=account)[account]
     beat = report_path(args.heartbeat_dir, project, args.device)
     temp = beat.with_suffix(f".{os.getpid()}.tmp")
     worker._save_once(
@@ -60,7 +67,6 @@ def probe(args, project, account):
         },
     )
     os.replace(temp, beat)
-    snapshot = read_quota_summaries(args.quota_snapshot, account_id=account)[account]
     remaining = snapshot["remaining_percent"]
     display = snapshot["state"] if remaining is None else f"{remaining} %"
     print(args.device, "online", display, flush=True)
