@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from . import leader_host, merge_gate, worker
 from .github_adapter import GitHubProjectAdapter
-from .lifecycle import digest
+from .lifecycle import digest, revision_source
 from .merge_preview import candidate
 from .planning import require
 from .worker_host import supervised
@@ -79,6 +79,21 @@ def decide(adapter, secret, args, config, record):
     require(not status["disagreement"], "GSD changed after review")
 
 
+def _prior_feedback(config, packet, path):
+    prior = revision_source(config, packet)
+    if not prior:
+        return None
+    record = supervised._read(path.with_name(prior + ".json"))
+    require(
+        record["assignment_id"] == prior
+        and record["issue_ref"] == packet["issue_ref"]
+        and record["passed"] is False
+        and record["feedback"] == config["policies"]["lifecycle"]["feedback"][prior],
+        "Rework feedback changed",
+    )
+    return record["feedback"]
+
+
 def examine(adapter, secret, args, config, event, revision, released):
     key, data = event["aggregate_id"], event["payload"]
     name = event["actor_id"]
@@ -136,9 +151,9 @@ def examine(adapter, secret, args, config, event, revision, released):
         evidence["checks"] = [
             {k: c[k] for k in ("id", "status", "conclusion")} for c in checks["check_runs"]
         ]
-        prior = supervised._read(folder / "packet.json").get("rework_of")
+        prior = _prior_feedback(config, supervised._read(folder / "packet.json"), path)
         if prior:
-            evidence["prior"] = supervised._read(path.with_name(prior + ".json"))["feedback"]
+            evidence["prior"] = prior
         verdict = (
             evaluate(args, folder, gate, evidence)
             if gate["ci"] == "success"
