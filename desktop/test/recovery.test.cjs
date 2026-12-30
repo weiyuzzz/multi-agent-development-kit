@@ -63,6 +63,37 @@ test('Interrupted migration and disk full preserve the last complete archive', (
     assert.equal(fs.readFileSync(prior, 'utf8'), raw)
 })
 
+test('short current, legacy and backup files never reach native decryption', () => {
+    const path = file()
+    const prior = path + '.v1'
+    const backup = path + '.previous'
+    let reads = 0
+    const monitored = {
+        ...storage,
+        decryptString(bytes) {
+            reads++
+            return storage.decryptString(bytes)
+        },
+    }
+    for (const size of [0, 9, 63]) {
+        const short = Buffer.alloc(size)
+        fs.writeFileSync(prior, short)
+        assert.throws(() => archive(path, monitored, prior), /Truncated/)
+        assert.deepEqual(fs.readFileSync(prior), short)
+        fs.writeFileSync(backup, short)
+        assert.throws(() => recover(path, monitored), /Truncated/)
+        assert.deepEqual(fs.readFileSync(backup), short)
+        assert.equal(fs.existsSync(path), false)
+        fs.writeFileSync(path, short)
+        assert.throws(() => archive(path, monitored, prior), /Truncated/)
+        assert.throws(() => recover(path, monitored))
+        assert.deepEqual(fs.readFileSync(path), short)
+        fs.unlinkSync(path)
+        fs.unlinkSync(backup)
+    }
+    assert.equal(reads, 0)
+})
+
 test('Damaged backup cannot create a current projection', () => {
     const path = file()
     fs.writeFileSync(path + '.previous', 'invalid')

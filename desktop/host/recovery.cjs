@@ -13,6 +13,9 @@ function read(path) {
 function decode(bytes, storage) {
     if (!storage.isEncryptionAvailable() ||
         storage.getSelectedStorageBackend?.() === 'basic_text') throw Error('Private storage required')
+    // Both archive versions contain a 64-character salt alone. A truncated
+    // native storage record can terminate Electron before JS can catch an error.
+    if (bytes.length < 64) throw Error('Truncated observation archive')
     const value = JSON.parse(storage.decryptString(bytes))
     check(value)
     return value
