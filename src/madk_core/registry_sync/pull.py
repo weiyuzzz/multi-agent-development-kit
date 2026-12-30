@@ -82,7 +82,11 @@ def sweep(sync: RegistrySync, client, owner, sources):
             if len(events) < max(previous["cursor"], previous["head_revision"] or 0):
                 raise ValueError("Shortened history")
             job = sync.enqueue(
-                project, enumerate(events, 1), through_revision=len(events), synced_at=utc_now()
+                project,
+                enumerate(events, 1),
+                through_revision=len(events),
+                synced_at=utc_now(),
+                repository_id=repo_id,
             )
         except (
             MadkError,
