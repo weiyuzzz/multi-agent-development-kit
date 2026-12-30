@@ -55,6 +55,14 @@ The CLI includes the checklist in the handoff or delivery report. Keep it
 unchanged on retries. The next assignment starts from all false. Review the
 previous handoff separately.
 
+If supervised `worker deliver` stops on an incomplete checklist, review the
+evidence, update only the verified flags and preview delivery again. Confirm
+the same assignment only after checking its workspace and remote state.
+The CLI checks the flags before running the suite. If a previous attempt
+left test output, fresh logs go in a new private `verify-*` directory beside
+`acceptance.json`. Prior logs never count as passing evidence. Do not delete
+them or restart execution to retry delivery.
+
 For a standalone `madk checkpoint` draft, repeat `--passed ac-1` with each
 verified ID. Unspecified items start false. Both checkpoint and handoff accept
 repeatable `--next-step` and `--known-pitfall` flags. Use concrete actions and

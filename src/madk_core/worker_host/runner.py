@@ -197,11 +197,15 @@ def profile(packet, base):
 
 def verify(root, tests, timeout):
     evidence = []
+    logs = root.parent
+    # Keep earlier attempts intact, including a single stream left by an interruption.
+    if any(os.path.lexists(logs / f"{name}.{ext}") for name in tests for ext in ("log", "stderr")):
+        logs = Path(tempfile.mkdtemp(prefix="verify-", dir=logs))
     for name in tests:
         argv = ["-B", "-m", name] + (
             ["-v"] if name == "unittest" else ["-q", "-p", "no:cacheprovider"]
         )
-        output = root.parent / (name + ".log")
+        output = logs / (name + ".log")
         _process([sys.executable, *argv], root, output, timeout)
         if name == "unittest":
             log = output.with_suffix(".stderr").read_text(errors="replace")

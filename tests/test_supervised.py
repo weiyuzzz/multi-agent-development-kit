@@ -141,6 +141,57 @@ def test_resume_and_refuse_drift(pilot):
     assert not api.pulls and approvals == ["execute"]
 
 
+def test_incomplete_checklist_then_retry(pilot):
+    api, approvals, run = pilot
+    assert run("run", "--claim")[0] == 0
+    code, rows, err = run("execute", "--confirm")
+    assert code == 0, err
+    folder = Path(rows[-1]["workspace"]).parent
+    path = folder / "acceptance.json"
+    checked = path.read_text()
+    path.write_text(json.dumps([dict(row, passes=False) for row in json.loads(checked)]))
+    assert run("deliver")[0] == 0
+    code, _, err = run("deliver", "--confirm")
+    assert code == 2 and "acceptance.json" in err
+    assert not api.pulls and not (folder / "pytest.log").exists()
+    path.write_text(checked)
+    assert run("deliver", "--confirm")[0] == 0
+    assert approvals == ["execute", "deliver", "deliver"] and len(api.pulls) == 1
+
+
+def test_retry_delivery_with_existing_logs(pilot):
+    api, approvals, run = pilot
+    assert run("run", "--claim")[0] == 0
+    code, rows, err = run("execute", "--confirm")
+    assert code == 0, err
+    folder = Path(rows[-1]["workspace"]).parent
+    previous = folder / "pytest.log"
+    previous.write_text("99 passed")
+    code, rows, err = run("deliver", "--confirm")
+    assert code == 0, err
+    assert rows[-1]["delivery"]["report"]["tests_run"][0]["result"] == "1 passed"
+    assert previous.read_text() == "99 passed"
+    assert approvals == ["execute", "deliver"] and len(api.pulls) == 1
+
+
+@pytest.mark.parametrize("files", [("stderr",), ("log", "stderr")])
+def test_retry_unittest_preserves_prior_logs(tmp_path, files):
+    work = tmp_path / "work"
+    work.mkdir()
+    for suffix in files:
+        (tmp_path / f"unittest.{suffix}").write_text("Ran 9 tests in 1s\n\nOK")
+    (work / "test_retry.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n def test_retry(self): self.fail('new failure')\n"
+    )
+    with pytest.raises(runner.Blocked, match="Local process failed"):
+        runner.verify(work, ["unittest"], 30)
+    (fresh,) = tmp_path.glob("verify-*/unittest.stderr")
+    assert "AssertionError: new failure" in fresh.read_text()
+    for suffix in files:
+        assert (tmp_path / f"unittest.{suffix}").read_text() == "Ran 9 tests in 1s\n\nOK"
+    assert (tmp_path / "unittest.log").exists() == ("log" in files)
+
+
 def test_checklist_drift_during_tests_blocks_publication(pilot, monkeypatch):
     api, approvals, run = pilot
 
@@ -166,12 +217,16 @@ def test_reject_unapproved_file(pilot, monkeypatch):
 def test_failed_suite_no_publication(pilot, monkeypatch):
     api, approvals, run = pilot
 
+    model = s.develop
+
     def fail(root, *args):
-        (root / "tests").mkdir()
+        model(root, *args)
+        (root.parent / "pytest.log").write_text("99 passed")
         (root / "tests/test_api.py").write_text("def test_fail(): assert False\n")
 
     monkeypatch.setattr(s, "develop", fail)
-    assert run("run", "--interactive")[0] != 0
+    code, _, err = run("run", "--interactive")
+    assert code == 2 and "Local process failed" in err
     assert approvals == ["execute", "deliver"] and not api.pulls
 
 
