@@ -53,7 +53,13 @@ export type Snapshot = GlanceState & {
     note?: string
     balance?: Reading
     history?: Sample[]
-    legacy?: { observedAt: number | null; remaining: number | null; state: string }
+    legacy?: {
+        observedAt: number | null
+        validFrom: number
+        expiresAt: number | null
+        remaining: number | null
+        state: string
+    }
     source?: string
     workspace?: string
     identity?: number
@@ -220,6 +226,23 @@ function Route({ active }: { active: boolean }) {
         </div>
     )
 }
+function LegacyReading({ item, now }: { item: NonNullable<Snapshot['legacy']>; now: number }) {
+    const state = item.state !== 'known' ? item.state
+        : now < item.validFrom ? 'conflict'
+        : item.expiresAt === null || now >= item.expiresAt ? 'expired' : 'known'
+    const labels: Record<string, string> = {
+        known: '历史读数', expired: '已过期', conflict: '时间或读数冲突',
+        unknown: '未知', unverified: '待核实',
+    }
+    return (
+        <p>
+            未分窗 · 历史摘要{' '}
+            {state === 'known' && item.remaining !== null ? item.remaining + '%' : '无可用读数'}
+            （{labels[state]}） · 观测 {time(item.observedAt)}，不计入当前额度。
+        </p>
+    )
+}
+
 function App() {
     const [s, set] = useState<Snapshot>()
     const [now, tick] = useState(Date.now)
@@ -324,16 +347,7 @@ function App() {
                                 退出监控
                             </button>
                         </div>
-                        {s.legacy && (
-                            <p>
-                                未分窗 · 历史摘要{' '}
-                                {s.legacy.remaining === null
-                                    ? '无可用读数'
-                                    : s.legacy.remaining + '%'}
-                                （{s.legacy.state}） · 观测 {time(s.legacy.observedAt)}
-                                ，不计入当前额度。
-                            </p>
-                        )}
+                        {s.legacy && <LegacyReading item={s.legacy} now={now} />}
                         <small>
                             诊断仅含版本、平台、显示缩放、采集状态、观测时间与可见周期。不含身份、目录或额度值。
                         </small>

@@ -206,35 +206,77 @@ test('restart requires explicit rebinding, encrypted storage failures do not ove
     assert.throws(() => archive(file, storage))
     assert.equal(readFileSync(file, 'utf8'), invalid)
 })
-test('legacy summary is read only, repeatable and unwindowed, including unknown and expired states', () => {
+function summary(changes = {}) {
     const date = new Date(t).toISOString()
-    const legacy = {
+    return {
         schema_version: '1.0',
         account_id: 'alias',
         observed_at: date,
-        reset_at: null,
+        reset_at: new Date(t + 60_000).toISOString(),
         generated_at: date,
         confidence: 'measured',
         state: 'known',
         observation_count: 1,
         remaining_percent: 0,
         hint: 'pause',
+        ...changes,
     }
-    const raw = JSON.stringify(legacy)
-    for (let i = 0; i < 2; i++)
-        assert.deepEqual(legacySummary(legacy), {
-            remaining: 0,
-            unit: 'legacy-percent',
-            observedAt: t,
-            state: 'known',
-        })
-    assert.equal(JSON.stringify(legacy), raw)
-    assert.equal(legacySummary({ ...legacy, state: 'expired' }).remaining, null)
-    assert.equal(
-        legacySummary({ ...legacy, state: 'unknown', observed_at: null, remaining_percent: null })
-            .remaining,
-        null,
-    )
-    assert.equal(legacySummary({ ...legacy, other: true }), null)
-    assert.equal(legacySummary({ ...legacy, remaining_percent: 101 }), null)
+}
+test('legacy summary remains read only and unwindowed, including old Worker confidence', () => {
+    for (const confidence of ['high', 'measured', 'reported', 'estimated']) {
+        const legacy = Object.freeze(summary({ confidence }))
+        const raw = JSON.stringify(legacy)
+        for (let i = 0; i < 2; i++)
+            assert.deepEqual(legacySummary(legacy, t), {
+                remaining: 0,
+                unit: 'legacy-percent',
+                observedAt: t,
+                validFrom: t,
+                expiresAt: t + 60_000,
+                state: 'known',
+            })
+        assert.equal(JSON.stringify(legacy), raw)
+    }
+    for (const bad of [{ other: true }, { remaining_percent: 101 }, { confidence: 'typo' },
+        { confidence: 'high', account_id: '../file' }, { reset_at: '2026-02-30T12:00:00Z' }])
+        assert.equal(legacySummary(summary(bad), t), null)
+})
+test('legacy worker summaries require a verified reading and reset even for a saved known value', () => {
+    for (const changes of [
+        { observed_at: null }, { reset_at: null }, { remaining_percent: null },
+        { confidence: null }, { confidence: 'unknown' }, { observation_count: 0 },
+    ]) {
+        const view = legacySummary(summary(changes), t)
+        assert.equal(view.remaining, null)
+        assert.equal(view.state, 'unverified')
+    }
+    for (const state of ['expired', 'unknown', 'unverified', 'conflict']) {
+        const view = legacySummary(summary({ state }), t)
+        assert.equal(view.state, state)
+        assert.equal(view.remaining, null)
+    }
+})
+test('legacy summary tests the actual instant, including offsets and fractional milliseconds', () => {
+    const row = summary({
+        observed_at: '2026-12-30T12:00:00.000001+08:00',
+        generated_at: '2026-12-30T04:00:00.000002Z',
+        reset_at: '2026-12-29T23:00:01.000001-05:00',
+    })
+    const start = Date.parse('2026-12-30T04:00:00Z')
+    for (const [delta, state] of [[0, 'conflict'], [1, 'known'], [1000, 'known'], [1001, 'expired']]) {
+        const view = legacySummary(row, start + delta)
+        assert.equal(view.state, state)
+        assert.equal(view.remaining, state === 'known' ? 0 : null)
+    }
+    assert.equal(legacySummary(summary(), t + 60_000).remaining, null)
+    assert.equal(legacySummary(summary(), t - 1).remaining, null)
+    assert.equal(legacySummary(summary({ generated_at: new Date(t + 1).toISOString() }), t).remaining, null)
+    assert.equal(legacySummary(summary({ generated_at: new Date(t - 1).toISOString() }), t).remaining, null)
+    const reversed = { ...row, generated_at: '2026-12-30T04:00:00.0000005Z' }
+    assert.equal(legacySummary(reversed, start + 10).state, 'conflict')
+    const view = require('../host/legacy.cjs').legacyView
+    const item = legacySummary(summary(), t)
+    assert.equal(view(item, t - 1).remaining, null)
+    assert.equal(view(item, t + 60_000).remaining, null)
+    assert.equal(view(view(item, t + 60_000), t).remaining, null)
 })
