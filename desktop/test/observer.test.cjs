@@ -76,6 +76,107 @@ test('login change during RPC rejects the entire sample', async () => {
     assert.equal(signedOut.messages.length, 3)
 })
 
+function routed(id) {
+    return {
+        ...chat('Studio'),
+        userId: 'same-user',
+        workspaceRouting: id === undefined ? null : { chatgptAccountId: id },
+    }
+}
+function weekly(before, accountId, after = before, key) {
+    const response = { ...limits({ secondary: quota(92, 10080) }), accountId }
+    return observe('chosen', { key, launch: () => client([{}, before, response, after]) })
+}
+
+test('routing change during the read discards even a matching usage reply', async () => {
+    const first = routed('private-a')
+    for (const [before, after] of [
+        [first, routed('private-b')],
+        [first, routed()],
+        [routed(), first],
+    ]) {
+        const sample = await weekly(before, 'private-a', after)
+        assert.deepEqual(sample, { status: 'changed', source: 'Codex App Server' })
+    }
+})
+
+test('conflicting and malformed workspace identifiers fail closed', async () => {
+    for (const id of ['private-b', ' ', false, 1, {}]) {
+        const sample = await weekly(routed('private-a'), id)
+        assert.deepEqual(sample, { status: 'changed', source: 'Codex App Server' })
+    }
+    for (const id of [null, '', ' ', 1, false, {}])
+        assert.equal((await weekly(routed(id))).status, 'changed')
+    assert.equal((await weekly({ ...routed(), workspaceRouting: {} })).status, 'changed')
+})
+
+test('usage-only identity is scoped separately and legacy proof stays readable', async () => {
+    const legacy = routed()
+    const key = Buffer.alloc(32, 1)
+    const read = (login, id) => weekly(login, id, login, key)
+    const a = await read(legacy, 'private-a')
+    const b = await read(legacy, 'private-b')
+    const old = await read(legacy, null)
+    const expected = require('node:crypto')
+        .createHmac('sha256', key)
+        .update(JSON.stringify(['same-user', 'unit@example.invalid', 'Studio', null]))
+        .digest('hex')
+    assert.equal(old.fingerprint, expected)
+    const both = await read(routed('private-a'), 'private-a')
+    const route = await read(routed('private-a'))
+    assert.equal(both.fingerprint, route.fingerprint)
+    for (const sample of [a, b, old, both, route]) {
+        assert.equal(sample.status, 'ready')
+        assert.equal(sample.quota[0].remaining, 8)
+        assert.doesNotMatch(JSON.stringify(sample), /private-|same-user|accountId|unit@/)
+    }
+    assert.equal(new Set([a, b, old, route].map((s) => s.fingerprint)).size, 4)
+})
+
+test('same-name workspace cannot join a different pool or extend its history', async () => {
+    const { createBook, empty } = require('../host/book.cjs')
+    const storage = {
+        value: empty(),
+        save(data) {
+            this.value = data
+        },
+    }
+    const book = createBook(storage)
+    const first = await weekly(routed('private-a'), 'private-a', undefined, book.key)
+    const other = await weekly(routed('private-b'), 'private-b', undefined, book.key)
+    const a = book.add('a').id
+    book.observe(a, first)
+    assert.ok(book.bind(a, 0, first.observedAt))
+    const b = book.add('b').id
+    book.observe(b, other)
+    assert.deepEqual(book.view().options, [])
+    assert.equal(book.bind(b, 1, other.observedAt), false)
+    const c = book.add('c').id
+    book.observe(c, first)
+    assert.ok(book.bind(c, 1, first.observedAt))
+    book.observe(a, other)
+    assert.equal(book.view(a).status, 'changed')
+    assert.equal(book.view(a).pool, null)
+    assert.equal(book.view(c).pool, 1)
+    assert.equal(book.view(c).history.length, 1)
+    assert.ok(storage.value.bindings[0].until)
+    assert.equal(storage.value.bindings[1].until, null)
+    assert.doesNotMatch(JSON.stringify([book.rows(), storage.value]), /private-|same-user|unit@/)
+})
+
+test('headless output hides workspace IDs and withholds mismatched usage', async () => {
+    const { collect } = require('../host/headless.cjs')
+    for (const same of [true, false]) {
+        const reading = await collect(['--codex-home', __dirname], null, () =>
+            weekly(routed('private-a'), same ? 'private-a' : 'private-b'),
+        )
+        assert.equal(reading.status, same ? 'ready' : 'changed')
+        assert.equal(reading.identity, same ? 'stable-during-read' : 'unknown')
+        assert.equal(reading.windows.length, same ? 1 : 0)
+        assert.doesNotMatch(JSON.stringify(reading), /private-|fingerprint|Studio|same-user|unit@/)
+    }
+})
+
 test('Business primary can be a single weekly window, without a session lane', async () => {
     const account = chat('C')
     account.account.planType = 'self_serve_business_prolite'

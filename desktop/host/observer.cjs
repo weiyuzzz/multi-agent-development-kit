@@ -27,12 +27,25 @@ const clean = (s) =>
               .trim()
               .slice(0, 72)
         : ''
-function account(result, key = sessionKey) {
+const signedIn = (a) => a?.type === 'chatgpt' && Boolean(clean(a.email))
+const validId = (id) => typeof id === 'string' && id.trim().length > 0
+
+function account(result, key = sessionKey, usageId) {
     const a = result?.account
-    if (a?.type !== 'chatgpt' || !clean(a.email)) return null
+    if (!signedIn(a)) return null
     const workspace = clean(a.workspaceName)
+    const route = result.workspaceRouting
+    const workspaceId = route?.chatgptAccountId
+    if (route != null && !validId(workspaceId)) return null
+    if (usageId != null && (!validId(usageId) || (route != null && workspaceId !== usageId)))
+        return null
+
+    // A usage account is not a user. Keep legacy proofs unchanged when neither ID exists.
+    const fields = [result.userId, a.email, a.workspaceName, a.planType]
+    if (route != null) fields.push('workspace', workspaceId)
+    else if (usageId != null) fields.push('usage', usageId)
     const fingerprint = createHmac('sha256', key)
-        .update(JSON.stringify([result.userId, a.email, a.workspaceName, a.planType]))
+        .update(JSON.stringify(fields))
         .digest('hex')
     return { fingerprint, workspace: workspace || null, plan: plans.get(a.planType) || null }
 }
@@ -86,6 +99,7 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
         let child,
             timer,
             before,
+            usageId,
             quota,
             credits,
             observedAt,
@@ -153,7 +167,7 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
                         break
                     case 1:
                         before = account(reply.result, key)
-                        if (!before) return finish('login')
+                        if (!before) return finish(signedIn(reply.result.account) ? 'changed' : 'login')
                         send({
                             method: 'account/rateLimits/read',
                             id,
@@ -161,20 +175,24 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
                         })
                         break
                     case 2:
+                        usageId = reply.result.accountId
                         quota = windows(reply.result)
                         credits = balance(reply.result)
                         observedAt = Date.now()
                         read()
                         break
-                    case 3:
+                    case 3: {
                         if (before.fingerprint !== account(reply.result, key)?.fingerprint)
                             return finish('changed')
+                        const identity = usageId == null ? before : account(reply.result, key, usageId)
+                        if (!identity) return finish('changed')
                         return finish(quota.length || credits !== null ? 'ready' : 'unknown', {
-                            ...before,
+                            ...identity,
                             quota,
                             credits,
                             observedAt,
                         })
+                    }
                 }
             }
         })
