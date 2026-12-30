@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .errors import ConflictError
+from .quota import VALID_CONFIDENCE
 from .registry_sync.projection import quota_view, utc_time
 
 _ACCOUNT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
@@ -23,26 +24,37 @@ _FIELDS = {
 _STATES = {"known", "unknown", "conflict", "expired", "unverified"}
 
 
-def _hint(reading, now):
-    if not reading or reading["state"] != "known":
-        return {"state": reading["state"] if reading else "unknown", "hint": "verify"}
-    reset = reading.get("reset_at")
-    if reading["observed_at"] > now:
+def _normalized(row):
+    result = dict(row)
+    for name in ("observed_at", "reset_at", "received_at", "generated_at"):
+        if row.get(name) is not None:
+            result[name] = utc_time(row[name])
+    # Older automatic Workers wrote "high" for the App Server's reported percentage.
+    if result.get("confidence") == "high":
+        result["confidence"] = "reported"
+    return result
+
+
+def _at_time(row, now):
+    observed, reset = row["observed_at"], row["reset_at"]
+    value = row["remaining_percent"]
+    state = row["state"]
+    if observed and observed > now:
         state = "conflict"
-    elif reset is None:
-        state = "unverified"
-    elif now >= reset:
-        state = "expired"
-    else:
-        state = "known"
-    if state != "known":
-        return {"state": state, "hint": "verify"}
-    return {"state": state, "hint": "pause" if reading["value"] <= 15 else "none"}
+    elif state == "known":
+        if not observed or not reset or value is None or row["confidence"] in (None, "unknown"):
+            state = "unverified"
+        elif now >= reset:
+            state = "expired"
+        else:
+            return {**row, "hint": "pause" if value <= 15 else "none"}
+    return {**row, "state": state, "hint": "verify", "remaining_percent": None}
 
 
 def build_quota_summaries(observations, accounts, *, now=None):
     """Build per-account summary documents from local registry observations."""
     generated = utc_time(now or datetime.now(UTC).isoformat())
+    observations = [_normalized(row) for row in observations]
     counts = {}
     for row in observations:
         counts[row["account_id"]] = counts.get(row["account_id"], 0) + 1
@@ -50,19 +62,18 @@ def build_quota_summaries(observations, accounts, *, now=None):
     for row in quota_view(observations, set(accounts)):
         if row["unit"] not in (None, "percent"):
             continue
-        hint = _hint(row, generated)
-        summaries.append({
+        summary = {
             "schema_version": "1.0",
             "account_id": row["account_id"],
-            "state": hint["state"],
-            "remaining_percent": row["value"] if hint["state"] == "known" else None,
+            "state": row["state"],
+            "remaining_percent": row["value"],
             "observed_at": row["observed_at"],
             "reset_at": row.get("reset_at"),
             "confidence": row["confidence"],
-            "hint": hint["hint"],
             "generated_at": generated,
             "observation_count": counts.get(row["account_id"], 0),
-        })
+        }
+        summaries.append(_at_time(summary, generated))
     return sorted(summaries, key=lambda item: item["account_id"])
 
 
@@ -82,10 +93,30 @@ def _validate_summary(row):
     value = row["remaining_percent"]
     if value is not None and (type(value) not in (int, float) or not 0 <= value <= 100):
         raise ValueError("Invalid remaining_percent")
-    for name in ("observed_at", "reset_at", "generated_at"):
-        if row[name] is not None:
-            utc_time(row[name])
+    row = _normalized(row)
+    if row["generated_at"] is None or (
+        row["confidence"] is not None and row["confidence"] not in VALID_CONFIDENCE
+    ):
+        raise ValueError("Invalid quota summary")
     return row
+
+
+def _same_observation(prior, incoming):
+    """Never resolve a disagreement by file order, or revive an expired summary."""
+    states = {prior["state"], incoming["state"]}
+    if "conflict" not in states and all(
+        prior[key] == incoming[key] for key in ("reset_at", "confidence")
+    ):
+        if states == {"known", "expired"}:
+            return prior if prior["state"] == "expired" else incoming
+        if len(states) == 1 and prior["remaining_percent"] == incoming["remaining_percent"]:
+            return incoming
+    return {
+        **incoming, "state": "conflict", "remaining_percent": None, "reset_at": None,
+        "confidence": None, "hint": "verify",
+        "generated_at": max(prior["generated_at"], incoming["generated_at"]),
+        "observation_count": max(prior["observation_count"], incoming["observation_count"]),
+    }
 
 
 def write_quota_summaries(directory, summaries):
@@ -99,8 +130,9 @@ def write_quota_summaries(directory, summaries):
         raise ValueError("Quota directory cannot be a symlink")
     directory.mkdir(parents=True, exist_ok=True)
     written, unchanged = [], []
-    for summary in summaries:
-        _validate_summary(summary)
+    for candidate in summaries:
+        summary = _validate_summary(candidate)
+        summary = _at_time(summary, summary["generated_at"])
         target = directory / f"{summary['account_id']}.json"
         if target.is_symlink():
             raise ValueError("Quota summary files cannot be symlinks")
@@ -113,6 +145,8 @@ def write_quota_summaries(directory, summaries):
                 raise ConflictError(
                     f"Refusing to overwrite newer quota summary for {summary['account_id']}"
                 )
+            if prior_time and new_time == prior_time:
+                summary = _same_observation(prior, summary)
             comparable = {k: v for k, v in summary.items() if k != "generated_at"}
             prior_comparable = {k: v for k, v in prior.items() if k != "generated_at"}
             if comparable == prior_comparable:
@@ -142,12 +176,5 @@ def read_quota_summaries(directory, *, now=None):
         row = _validate_summary(json.loads(path.read_text(encoding="utf-8")))
         if row["account_id"] in result or path.stem != row["account_id"]:
             raise ConflictError("Duplicate or misplaced quota summary")
-        if row["state"] == "known":
-            if row["observed_at"] and row["observed_at"] > current:
-                row = {**row, "state": "conflict", "hint": "verify", "remaining_percent": None}
-            elif row["reset_at"] is None:
-                row = {**row, "state": "unverified", "hint": "verify", "remaining_percent": None}
-            elif current >= row["reset_at"]:
-                row = {**row, "state": "expired", "hint": "verify", "remaining_percent": None}
-        result[row["account_id"]] = row
+        result[row["account_id"]] = _at_time(row, current)
     return result

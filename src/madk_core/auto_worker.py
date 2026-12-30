@@ -39,7 +39,7 @@ def probe(args, project, account):
         "reset_at": utc_time(reset.isoformat()),
         "observed_at": now,
         "received_at": now,
-        "confidence": "high",
+        "confidence": "reported",
         "source": "codex-app-server",
         "observation_id": args.device + str(time.time_ns()),
     }
