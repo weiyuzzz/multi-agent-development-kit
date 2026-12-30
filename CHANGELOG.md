@@ -2,6 +2,8 @@
 
 ## Unreleased — supervised V1
 
+- Added `madk init --json` for new enrollment projects with PyYAML. Init now refuses an existing `.madk` directory to protect project state.
+- Documented separate [GSD and Codex Goal automation](docs/AUTO-DELIVERY.zh-CN.md), V2 [Registry pulls](docs/registry-sync/README.md) and [V3 desktop observations](docs/v3-desktop/D02.zh-CN.md). Each has its own authorization and acceptance requirements.
 - Added supervised claim, launch confirmation, delivery review and explicit lease reconciliation.
 - Replaced the HTML overview with a paired React workbench for project and Worker evidence.
 - Added manual quota registration and synchronization with advisory pause hints.

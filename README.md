@@ -33,7 +33,20 @@ The reference engine now holds execution until confirmed delivery. See the
 
 ## Current status
 
-**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The [two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is still outstanding. Protocol, GitHub Adapter, resident auto-claim, session auto-launch (human confirmation gate), delivery notification, Leader auto-review, merge confirmation gate, quota registration/sync/scheduling with local usage estimation, fault-recovery advice, Web read API with loopback write ops, and a live Dashboard are implemented and merged; a real-environment drill (auto-claim → confirm → launch → heartbeat → notify) has passed. Known limits: no automatic platform quota collection (manual registration + local estimation), execution and merge keep human confirmation gates, GitHub App installation tokens and second-product Skill evidence are V2. The repository currently contains:
+**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The
+[two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is still outstanding.
+Supervised Workers confirm execution and delivery. The separately authorized
+[#51 extension](docs/AUTO-DELIVERY.zh-CN.md) supports GSD dispatch, Codex Goal
+execution, delivery and rework on one machine. Final merge requires approval
+of the exact PR head and confirmation that the Worker stopped.
+A [Windows drill](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)
+covered two private repositories, handoff and recovery on one machine.
+
+V1 uses registered quota and local estimates for advice. The
+[V3 desktop](docs/v3-desktop/D02.zh-CN.md) can read visible windows for
+explicitly selected instances. A reading never grants dispatch authority.
+
+The repository currently contains the following components.
 
 - the core state model and reference transition engine;
 - cross-project account usage rules and append-only ownership event model;
@@ -44,7 +57,9 @@ The reference engine now holds execution until confirmed delivery. See the
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
 - JSON Schemas, example project data, Leader and Worker Skills, and [scoped PR checks](docs/CI.zh-CN.md) with the full Ubuntu/Windows/macOS and Python 3.11/3.12 matrix at milestones and release candidates.
 
-MADK is not a hosted coordinator or a GitHub App integration. GitHub App installation/OAuth flow and webhooks are not implemented; Global Registry quota summaries sync through the management repository, and session wake-up runs through the resident Worker with a human confirmation gate.
+V2 tracks live acceptance of GitHub App installation tokens, hosted services
+and a second Agent product. The [Registry](docs/registry-sync/README.md)
+supports local replay and authorized one-time pulls.
 
 ## Design principles
 
@@ -58,7 +73,7 @@ MADK is not a hosted coordinator or a GitHub App integration. GitHub App install
 8. PR delivery requires a report. In the supervised adapter the Leader confirms stoppage and releases execution separately from PR review.
 9. Handoffs require a pushed checkpoint Commit and a structured report.
 10. Project state is persisted in its Project MADK Repository; business Issues and PRs remain in their business repositories.
-11. The paired React workbench displays project evidence. Global account administration is planned for V2. Only the Leader authorizes assignments.
+11. The paired React workbench displays project evidence. V2 tracks live validation of administration and access controls. Only the Leader authorizes assignments.
 
 ## Repository layout
 
@@ -101,18 +116,20 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev,yaml]"
 
-madk init ./my-project \
+madk init ./my-project --json \
   --project-id my-project \
   --name "My Project" \
   --leader-agent-id codex-leader \
   --repository owner/business-repository
 
-madk validate-project ./my-project/.madk/project.yml
+madk validate-project ./my-project/.madk/project.json
 madk validate-events ./my-project/.madk/events/events.jsonl
 pytest -q
 ~~~
 
-PowerShell users can put the madk init arguments on one line.
+Use a fresh directory without `.madk`. The `--json` flag selects the registry
+format required for device enrollment. PowerShell users can put the init
+arguments on one line and omit the backslashes.
 
 ## GitHub Adapter
 

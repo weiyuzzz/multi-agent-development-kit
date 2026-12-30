@@ -10,7 +10,9 @@ instead.
 ## Administrator preparation
 
 Use a private Project repository with its default branch writable by the
-operators. Use only .madk/agents.json for the registry. Existing YAML projects
+operators. For a new project, follow [the installation guide](INSTALL-GUIDE.md)
+and use `madk init` with `--json` even when PyYAML is installed.
+Use only .madk/agents.json for the registry. Existing YAML projects
 can keep their current workflow. Do not create shadow registries. Upgrade
 participating clients before introducing pending entries. Older validators
 will reject them. A pending entry is an unclaimed enrollment invitation,

@@ -33,20 +33,29 @@ checks Git/gh connectivity and proxy sources without printing secrets
 
 ## 2. Leader: initialize the Project repository
 
-In a checkout of the private Project repository:
+In a fresh checkout of the private Project repository without a `.madk` directory,
+run the following commands. PowerShell users can put each command on one line
+and omit the trailing backslash.
 
 ```sh
-madk init . --project-id my-project --name "My Project" \
+madk init . --json --project-id my-project --name "My Project" \
   --leader-agent-id leader --repository OWNER/BUSINESS
 madk validate-project .madk/project.json
+madk validate-events .madk/events/events.jsonl
 ```
 
-Fresh projects start with dispatch **paused**; nothing is assigned until the
-Leader enables outcomes and unpauses. Commit and push `.madk/` to the Project
-repository. Add one `pending` registry entry per Agent (Leader and each
+Use `--json` for enrollment. Without it, init chooses YAML when PyYAML is
+available and JSON otherwise. Init refuses an existing `.madk` directory.
+Keep existing YAML projects on their current workflow. Never create a second
+registry next to an existing one.
+
+Fresh projects start with dispatch **paused**. Nothing is assigned until the
+Leader enables outcomes and unpauses. Add one `pending` registry entry per Agent (Leader and each
 Worker) in `.madk/agents.json` with its verified numeric `github_user_id`
 — format and rules in [DEVICE-ENROLLMENT.md](DEVICE-ENROLLMENT.md). A pending
-entry cannot authenticate or receive assignments until enrolled.
+entry cannot authenticate or receive assignments until enrolled. Review,
+commit and push the configuration and registry to the private Project
+repository's default branch before enrollment.
 
 ## 3. Enroll Leader and Workers (one device each)
 
@@ -57,7 +66,7 @@ madk github enroll --project-repository OWNER/PROJECT --agent-id worker-a
 madk github whoami --project-repository OWNER/PROJECT --device worker-a
 ```
 
-Repeat with `--agent-id leader` on the Leader device. Headless/cloud hosts
+Repeat with `--agent-id leader` and `--device leader` on the Leader device. Headless/cloud hosts
 without a native credential store pre-provision `GITHUB_TOKEN` and a distinct
 `MADK_AGENT_CREDENTIAL` from the platform secret store (generate one per
 Agent with `madk github generate-agent-credential --agent-id worker-a` in a
@@ -86,12 +95,15 @@ dispatch/delivery notices without claiming anything.
 ```sh
 madk github auto-claim --project-repository OWNER/PROJECT --device worker-a --dry-run
 madk github auto-claim --project-repository OWNER/PROJECT --device worker-a \
-  --claim --rounds 12 --interval 300
+  --claim --state-dir ~/.madk/worker-a --rounds 12 --interval 300
 ```
 
-Auto-claim polls for this Worker's assignments, claims at most one (mutex),
-and **stops before execution** for human confirmation. After confirmation the
-Worker starts its session and delivers through the supervised flow:
+Use the same private Worker Host state directory for all claim processes
+for this Worker. Auto-claim claims at most one assignment and **stops before
+execution**. After confirmation, start the supervised session. Commit the
+changes, run all Packet tests and record verified criteria in the checklist.
+Choose one preview below, handoff for unfinished work or submit for delivery.
+Replace the examples with the actual work and results.
 
 ```sh
 madk start s1 --project-repository OWNER/PROJECT --device worker-a \
@@ -100,7 +112,10 @@ madk handoff s1 --completed "…" --remaining "…" --test "pytest" "passed"
 madk submit s1 --completed "…" --test "pytest" "passed"
 ```
 
-Full session/handoff/submit walkthrough: [WORKER-QUICKSTART.md](WORKER-QUICKSTART.md).
+Inspect the preview before repeating the chosen command with `--publish FULL_SHA`
+using the preview's checkpoint. After submit, verify `delivery_persisted` and stop.
+For a handoff, follow the [transfer instructions](WORKER-QUICKSTART.md)
+before another Worker starts. Step 6 applies to a submitted PR.
 
 ## 6. Leader: verify, release, merge
 
@@ -115,17 +130,32 @@ madk github release-delivery --project-repository OWNER/PROJECT \
   --stopped-session s1 --checkpoint FULL_SHA
 ```
 
-Merge the PR only after review. Merging alone never releases the lease.
+Read back the release. Merge only after review and owner approval of the
+exact PR head. Merging alone never releases the lease.
+
+The [GSD and Codex Goal flow](GOAL-LIFECYCLE.zh-CN.md) keeps RUN and DELIVER
+confirmations in supervised mode. The [same-machine automation](AUTO-DELIVERY.zh-CN.md)
+extension needs separate authorization, a local manifest, `auto_delivery`
+and an explicit `madk automate` invocation. Follow its own final merge
+and release procedure. The commands above do not enable it.
 
 ## 7. Dashboard
 
-Build the React workbench in web with npm ci and npm run build. From the repository root run
+Return to the toolkit root. Use Node.js 22.12+ for the React build. For
+private project reads, inject a read-only `GITHUB_TOKEN` through the host's
+secret manager. An existing `MADK_LEADER_PAT` takes precedence. Verify its
+project scope. The launcher requires one of these even with gh logged in.
 
 ```sh
+(cd web && npm ci && npm run build)
 python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository OWNER/PROJECT --open
 ```
 
-See [workbench pairing and permissions](overview/README.md).
+Check the repository in the private terminal and enter `pair`. Request pairing
+in the browser, then enter `confirm-workbench` and the displayed code in the
+terminal within 60 seconds. Read the project and check its identity. Use
+`revoke` to disconnect and `quit` to stop the server. See
+[workbench pairing and permissions](overview/README.md).
 
 ## Troubleshooting
 

@@ -24,9 +24,15 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def init_project(path: Path, *, project_id: str, name: str, leader_agent_id: str, repository: str) -> None:
+def init_project(
+    path: Path, *, project_id: str, name: str, leader_agent_id: str, repository: str,
+    json_only: bool = False,
+) -> None:
     madk = path / ".madk"
-    madk.mkdir(parents=True, exist_ok=True)
+    try:
+        madk.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError(f"{madk} already exists. Initialize only a new project.") from exc
     config = {
         "schema_version": "1.0",
         "project_id": project_id,
@@ -44,20 +50,21 @@ def init_project(path: Path, *, project_id: str, name: str, leader_agent_id: str
             "unknown_session_releases_lease": False,
         },
     }
-    try:
-        import yaml  # type: ignore[import-not-found]
-    except ImportError:
-        _write_json(madk / "project.json", config)
+    agents_data = {"schema_version": "1.0", "agents": []}
+    yaml = None
+    if not json_only:
+        try:
+            import yaml  # type: ignore[import-not-found]
+        except ImportError:
+            pass
+    if yaml is None:
         project_config_path = madk / "project.json"
+        _write_json(project_config_path, config)
+        _write_json(madk / "agents.json", agents_data)
     else:
         project_config_path = madk / "project.yml"
-        project_config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    agents_data = {"schema_version": "1.0", "agents": []}
-    if project_config_path.suffix == ".yml":
-        agents_path = madk / "agents.yml"
-        agents_path.write_text(yaml.safe_dump(agents_data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    else:
-        _write_json(madk / "agents.json", agents_data)
+        for target, data in ((project_config_path, config), (madk / "agents.yml", agents_data)):
+            target.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     _write_json(madk / "snapshots" / "current.json", {"schema_version": "1.0", "revision": 0, "assignments": []})
     (madk / "events").mkdir(parents=True, exist_ok=True)
     (madk / "events" / "events.jsonl").touch(exist_ok=True)
@@ -80,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     layout.add_argument("path", type=Path)
     init = sub.add_parser("init", help="Create a starter .madk directory")
     init.add_argument("path", type=Path)
+    init.add_argument("--json", action="store_true", help="Write JSON for device enrollment even with PyYAML installed")
     init.add_argument("--project-id", required=True)
     init.add_argument("--name", required=True)
     init.add_argument("--leader-agent-id", required=True)
@@ -149,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
                 name=args.name,
                 leader_agent_id=args.leader_agent_id,
                 repository=args.repository,
+                json_only=args.json,
             )
             return 0
         if args.command == "validate-project":

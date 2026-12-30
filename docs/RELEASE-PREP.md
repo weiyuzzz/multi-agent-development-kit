@@ -1,9 +1,8 @@
 # MADK 发版准备清单与已知限制
 
-**状态：未发布，不打标签。** 本文汇总截至 `origin/main`
-`ac782db8a38bf61e687045f2b053018697ce2715`（合并 PR #247）已进入
-main 的能力、已知限制与发版前检查项。它不构成发版批准；正式发布仍须
-所有者对候选提交明确确认。历史证据基线见
+**未发布，不打标签。** 本次核查从主线 #342 的
+`cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6` 出发，尚未冻结候选提交。
+本文不构成发版批准。正式发布仍须所有者对候选提交明确确认。历史证据基线见
 [V1 合并后证据回读](V1-EVIDENCE-02.md)，原始验收口径见
 [V1 发版验收清单](V1-RELEASE-CHECKLIST.md)，对外措辞草稿见
 [V1 发布说明草稿](V1-RELEASE-NOTES.md)。
@@ -40,6 +39,19 @@ SHA 上重跑本文的发版前检查。
 - 独立会话双通道绑定（#53，PR #181）；Windows 同步宿主后台心跳、
   断点追赶与 SQLite 重建（#26，PR #156）。
 
+### #51 可选扩展
+
+[受监督流程](GOAL-LIFECYCLE.zh-CN.md)保留 RUN 和 DELIVER 确认。
+[同机自动交付](AUTO-DELIVERY.zh-CN.md)要求受信私有双仓、单独授权的本机清单、
+`auto_delivery` 和显式启动 `madk automate`。Leader 按 GSD 自动派单，
+Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷后可派新单返工。
+最终逐单确认完整 SHA 与停工会话，回读合并、释放和 CI 后才写入验收。
+
+[#265 Windows 记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)
+来自 #334 合并版 `f1761f2e1a8e565f2f4a2d25dc20e5e08e277bef`。
+同一台机器的 C、A、B 完成私有双仓派单、交接、测试后推送前中断恢复与交付验收。
+该轮未覆盖两台物理机、Goal 执行中断或缺陷返工，也不能抵扣候选版受监督演练。
+
 ### 额度
 
 - 手动登记账号剩余额度、重置时间与来源；剩余额度 ≤15% 时
@@ -59,7 +71,7 @@ SHA 上重跑本文的发版前检查。
 
 - Token Broker 一期：离线签名、路由分权、撤销（#24，PR #162）。
 - Global Registry 一期：离线投影、导出事件、双项目重放（#25，
-  PR #164）。
+  PR #164）。V2 支持管理员授权的[单次拉取](registry-sync/README.md)。
 - 安全评审（#183，PR #186）：无 Critical；2 项 High（凭证传输、
   派单授权复核）与 2 项 Medium（错误信息脱敏、注册表校验）已修复，
   见 [V1 安全评审](V1-SECURITY-REVIEW.md)。
@@ -67,30 +79,31 @@ SHA 上重跑本文的发版前检查。
 
 ### 测试与 CI
 
-- 核查基线通过 [Python 矩阵](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634544)和 [React 浏览器测试](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634472)。候选 SHA 需重新验证。CI 矩阵
-  Ubuntu/Windows/macOS × Python 3.11/3.12，push 与 PR 全跑。
+- 历史 #247 快照通过 [Python 矩阵](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634544)和 [React 浏览器测试](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634472)。仅保留当时结论。
+- [当前 CI](CI.zh-CN.md)按 PR 影响范围选测。普通 Python 改动跑 Ubuntu 和
+  Windows，平台敏感改动加测 macos-26-intel 的 Python 3.12。
+  里程碑和候选完整矩阵使用 macos-latest ARM。日常结果不能抵扣候选检查。
 - Windows 时钟 flaky 根因已修复并完成审计（#182，PR #184）。
 
 ## 已知限制
 
 以下限制在发版说明中必须明示，不得用「已合并」掩盖：
 
-1. **真实额度无自动采集。** Codex 等订阅平台没有公开可靠的额度接口；
-   额度只能手动登记（本地用量估算至多作参考并标注不确定性）。
-   系统只给暂停/改派建议，不自动暂停、恢复或改派。
+1. **V1 派单使用手动登记的额度。** 本地估算只供参考。
+   [V3 桌面端](v3-desktop/D02.zh-CN.md)可经授权只读查看选定实例的可见窗口。
+   缺测保持未知，观测不授权派单、恢复或改派。
 2. **GitHub App 安装令牌未验证。** 所有者已裁定 App 安装令牌验证与
    迁移归 V2；当前 PAT + 协作者方案限受信协作者试用，PAT 权限可能
    跨项目，客户端角色检查不能限制直接仓库写入。
 3. **第二产品 Skill 未验证。** 所有者已裁定归 V2；现有证据为 Mac 与
    云端两个 Codex 环境，不能宣称已验证两种产品。
-4. **自动执行仍有人确认门。** 自动认领与会话拉起默认 dry-run，
-   执行前须人工确认；不承诺无确认全自动执行，也不承诺通用远程唤醒
-   任意编码 Agent 会话。
+4. **默认受监督执行。** 自动认领与会话拉起默认 dry-run。
+   仅上述单独授权的 #51 模式允许自动执行和交付。通用远程唤醒仍未验证。
 5. **无自动合并。** 交付评审与合并保留人工确认；PR 创建、会话失联、
    CI 通过均不能代替 Leader 显式释放与合并批准。
-6. **Web 仅本地回环。** 无独立生产登录、管理员专属成员/Leader 变更
-   与撤权审计闭环；写操作默认关闭。工作台按周期读取数据，
-   心跳过期不能证明会话停工或租约释放。
+6. **V1 工作台仅本地回环。** 写操作默认关闭。心跳过期不能证明停工。
+   [V2 独立登录和管理试验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/262#issuecomment-8128791937)
+   仍需真实组织核对管理员权限、项目隔离和撤权审计。
 7. **Broker 与 Registry 未作托管服务验收。** 离线签名与重放测试通过
    不等于生产授权；真实多项目连续同步、过期告警、全项目暂停审计
    仍缺证据。
@@ -100,7 +113,7 @@ SHA 上重跑本文的发版前检查。
 10. **并发恰好一次不保证。** GitHub 写入跨资源非原子；并发评论与
     部分写入后须先对账再重试，不补写历史、不凭合并状态释放租约。
 11. **Worker 实时内部状态不可见。** Leader 只能看心跳与事件流，
-    看不到会话内部进度；额度真实值依赖手动登记（见第 1 条）。
+    看不到会话内部进度。V1 派单额度来源见第 1 条。
 12. **版本号尚未对齐。** `pyproject.toml` 为 `0.1.0`，
     [CHANGELOG](../CHANGELOG.md) 记到 `0.2.0`，协议为 `2.0-draft`；
     发版前必须统一（见下）。
@@ -124,16 +137,16 @@ SHA 上重跑本文的发版前检查。
 | # | 检查项 | 通过标准 | 阻塞 |
 | --- | --- | --- | --- |
 | 1 | 候选 SHA 冻结 | 记录完整 SHA；此后任何合并都产生新候选并重跑本表 | 是 |
-| 2 | CI 六项 | 候选 SHA 上 Ubuntu/Windows/macOS × Python 3.11/3.12 全绿，附运行链接 | 是 |
+| 2 | 完整 CI | 同一候选 SHA 上 Ubuntu/Windows/macOS × Python 3.11/3.12、Web 浏览器、Windows 桌面共 8 项，另核对 `scope` 与 `required (full)`，附运行链接 | 是 |
 | 3 | 离线全量测试 | `python -m pytest -q -m 'not live'` 与 `python -m compileall -q src tests` 在候选 SHA 通过；已知基线失败逐项说明或修复 | 是 |
 | 4 | 端到端演练 | 同一候选版完成派单→认领→确认→拉起→交付→通知→评审→释放全链，关联同一派单、Session、完整 SHA 与释放回读 | 是 |
 | 4a | [#246 两机验收](V1-DEVICE-ACCEPTANCE.md) | 同一 SHA 下实测延迟、断网追赶、时钟与心跳、项目隔离、撤权及租约保持，逐项附证据 | 待验收，范围变化由所有者裁定 |
 | 5 | 安全签核 | 安全负责人对 [V1 安全评审](V1-SECURITY-REVIEW.md) 结论与剩余边界签核；PAT 最小权限、轮换与泄漏响应核实 | 是 |
 | 6 | 已知限制裁决 | 上节 12 条逐条由所有者确认：接受、裁减范围或推迟到 V2，并写入发布说明 | 是 |
 | 7 | 文档对齐 | README、CHANGELOG、[路线图](ROADMAP.md)、发布说明与候选版功能一致；版本号三处统一 | 是 |
-| 8 | 安装与启用验证 | 新环境按安装指南从零跑通 Leader 初始化、Worker 登记、自动认领 dry-run、React 工作台构建、启动及配对 | 是 |
+| 8 | 安装与启用验证 | 新环境按[安装指南](INSTALL-GUIDE.md)从零跑通 Leader 初始化、Worker 登记、自动认领 dry-run、React 工作台构建、启动及配对 | 是 |
 | 9 | Windows 恢复证据 | 真实远端断网追赶对照（事件区间、游标、重复数、最终报告），或所有者明确裁减 | 否* |
-| 10 | 额度口径 | 发布说明明示手动登记与无自动采集；暂停建议阈值与过期口径与实现一致 | 是 |
+| 10 | 额度口径 | 发布说明区分 V1 手动登记和 V3 授权观测，暂停建议阈值与过期口径与实现一致 | 是 |
 | 11 | 回滚与恢复说明 | 旧事件 ID 与顺序保留、暂停派单默认值、未知会话停工对账步骤写入升级说明 | 是 |
 | 12 | 所有者批准 | 所有者对候选 SHA、版本号与发布说明明确批准，附链接 | 是 |
 
@@ -144,6 +157,7 @@ SHA 上重跑本文的发版前检查。
 - V2：GitHub App 安装令牌验证与迁移、第二产品 Skill 验证、
   Webhook 可靠同步、独立 Web 登录与管理闭环、Broker/Registry
   托管验收。
-- V3：智能调度（能力与负载匹配、额度耗尽预测、自动拆单建议）。
+- [V3 桌面工作台 #283](https://github.com/weiyuzzz/multi-agent-development-kit/issues/283)按 D01–D12 分项验收。
+  额度观测、离线回测和只读建议不等于已启用预测或自动调度。
 - 非目标：MADK 内运行 AI 模型、无可靠接口时的额度抓取、
   自动破坏性关闭重复 Issue。
