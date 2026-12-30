@@ -224,6 +224,7 @@ def _publish(folder, packet, session, head, changes, tests, timeout, recheck, us
             evidence = verify(sample, tests, timeout)
             require(_tree(sample) == _tree(work), "Suite modified its inputs")
     else:
+        require(all(row["passes"] for row in checklist), "Review acceptance.json passes before delivery")
         evidence = verify(work, tests, timeout)
     recheck()
     if "goal_digest" in usage:
