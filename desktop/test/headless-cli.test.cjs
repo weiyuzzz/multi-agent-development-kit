@@ -26,6 +26,7 @@ test('headless CLI works without a desktop, an installed provider or a default a
         assert.ok(!result.stderr.includes(root))
         if (expected) {
             assert.equal(result.stdout, '')
+            assert.ok(!result.stderr.includes('private-marker'))
             assert.match(result.stderr, /Expected --claude-status/)
             return
         }
@@ -49,6 +50,9 @@ test('headless CLI works without a desktop, an installed provider or a default a
     assert.deepEqual(first.windows, [])
 
     run(['--claude-status'], '{', 2)
+    run(['--claude-auth'], '{"loggedIn":false,"loggedIn":true,"name":"private-marker"}', 2)
+    run(['--claude-status'], '{"context_window":{"total_input_tokens":5,"total_input_tokens":0}}', 2)
+    run(['--claude-status'], Buffer.from('{"session_id":"private-marker\xff"}', 'latin1'), 2)
     const reset = Math.floor(Date.now() / 1000) + 3600
     const spend = run(['--claude-status'], JSON.stringify({
         transcript_path: root,

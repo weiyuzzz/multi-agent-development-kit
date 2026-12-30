@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const Ajv = require('ajv/dist/2020')
 const schema = require('../../schemas/desktop-candidate.schema.json')
+const { parseUniqueJson } = require('../host/unique-json.cjs')
 const validate = new Ajv().compile(schema)
 const targets = {
     cold_start_ms: 3000, open_panel_ms: 250, local_update_ms: 3000, lan_update_ms: 5000,
@@ -38,37 +39,13 @@ function evaluate(evidence, candidate, digest) {
     }
 }
 
-// JSON.parse keeps only the last occurrence of each decoded key. In valid JSON
-// every colon outside a string introduces exactly one object member.
-function parseEvidence(text) {
-    const value = JSON.parse(text)
-    let members = 0
-    let quoted = false
-    for (let i = 0; i < text.length; i++) {
-        if (quoted && text[i] === '\\') i++
-        else if (text[i] === '"') quoted = !quoted
-        else if (!quoted && text[i] === ':') members++
-    }
-    if (members !== countMembers(value)) throw Error('Duplicate evidence field')
-    return value
-}
-
-function countMembers(value) {
-    if (value === null || typeof value !== 'object') return 0
-    const array = Array.isArray(value)
-    const children = array ? value : Object.values(value)
-    let count = array ? 0 : children.length
-    for (const child of children) count += countMembers(child)
-    return count
-}
-
 async function inspect([candidate, artifact, evidence, ...extra]) {
     if (!evidence || extra.length || !fs.lstatSync(artifact).isFile() ||
         !fs.lstatSync(evidence).isFile() || fs.statSync(evidence).size > 4000000)
         throw Error('Invalid paths')
     const hash = createHash('sha256')
     for await (const chunk of fs.createReadStream(artifact)) hash.update(chunk)
-    return evaluate(parseEvidence(fs.readFileSync(evidence, 'utf8').replace(/^\uFEFF/, '')),
+    return evaluate(parseUniqueJson(fs.readFileSync(evidence, 'utf8').replace(/^\uFEFF/, '')),
         candidate, hash.digest('hex'))
 }
 if (require.main === module) {
