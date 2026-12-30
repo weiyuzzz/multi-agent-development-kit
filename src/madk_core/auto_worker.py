@@ -14,7 +14,7 @@ from .leader_transfer import verify_takeover
 from .lifecycle import packet_for
 from .overview.heartbeat import report_path
 from .planning import require
-from .quota_sync import build_quota_summaries, write_quota_summaries
+from .quota_sync import build_quota_summaries, read_quota_summaries, write_quota_summaries
 from .registry_sync.projection import utc_time
 from .worker_host import claim, supervised
 from .worker_host.store import StateStore
@@ -39,7 +39,7 @@ def probe(args, project, account):
         "reset_at": utc_time(reset.isoformat()),
         "observed_at": now,
         "received_at": now,
-        "confidence": "high",
+        "confidence": "reported",
         "source": "codex-app-server",
         "observation_id": args.device + str(time.time_ns()),
     }
@@ -60,7 +60,10 @@ def probe(args, project, account):
         },
     )
     os.replace(temp, beat)
-    print(args.device, "online", value, "%", flush=True)
+    snapshot = read_quota_summaries(args.quota_snapshot, account_id=account)[account]
+    remaining = snapshot["remaining_percent"]
+    display = snapshot["state"] if remaining is None else f"{remaining} %"
+    print(args.device, "online", display, flush=True)
 
 
 def replay(adapter, args, packet, folder, session, authorize):
