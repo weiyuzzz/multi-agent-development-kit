@@ -41,13 +41,19 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def _time(value):
+def utc_time(value):
+    """Validate sync input before comparing or storing a UTC timestamp."""
     if not isinstance(value, str):
         raise TypeError("Timestamp must be a timezone-aware ISO 8601 string")
     parsed = datetime.fromisoformat(value)
     if parsed.utcoffset() is None:
         raise ValueError("Timestamp must include its UTC offset")
-    return parsed.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    try:
+        normalized = parsed.astimezone(UTC)
+    except OverflowError:
+        # A valid local date can fall outside years 1..9999 after offset conversion.
+        raise ValueError("Timestamp outside the supported UTC range") from None
+    return normalized.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def _revision(value):
@@ -79,8 +85,8 @@ def _event(project, revision, event):
     expected = event.get("expected_revision")
     if expected is not None and _revision(expected) != revision - 1:
         raise ValueError("Ownership Event expected_revision does not match its position")
-    _time(event.get("occurred_at"))
-    _time(event.get("recorded_at"))
+    utc_time(event.get("occurred_at"))
+    utc_time(event.get("recorded_at"))
 
 
 def _snapshot(project, snapshot):
@@ -159,7 +165,7 @@ class UsageIndex:
         """Store events at 1-based project revisions and advance the contiguous cursor."""
         _project(project)
         head = _revision(through_revision)
-        timestamp = _time(synced_at)
+        timestamp = utc_time(synced_at)
         with self._write() as db:
             db.execute("INSERT OR IGNORE INTO projects (project_id) VALUES (?)", (project,))
             cursor, previous_head, previous_sync, was_available = db.execute(
@@ -277,7 +283,7 @@ class UsageIndex:
 
     def report(self, *, generated_at: str | None = None, project: str | None = None) -> dict:
         """Return protocol usage plus offline diagnostics, optionally scoped to one project."""
-        now = _time(utc_now() if generated_at is None else generated_at)
+        now = utc_time(utc_now() if generated_at is None else generated_at)
         if project is not None:
             _project(project)
         usage, projects, findings = [], [], []
@@ -297,7 +303,7 @@ class UsageIndex:
                 usage.extend(
                     dict(
                         row,
-                        acquired_at=_time(row["acquired_at"]),
+                        acquired_at=utc_time(row["acquired_at"]),
                         project_revision=cursor,
                         last_project_event_id=cursor_event,
                         last_synced_at=last_sync,

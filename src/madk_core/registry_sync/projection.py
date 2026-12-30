@@ -2,11 +2,11 @@
 
 import re
 from collections import defaultdict
-from datetime import UTC, datetime
 from math import isfinite
 
 from ..enums import EventType, MembershipStatus
 from ..quota import VALID_CONFIDENCE
+from ..usage_index import utc_time
 
 MEMBERSHIP_STATUS = {
     EventType.MEMBERSHIP_ENABLED: MembershipStatus.ENABLED,
@@ -18,15 +18,6 @@ MEMBERSHIP_STATUS = {
 
 def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
-
-
-def utc_time(value):
-    if not isinstance(value, str):
-        raise TypeError("Expected a timezone-aware timestamp")
-    time = datetime.fromisoformat(value)
-    if time.utcoffset() is None:
-        raise ValueError("Timestamp must include its UTC offset")
-    return time.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def quota_observation(event, accepted_at, *, replay=False):
@@ -50,7 +41,12 @@ def quota_observation(event, accepted_at, *, replay=False):
     if "remaining_percent" in data and (unit != "percent" or data["remaining_percent"] != value):
         raise ValueError("Legacy remaining_percent conflicts with the quota value or unit")
     if value is not None:
-        if type(value) not in (float, int) or not isfinite(value) or value < 0:
+        try:
+            valid = type(value) in (float, int) and value >= 0 and isfinite(value)
+        except OverflowError:
+            # JSON integers can exceed the range understood by math.isfinite.
+            valid = False
+        if not valid:
             raise ValueError("Quota value must be a finite non-negative number")
         if confidence == "unknown" or (unit == "percent" and value > 100):
             raise ValueError("Quota value conflicts with its confidence or unit")
@@ -67,7 +63,7 @@ def quota_observation(event, accepted_at, *, replay=False):
             if reset <= observed:
                 raise ValueError
             observation["reset_at"] = reset
-        except (ValueError, OverflowError):
+        except ValueError:
             if not replay:
                 raise ValueError("Invalid reset_at or reset does not follow observation") from None
             # Older inboxes accepted this field unchecked. Keep the lease and
