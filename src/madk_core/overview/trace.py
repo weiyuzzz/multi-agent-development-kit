@@ -106,10 +106,13 @@ def _links(records, tasks, sessions, now):
     return links
 
 
-def _activity(session, link, now):
+def _activity(task, session, link, now):
     # An activity sample cannot reactivate a completed session or release a lease.
     if session["status"] == "ended" or session.get("control_status") == "stopped":
         return "ended"
+    # A reused conversation can now be active on a different assignment.
+    if task.get("lease_status") == "released":
+        return "unknown"
     if session["status"] == "waiting_input":
         return "waiting_input"
     if not link:
@@ -164,7 +167,7 @@ def trace(data, repository, path=None, *, now=None):
                 {
                     "assignment_id": aid,
                     "session_id": sid,
-                    "activity": _activity(sessions[sid], item, now),
+                    "activity": _activity(task, sessions[sid], item, now),
                     "device_id": item["device_id"] if item else None,
                     "thread": threads.setdefault(native, len(threads) + 1) if native else None,
                     "shared": bool(native and uses[native] > 1),

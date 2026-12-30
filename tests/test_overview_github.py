@@ -16,6 +16,7 @@ from madk_core.errors import PolicyViolation
 from madk_core.github_adapter import GitHubProjectAdapter
 from madk_core.github_client import GitHubFile
 from madk_core.overview.github import SnapshotClient, github_snapshot
+from madk_core.overview.trace import trace
 
 SHA = "a" * 40
 PACKET = assignment_packet()
@@ -154,9 +155,12 @@ def test_delivery_requires_explicit_matching_release(project, monkeypatch):
     )
     monkeypatch.setattr(GitHubProjectAdapter, "read_events", lambda self: events)
     client = Reads(project.client)
-    assert (
-        github_snapshot(client, PROJECT_REPOSITORY)["assignments"][0]["lease_status"] == "unknown"
+    events.append(
+        events[1] | {"event_type": "session.status_changed", "payload": {"status": "waiting_input"}}
     )
+    before = github_snapshot(client, PROJECT_REPOSITORY)
+    assert before["assignments"][0]["lease_status"] == "unknown"
+    assert trace(before, PROJECT_REPOSITORY)["rows"][0]["activity"] == "waiting_input"
     events.append(
         {
             "project_id": "project-a",
@@ -167,8 +171,11 @@ def test_delivery_requires_explicit_matching_release(project, monkeypatch):
             "payload": payload | {"stopped_session": sid, "reason": "pr_created"},
         }
     )
-    (row,) = github_snapshot(client, PROJECT_REPOSITORY)["assignments"]
+    after = github_snapshot(client, PROJECT_REPOSITORY)
+    (row,) = after["assignments"]
     assert row["lease_status"] == "released" and row["status"] == "in_review"
+    assert trace(after, PROJECT_REPOSITORY)["rows"][0]["activity"] == "unknown"
+    assert after["sessions"] == before["sessions"]
     assert row["evidence"]["released_by"] == "leader-a"
     assert row["evidence"]["release_id"] == "delivery-" + key
     for field, wrong in (("reason", "timeout"), ("checkpoint_commit", "c" * 40)):

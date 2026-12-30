@@ -96,6 +96,51 @@ for (const width of [360, 1440]) {
                 JSON.stringify([localStorage, sessionStorage]),
             ),
         ).not.toContain("laptop");
+        // An older host can still report the live session on a released attempt.
+        const first = snapshot.assignments[0];
+        first.lease_status = "released";
+        first.status = "in_review";
+        snapshot.assignments.push({
+            ...first,
+            assignment_id: "new",
+            issue_ref: "other/repository#4",
+            status: "active",
+            lease_status: "held",
+        });
+        snapshot.sessions[0].status = "active";
+        trace.attempts = 2;
+        trace.rows[0].activity = "running";
+        trace.rows.forEach((r) => (r.shared = true));
+        trace.rows.push({ ...trace.rows[0], assignment_id: "new" });
+        await page.getByRole("button", { name: "刷新" }).click();
+        const old = flow
+            .locator("details")
+            .filter({ hasText: "full/repository#4" });
+        const current = flow
+            .locator("details")
+            .filter({ hasText: "other/repository#4" });
+        await expect(old.locator("summary")).toContainText("执行权已释放");
+        await expect(old).not.toContainText(/执行中|等待输入|已结束/);
+        await expect(old.locator(".traceRow")).toHaveCount(2);
+        await flow.locator("select").selectOption("");
+        await expect(current).toContainText("执行中");
+        await expect(current).not.toContainText("执行权已释放");
+        await expect(flow.locator(".traceCount")).toContainText(
+            "全部 2 次派单 · 2 个已关联会话 · 1 个原生线程",
+        );
+        await flow.getByRole("button", { name: "关系图" }).click();
+        await expect(old.locator("summary")).toContainText("执行权已释放");
+        await old.locator("summary").click();
+        await expect(old.getByText("历史关联").first()).toBeVisible();
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        trace.rows[0].activity = "ended";
+        snapshot.sessions[0].status = "ended";
+        trace.rows[2].activity = "ended";
+        await page.getByRole("button", { name: "刷新" }).click();
+        await expect(old).toContainText("已结束");
+        await expect(old.locator("summary")).toContainText("执行权已释放");
         trace.project_id = "another";
         await page.getByRole("button", { name: "刷新" }).click();
         await expect(flow).toHaveCount(0);

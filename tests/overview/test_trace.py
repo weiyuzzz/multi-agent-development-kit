@@ -156,6 +156,63 @@ def test_wrong_project_missing_assignment_and_late_observation(tmp_path):
         trace(data, REPO)
 
 
+@pytest.mark.parametrize("status", ["in_review", "handed_off"])
+def test_released_attempt_does_not_borrow_current_session_activity(tmp_path, status):
+    data, doc = sample()
+    old, current = data["assignments"]
+    old.update(status=status, lease_status="released")
+    current.update(status="active", session_id="s1")
+    data["sessions"][0]["status"] = "active"
+    doc["links"][3]["session_id"] = "s1"
+    doc["links"][0]["observed_at"] = (NOW - timedelta(seconds=2)).isoformat()
+    doc["links"][1]["observed_at"] = doc["links"][2]["observed_at"] = NOW.isoformat()
+    original = copy.deepcopy(data)
+    result = project(tmp_path / "file", data, doc)
+    assert result["evidence"] == "verified"
+    assert [row["activity"] for row in result["rows"]] == [
+        "unknown",
+        "unknown",
+        "unknown",
+        "running",
+    ]
+    assert (result["attempts"], result["sessions"], result["threads"], result["unassigned"]) == (
+        2,
+        3,
+        2,
+        2,
+    )
+    assert all(row["shared"] for row in result["rows"] if row["session_id"] == "s1")
+    assert data == original
+
+
+def test_release_is_independent_of_session_end_and_observation_age(tmp_path):
+    data, doc = sample()
+    old, current = data["assignments"]
+    old.update(status="handed_off", lease_status="held")
+    current.update(status="delivered", lease_status="unknown")
+    path = tmp_path / "file"
+    before = project(path, data, doc)
+    assert [r["activity"] for r in before["rows"]] == [
+        "ended",
+        "disconnected",
+        "waiting_input",
+        "running",
+    ]
+    assert [a["lease_status"] for a in data["assignments"]] == ["held", "unknown"]
+    old["lease_status"] = "released"
+    assert [r["activity"] for r in project(path, data, doc)["rows"]] == [
+        "ended",
+        "unknown",
+        "unknown",
+        "running",
+    ]
+    assert trace(data, REPO)["rows"][0]["activity"] == "ended"
+    data["sessions"][0]["status"] = "waiting_input"
+    assert trace(data, REPO)["rows"][0]["activity"] == "unknown"
+    data["sessions"][0]["control_status"] = "stopped"
+    assert trace(data, REPO)["rows"][0]["activity"] == "ended"
+
+
 def test_no_double_root_or_duplicate_binding(tmp_path):
     data, doc = sample()
     doc["links"].append(doc["links"][0])

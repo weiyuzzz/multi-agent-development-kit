@@ -197,11 +197,13 @@ export function SessionTrace({
             <div className={graph ? "traceGraph" : "traceList"}>
                 {tasks.map((a) => {
                     const items = grouped.get(a.assignment_id) ?? [];
+                    const released = a.lease_status === "released";
                     return (
                         <details key={a.assignment_id} open={!graph}>
                             <summary>
                                 <b>{a.issue_ref}</b> · {a.agent_id} ·{" "}
                                 {a.assignment_id} · {items.length} 个会话
+                                {released && " · 执行权已释放"}
                             </summary>
                             {!items.length && <p>未归属</p>}
                             {items.map((r) => {
@@ -237,7 +239,9 @@ export function SessionTrace({
                                                 : "线程未归属"}
                                         </span>
                                         <span>
-                                            {activity[status]}
+                                            {released && status !== "ended"
+                                                ? "历史关联"
+                                                : activity[status]}
                                             {time && (
                                                 <small>
                                                     {" "}
