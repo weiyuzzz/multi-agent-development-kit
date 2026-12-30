@@ -56,6 +56,17 @@ jobs:
         run: python -m compileall -q src tests
       - if: matrix.suite == 'python'
         run: python -m pytest -q
+      - name: Check Python release artifacts and installed CLI
+        if: matrix.suite == 'python' && runner.os == 'Linux' && matrix.version == '3.12'
+        run: |
+          python -m pip install "build>=1.2.2,<2"
+          output=$(mktemp -d)
+          python -m build --outdir "$output"
+          python scripts/check_python_dist.py "$output"
+          python -m venv "$output/venv"
+          "$output/venv/bin/python" -m pip install --no-index --no-deps "$output"/*.whl
+          cd "$output"
+          "$output/venv/bin/madk" self-check
       - if: matrix.headless
         uses: actions/setup-node@v4
         with:
