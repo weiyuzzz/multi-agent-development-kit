@@ -169,5 +169,8 @@ Future observations, incomplete readings and expired windows require review.
 
 The Worker now writes the existing 1.0 confidence value `reported` for
 App Server percentages. The Python reader also accepts the former `high`
-spelling in old files. Reading a summary does not change a user's pause
+spelling in old files. The Worker reads back its own summary for console
+output. An online heartbeat can coexist with an expired or conflicting
+quota, in which case the console shows the state without a percentage.
+Reading a summary does not change a user's pause
 setting or authorize dispatch.

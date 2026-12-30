@@ -159,7 +159,7 @@ def write_quota_summaries(directory, summaries):
     return written, unchanged
 
 
-def read_quota_summaries(directory, *, now=None):
+def read_quota_summaries(directory, *, now=None, account_id=None):
     """Read summaries, relabelling expired/conflicting readings at read time."""
     directory = Path(directory)
     if directory.is_symlink():
@@ -168,7 +168,10 @@ def read_quota_summaries(directory, *, now=None):
         return {}
     current = utc_time(now or datetime.now(UTC).isoformat())
     result = {}
-    for path in sorted(directory.iterdir()):
+    if account_id is not None and not _ACCOUNT.fullmatch(account_id):
+        raise ValueError("Invalid quota account")
+    paths = sorted(directory.iterdir()) if account_id is None else [directory / f"{account_id}.json"]
+    for path in paths:
         if path.suffix != ".json":
             continue
         if path.is_symlink():

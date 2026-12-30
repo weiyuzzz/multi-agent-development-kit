@@ -176,23 +176,35 @@ def test_offset_reset_is_valid_until_last_microsecond(tmp_path):
     assert read_quota_summaries(tmp_path, now=reset)["acct-1"]["state"] == "expired"
 
 
-def test_worker_probe_summary_matches_shared_schema_and_reads_old_confidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("reset", "expected"), [(4102444800, 15), (946684800, None)])
+def test_worker_probe_summary_matches_shared_schema_and_reads_old_confidence(
+    tmp_path, monkeypatch, capsys, reset, expected,
+):
     def call(method, params):
         if method == "account/read":
             return {"account": {"type": "test"}}
         assert method == "account/rateLimits/read"
-        return {"rateLimits": {"secondary": {"usedPercent": 85, "resetsAt": 4102444800}}}
+        return {"rateLimits": {"secondary": {"usedPercent": 85, "resetsAt": reset}}}
 
     server = SimpleNamespace(call=call)
     monkeypatch.setattr(auto_worker, "connect", lambda *a, **kw: nullcontext(server))
     args = SimpleNamespace(state_dir=tmp_path, device="worker", heartbeat_dir=tmp_path,
                            quota_snapshot=tmp_path / "quota")
+    args.quota_snapshot.mkdir()
+    unrelated = args.quota_snapshot / "other.json"
+    unrelated.write_text("not this worker's summary")
     auto_worker.probe(args, "project", "acct-1")
+    output = capsys.readouterr().out.strip()
+    assert output == ("worker online 15 %" if expected is not None else "worker online expired")
+    assert unrelated.read_text() == "not this worker's summary"
     path = args.quota_snapshot / "acct-1.json"
     row = json.loads(path.read_text())
     schema = Path(__file__).parents[1] / "schemas/quota-summary.schema.json"
     jsonschema.validate(row, json.loads(schema.read_text()))
-    assert row["remaining_percent"] == 15 and row["hint"] == "pause"
+    assert row["remaining_percent"] == expected
+    assert row["hint"] == ("pause" if expected is not None else "verify")
     path.write_text(json.dumps(dict(row, confidence="high")))
-    restored = read_quota_summaries(args.quota_snapshot, now=row["observed_at"])["acct-1"]
+    restored = read_quota_summaries(
+        args.quota_snapshot, now=row["observed_at"], account_id="acct-1"
+    )["acct-1"]
     assert restored == row
