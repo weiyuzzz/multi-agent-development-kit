@@ -21,6 +21,41 @@ function endpoint(input) {
         throw Error('Use the authorized HTTPS origin or local loopback')
     return url.origin
 }
+const primary = (q) =>
+    q != null &&
+    q.additional !== true &&
+    (!q.limitId || q.limitId === 'codex') &&
+    Number.isSafeInteger(q.windowMinutes) &&
+    q.windowMinutes > 0
+const percent = (n) => Number.isFinite(n) && n >= 0 && n <= 100
+const readable = (p) => ['ok', 'rateLimited'].includes(p.status)
+
+// The Hub may pick one winner before sending the aggregate. Device details
+// may veto a reading, but never introduce a pool, a window or a newer clock.
+function checkDevices(stats, pools, latest) {
+    for (const d of stats.devices) {
+        const providers = d.limits?.providers
+        if (!Array.isArray(providers)) continue
+        for (const p of providers) {
+            if (p?.provider !== 'codex' || !readable(p) || !Array.isArray(p.windows)) continue
+            const pool = pools.get(p.accountKey)
+            const observedAt = at(p.updatedAt)
+            if (!pool || !observedAt) continue
+            for (const q of p.windows) {
+                if (!primary(q) || !percent(q.remainingPercent)) continue
+                const entry = latest.get(pool + '/' + q.windowMinutes)
+                if (!entry || entry.row.observedAt !== observedAt) continue
+                const { row, reading } = entry
+                const reset = at(q.resetsAt)
+                if (!reset || !row.reset || !percent(reading)) continue
+                if (reading !== q.remainingPercent || row.reset !== reset) {
+                    row.conflict = true
+                    row.remaining = null
+                }
+            }
+        }
+    }
+}
 // Aliases live only for this connection. Never send raw provider or device records to IPC.
 function projection() {
     const devices = new Map(),
@@ -31,6 +66,7 @@ function projection() {
     }
     return (stats, history, now) => {
         validate(stats)
+        const present = new Set(stats.devices.map((d) => d.deviceId))
         const rows = stats.devices.map((d) => ({
             id: alias(devices, d.deviceId),
             receivedAt: at(d.receivedAt),
@@ -48,14 +84,8 @@ function projection() {
             const pool = known ? alias(pools, p.accountKey) : null
             const observedAt = at(p.updatedAt)
             for (const q of p.windows) {
+                if (!primary(q)) continue
                 const minutes = q.windowMinutes
-                if (
-                    q.additional === true ||
-                    (q.limitId && q.limitId !== 'codex') ||
-                    !Number.isSafeInteger(minutes) ||
-                    minutes <= 0
-                )
-                    continue
                 const reset = at(q.resetsAt)
                 const remaining = q.remainingPercent
                 const freshUntil = Math.min(reset || 0, (observedAt || 0) + lifetime)
@@ -64,10 +94,8 @@ function projection() {
                     observedAt <= now &&
                     freshUntil > now &&
                     p.stale !== true &&
-                    ['ok', 'rateLimited'].includes(p.status) &&
-                    Number.isFinite(remaining) &&
-                    remaining >= 0 &&
-                    remaining <= 100
+                    readable(p) &&
+                    percent(remaining)
                 const key = (pool || 'unknown-' + index) + '/' + minutes
                 const row = {
                     pool,
@@ -76,12 +104,12 @@ function projection() {
                     reset,
                     freshUntil,
                     remaining: valid ? remaining : null,
-                    source: devices.get(p.sourceDeviceId) ?? null,
+                    source: present.has(p.sourceDeviceId) ? devices.get(p.sourceDeviceId) : null,
                     conflict: false,
                 }
-                const previous = latest.get(key)
+                const previous = latest.get(key)?.row
                 if (!previous || (previous.observedAt || 0) < (observedAt || 0))
-                    latest.set(key, row)
+                    latest.set(key, { row, reading: remaining })
                 else if (
                     previous.observedAt === observedAt &&
                     (previous.remaining !== row.remaining || previous.reset !== reset)
@@ -91,11 +119,12 @@ function projection() {
                 }
             }
         }
+        checkDevices(stats, pools, latest)
         return {
             asOf: at(stats.updatedAt),
             receivedAt: now,
             devices: rows,
-            windows: [...latest.values()],
+            windows: Array.from(latest.values(), ({ row }) => row),
             today: tokens(stats.periods?.today?.totalTokens),
             historyDays:
                 history?.summary?.activeDaysComplete === true
