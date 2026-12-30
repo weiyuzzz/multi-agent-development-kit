@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Redacted supervised Goal receipt review v1",
+  "$defs": {
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempts",
+        "measured",
+        "reported_tokens"
+      ],
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "measured": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reported_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "stage",
+        "tokens",
+        "released"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "open",
+            "delivered",
+            "handoff",
+            "rejected",
+            "accepted"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "execution",
+            "rework"
+          ]
+        },
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "released": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "const": "disabled"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "source",
+        "outcome_count",
+        "accepted",
+        "pending"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "source": {
+          "const": "receipt"
+        },
+        "outcome_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted": {
+          "$ref": "#/$defs/totals"
+        },
+        "pending": {
+          "$ref": "#/$defs/totals"
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "issue",
+              "accepted",
+              "rows",
+              "attempts",
+              "measured",
+              "reported_tokens"
+            ],
+            "properties": {
+              "issue": {
+                "type": "string",
+                "pattern": "^issue-[1-9][0-9]*$"
+              },
+              "accepted": {
+                "type": "boolean"
+              },
+              "rows": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/attempt"
+                }
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "measured": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reported_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
