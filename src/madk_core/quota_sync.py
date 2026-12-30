@@ -8,7 +8,9 @@ Expiry is evaluated at read time so stale summaries are labelled, not trusted.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -119,6 +121,21 @@ def _same_observation(prior, incoming):
     }
 
 
+def _publish(target, summary):
+    """Only expose complete snapshots, including when a probe is interrupted."""
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write((json.dumps(summary, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, target)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
 def write_quota_summaries(directory, summaries):
     """Write summaries into directory; return (written, unchanged) account lists.
 
@@ -152,9 +169,7 @@ def write_quota_summaries(directory, summaries):
             if comparable == prior_comparable:
                 unchanged.append(summary["account_id"])
                 continue
-        target.write_text(
-            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        _publish(target, summary)
         written.append(summary["account_id"])
     return written, unchanged
 
