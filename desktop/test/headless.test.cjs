@@ -40,13 +40,97 @@ test('Auth changes do not carry the prior identity or session', async () => {
 test('Codex only returns verified windows, never reads stdin', async () => {
     for (const status of ['ready', 'changed', 'login']) {
         const value = await collect(['--codex-home', __dirname], null, async () => ({
-            status, fingerprint: 'private', workspace: 'private',
+            status, fingerprint: 'private', workspace: 'private', observedAt: Date.now(),
             quota: [{ minutes: 300, remaining: 32, reset: 4_000_000_000 }],
         }))
         assert.equal(value.windows.length, status === 'ready' ? 1 : 0)
         assert.equal(JSON.stringify(value).includes('private'), false)
     }
 })
+
+const now = 2_000_000_000_000
+const reset = now / 1000 + 1
+const week = { minutes: 10080, remaining: 0, reset }
+const codex = sample => collect(['--codex-home', __dirname], null, async () => ({
+    status: 'ready', fingerprint: 'private', observedAt: now - 1000, ...sample,
+}), () => now)
+
+test('a credits-only Codex response is not an empty success or a percentage', async () => {
+    for (const credits of [0, 7.25]) {
+        const value = await codex({ credits, quota: [] })
+        assert.equal(value.status, 'ready')
+        assert.equal(value.credits, credits)
+        assert.equal(value.observedAt, now - 1000)
+        assert.equal(value.receivedAt, now)
+        assert.deepEqual(value.windows, [])
+    }
+    for (const credits of [null, -1, '0', NaN, Infinity]) {
+        const value = await codex({ credits, quota: [] })
+        assert.equal(value.status, 'unknown')
+        assert.equal(value.credits, null)
+    }
+})
+
+test('only current Codex windows survive the second identity read', async () => {
+    const expired = { minutes: 300, remaining: 71, reset: now / 1000 }
+    const value = await codex({ credits: 0, quota: [expired, { ...week, label: 'private' }] })
+    assert.equal(value.status, 'ready')
+    assert.deepEqual(value.windows, [week])
+    assert.equal(value.credits, 0)
+    assert.equal(JSON.stringify(value).includes('private'), false)
+    assert.equal((await codex({ quota: [expired] })).status, 'unknown')
+    assert.equal((await codex({ quota: [week], observedAt: now - 239999 })).status, 'ready')
+    for (const observedAt of [undefined, null, now + 1, now - 240000]) {
+        const result = await codex({ observedAt, credits: 7, quota: [week] })
+        assert.equal(result.status, 'unknown')
+        assert.deepEqual(result.windows, [])
+        assert.equal(result.credits, null)
+    }
+})
+
+test('a changed or missing Codex identity never carries a previous observation', async () => {
+    for (const state of [{ status: 'changed' }, { status: 'login' }, { fingerprint: null }]) {
+        const result = await codex({ ...state, quota: [week], credits: 9 })
+        assert.equal(result.identity, 'unknown')
+        assert.notEqual(result.status, 'ready')
+        assert.equal(result.observedAt, null)
+        assert.deepEqual(result.windows, [])
+        assert.equal(result.credits, null)
+    }
+})
+
+test('gateway limits are independent of subscription windows, spend and token counts', () => {
+    const entry = { used_percentage: 3.2, resets_at: reset, limit_usd: 999, period: 'private' }
+    const cases = [
+        [0, 100, false],
+        [3.2, 96, false],
+        [100, 0, false],
+        [105.5, 0, true],
+    ]
+    for (const [used, remaining, overLimit] of cases) {
+        const spend_limit = { ...entry, used_percentage: used }
+        const result = claudeStatus({ rate_limits: { spend_limit } }, now)
+        assert.equal(result.status, 'observed')
+        assert.deepEqual(result.spendLimit, { remaining, reset, overLimit })
+        assert.deepEqual(result.windows, [])
+        assert.deepEqual(result.contextTokens, { input: null, output: null })
+        assert.doesNotMatch(JSON.stringify(result), /private|999|usd/)
+    }
+    for (const invalid of [
+        { resets_at: now / 1000 },
+        { used_percentage: -1 },
+        { used_percentage: '5' },
+        { used_percentage: Infinity },
+        { resets_at: null },
+    ]) {
+        const result = claudeStatus({
+            rate_limits: { spend_limit: { ...entry, ...invalid }, seven_day: entry },
+        }, now)
+        assert.equal(result.spendLimit, null)
+        assert.deepEqual(result.windows, [{ minutes: 10080, remaining: 96, reset }])
+    }
+})
+
 test('No default home or unbounded status input', async () => {
     await assert.rejects(collect([], null))
     await assert.rejects(collect(['--codex-home', '.'], null))

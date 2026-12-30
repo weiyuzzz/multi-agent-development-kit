@@ -4,6 +4,7 @@ const { EventEmitter } = require('node:events')
 const { PassThrough } = require('node:stream')
 const Ajv = require('ajv/dist/2020')
 const { observe, windows } = require('../host/observer.cjs')
+const { collect } = require('../host/headless.cjs')
 const { createMonitor, diagnostics } = require('../host/monitor.cjs')
 const validate = new Ajv().compile(require('../../schemas/desktop-diagnostics.schema.json'))
 const quota = (usedPercent = 80, minutes = 300) => ({
@@ -101,6 +102,33 @@ test('Business primary can be a single weekly window, without a session lane', a
         (await observe('chosen', { launch: () => both })).quota.map((q) => q.minutes),
         [300, 10080],
     )
+})
+
+test('offline App Server frames reach the headless client without inventing a session window', async () => {
+    const account = chat('Private Studio')
+    account.account.planType = 'self_serve_business_prolite'
+    const reply = limits({
+        primary: quota(35, 10080),
+        credits: { hasCredits: true, unlimited: false, balance: '0.00' },
+    })
+    for (const after of [account, chat('Changed')]) {
+        const child = client([{}, account, reply, after])
+        const value = await collect(['--codex-home', __dirname], null,
+            home => observe(home, { launch: () => child }))
+        assert.doesNotMatch(JSON.stringify(value), /Private Studio|unit@example|business_prolite/)
+        assert.equal(child.kills, 1)
+        if (after === account) {
+            assert.equal(value.status, 'ready')
+            assert.equal(value.credits, 0)
+            assert.ok(value.receivedAt >= value.observedAt)
+            assert.deepEqual(value.windows, [{ minutes: 10080, remaining: 65, reset: 2100000000 }])
+        } else {
+            assert.equal(value.status, 'changed')
+            assert.equal(value.credits, null)
+            assert.equal(value.observedAt, null)
+            assert.deepEqual(value.windows, [])
+        }
+    }
 })
 
 test('timeout, cancellation and missing CLI do not report known usage', async () => {
