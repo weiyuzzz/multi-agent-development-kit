@@ -26,7 +26,7 @@ def _batch(args):
 
 def _pull(args):
     from ..device import GhClient
-    from .pull import sweep
+    from .pull import sweep, watch
 
     # Serialize complete sweeps, including the remote read and the gap between rounds.
     # Never hold the inbox or usage index transaction while sleeping.
@@ -36,8 +36,9 @@ def _pull(args):
         client = GhClient()
         needs_review = False
         remaining = args.rounds
-        while True:
-            report = sweep(sync, client, args.github_user_id, args.source)
+        inputs = (sync, client, args.github_user_id, args.source)
+        reports = watch(*inputs) if args.action == "watch" else (sweep(*inputs),)
+        for report in reports:
             print(json.dumps(report), flush=True)
             if any(row["status"] != "imported" for row in report["projects"]):
                 needs_review = True
