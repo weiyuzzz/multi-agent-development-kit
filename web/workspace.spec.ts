@@ -99,6 +99,44 @@ test("同名项目从任务进入成员与导入，审计仅管理员可读", as
         await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(360);
 });
+test("Leader 在窄屏核对点数和标签建议，不提供演练入口", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 820 });
+    const issue = {
+        ref: "org/one#1",
+        title: "[Worker] fix: 交接",
+        priority: "P3",
+        suggestion: null,
+        labels: [],
+        points: null,
+        planning: {
+            labels: ["type:bug", "area:worker"],
+            points: 3,
+            basis: "module",
+        },
+    };
+    await page.route("**/api/tasks", (r) =>
+        r.fulfill({
+            json: {
+                mode: "isolated",
+                projects: [
+                    { ...projects[0], state: "imported", issues: [issue] },
+                ],
+            },
+        }),
+    );
+    await start(page, "leader");
+    await page.getByRole("button", { name: "任务", exact: true }).click();
+    const row = page.locator(".ws-row");
+    await expect(row).toContainText("所有者优先级 P3");
+    await expect(row).toContainText("建议标签 type:bug · area:worker");
+    await expect(row).toContainText("建议点数 3");
+    await expect(row).toContainText("单模块");
+    await expect(row.getByRole("button")).toHaveCount(0);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+});
+
 test("Leader 只读任务随授权范围变化收起，不回退到其他项目", async ({
     page,
 }) => {

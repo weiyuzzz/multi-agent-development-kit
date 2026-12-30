@@ -128,6 +128,8 @@ def test_current_import_only(team, tmp_path):
     submit("import", None)
     submit("confirm", "org/web#7")
     assert task()["confirmed"] == "org/web#7"
+    assert task()["issues"] == admin.get(URL).json["issues"]
+    assert task()["issues"][0]["planning"]["basis"] == "provided"
     import time
 
     records = admin.get(URL).json["records"]

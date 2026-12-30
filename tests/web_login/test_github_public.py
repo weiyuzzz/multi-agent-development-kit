@@ -49,6 +49,7 @@ def test_snapshot_lifecycle(tmp_path):
     preview = client.get(url).json
     assert preview["issues"][0]["priority"] == "P2"
     assert preview["github"]["pulls"][0]["ref"] == REPO + "#2"
+    assert "planning" not in preview["github"]["pulls"][0]
     path = tmp_path / "issues.json"
     before = path.read_bytes()
     with pytest.raises(ValueError):

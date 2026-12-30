@@ -11,6 +11,7 @@ from ..errors import ConflictError, MadkError
 from ..event_store import JsonlEventStore
 from ..issue_ref import validate_issue_ref
 from .access import unique_keys
+from .intake_planning import display_issues
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 
@@ -170,7 +171,7 @@ def task_view(source, project, history, events, active):
     result["github"] = github
     # A pause changes availability, not the receipt for this import.
     confirmed = matches[-1]["payload"]["ref"]
-    return {**result, "state": "imported", "issues": issues, "confirmed": confirmed}
+    return {**result, "state": "imported", "issues": display_issues(issues), "confirmed": confirmed}
 
 
 def install_intake(app, authorize, registry, directory):
@@ -213,7 +214,7 @@ def install_intake(app, authorize, registry, directory):
                     return jsonify(
                         mode="isolated",
                         version=revision,
-                        issues=issues,
+                        issues=display_issues(issues),
                         github=github,
                         digest=digest,
                         leader=p["leader"],

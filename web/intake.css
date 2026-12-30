@@ -1,6 +1,18 @@
 .intake {
     padding-bottom: 18px;
 }
+.issue-planning {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.issue-hints {
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-inline-start: 2px solid var(--sub);
+    background: var(--soft);
+    font-size: 13px;
+    line-height: 1.6;
+}
 .issue-list {
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;

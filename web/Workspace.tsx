@@ -13,6 +13,7 @@ import {
 import { AccountAdmin } from "./AccountAdmin";
 import { ProjectAdmin } from "./ProjectAdmin";
 import { Usage } from "./Usage";
+import { IssuePlanning, type Issue } from "./IssuePlanning";
 import "./workspace.css";
 
 type ProjectSummary = { id: string; name: string; memberCount: number };
@@ -28,14 +29,7 @@ type TaskProject = {
     available: boolean;
     state: "empty" | "imported" | "stale" | "unavailable";
     confirmed: string | null;
-    issues: {
-        ref: string;
-        title: string;
-        priority: string | null;
-        suggestion: string | null;
-        points: number | null;
-        labels: string[];
-    }[];
+    issues: Issue[];
 };
 type RecordRow = {
     id: number;
@@ -138,7 +132,7 @@ function Tasks({
             </div>
             <p>
                 演练记录仅对应当前清单，暂停 Leader
-                不会删除记录。演练不会创建派单、预留或租约。
+                不会删除记录。演练不会创建派单、预留或租约。分流建议仅供核对。
             </p>
             {notice}
             {selected && rows && !p && (
@@ -200,14 +194,7 @@ function Tasks({
                                     <small>{i.ref}</small>
                                     <small>{i.labels.join(" · ")}</small>
                                 </div>
-                                <div>
-                                    {i.priority ?? "建议 " + i.suggestion}
-                                    <small>
-                                        {i.points === null
-                                            ? "点数缺失"
-                                            : i.points + " 点"}
-                                    </small>
-                                </div>
+                                <IssuePlanning issue={i} />
                                 <span
                                     className={
                                         "ac-state " +

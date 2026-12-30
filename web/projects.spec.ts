@@ -210,7 +210,13 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
                     {
                         ...issue,
                         ref: "org/api#7",
-                        title: "缺少优先级",
+                        title: "[Web] fix: 缺少优先级",
+                        points: null,
+                        planning: {
+                            labels: ["area:web"],
+                            points: 3,
+                            basis: "module",
+                        },
                         priority: null,
                         suggestion: "P1",
                     },
@@ -237,6 +243,11 @@ test("已有 Issue 导入与首次派单演练分开确认，建议不升级为�
     ).toHaveAttribute("href", "https://github.com/org/web/pull/8");
     await expect(panel.locator(".issue-preview")).toHaveCount(2);
     await expect(panel).toContainText("P1");
+    const rows = panel.locator(".issue-preview");
+    await expect(rows.first()).not.toContainText("建议点数");
+    await expect(rows.last()).toContainText("建议点数 3");
+    await expect(rows.last()).toContainText("建议标签 area:web");
+    await expect(rows.last()).toContainText("所有者优先级 未指定");
     await click("导入清单");
     expect(writes).toEqual([]);
     await click("确认导入");
