@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from ..issue_ref import issue_key
-from ..overview.trace import _links, _load, trace
+from ..overview.trace import _links, _load, _unique, trace
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 PARTS = ("input", "cache_read", "cache_write", "output", "reasoning")
@@ -93,14 +93,20 @@ def _stamp(value):
     return dt.astimezone(UTC).isoformat(timespec="microseconds")
 
 
-def _valid_parts(parts, total):
+def _valid_parts(parts, total, *, increment=False):
+    if (
+        type(parts) is not dict
+        or set(parts) != set(PARTS)
+        or not all(map(_number, parts.values()))
+        or parts["reasoning"] > parts["output"]
+    ):
+        return False
+    if increment:
+        # Stored deltas have already deducted the two cache subsets from input.
+        return sum(parts[k] for k in RATES) == total
     return (
-        type(parts) is dict
-        and set(parts) == set(PARTS)
-        and all(_number(v) for v in parts.values())
-        and parts["input"] + parts["output"] == total
+        parts["input"] + parts["output"] == total
         and parts["cache_read"] + parts["cache_write"] <= parts["input"]
-        and parts["reasoning"] <= parts["output"]
     )
 
 
@@ -168,14 +174,55 @@ def _check_projection(db, project):
         raise LedgerConflict("Missing or outdated ledger baseline. Rebuild from verified inputs.")
 
 
+def _stored_json(raw):
+    try:
+        return json.loads(raw, object_pairs_hook=_unique)
+    except (TypeError, ValueError, RecursionError):
+        raise LedgerConflict("Invalid ledger JSON. Rebuild from verified inputs.") from None
+
+
+def _require_valid(condition):
+    if not condition:
+        raise LedgerConflict("Inconsistent ledger values. Rebuild from verified inputs.")
+
+
+def _identifier(value):
+    return isinstance(value, str) and _ID.fullmatch(value)
+
+
+def _valid_rates(rates):
+    return type(rates) is dict and all(
+        _identifier(model)
+        and type(values) is dict
+        and set(values) == set(RATES)
+        and all(map(_number, values.values()))
+        for model, values in rates.items()
+    )
+
+
 def _counter_index(db):
     """Reconstruct source ownership from v1 tips inside the caller's transaction."""
     owners = {}
     latest = {}
-    for stream, stamp, origin in db.execute(
-        "SELECT stream,stamp,json_extract(sample,'$.origin') FROM tips"
-    ):
-        counter, epoch, model = json.loads(stream)
+    streams = {}
+    for stream, stamp, raw in db.execute("SELECT stream,stamp,sample FROM tips"):
+        labels = _stored_json(stream)
+        _require_valid(
+            isinstance(labels, list) and len(labels) == 3 and all(map(_identifier, labels))
+        )
+        counter, epoch, model = labels
+        sample = _stored_json(raw)
+        _require_valid(
+            isinstance(sample, dict)
+            and sample.get("origin") in ("local", "receipt", "hub", "goal")
+            and _number(sample.get("total"))
+            and "components" in sample
+            and (
+                sample["components"] is None or _valid_parts(sample["components"], sample["total"])
+            )
+        )
+        origin = sample["origin"]
+        streams[stream] = origin, model, sample["total"]
         key = counter, epoch
         if key in owners:
             raise LedgerConflict(
@@ -188,7 +235,37 @@ def _counter_index(db):
             latest[counter] = stamp, None
     if any(epoch is None for _, epoch in latest.values()):
         raise LedgerConflict("Ambiguous counter epochs. Rebuild from verified inputs.")
-    return owners, latest
+    return owners, latest, streams
+
+
+def _checked_increments(db):
+    """Validate once as each report consumes its snapshot, including unmapped rows."""
+    _, _, streams = _counter_index(db)
+    for stream, stamp, issue, aid, stage, model, count, raw, reason in db.execute(
+        "SELECT stream,stamp,issue,attempt,stage,model,quantity,components,reason "
+        "FROM increments ORDER BY id"
+    ):
+        # _check_projection already established that every stream has a tip.
+        origin, expected_model, remaining = streams[stream]
+        _require_valid(model == expected_model and _number(count) and 0 < count <= remaining)
+        # A nonzero baseline is legitimate. A negative remainder never is.
+        streams[stream] = origin, model, remaining - count
+        if reason == "attributed":
+            _require_valid(
+                isinstance(issue, str) and issue and _identifier(aid) and stage in STAGES
+            )
+        else:
+            _require_valid(
+                reason in ("unverified", "boundary")
+                and issue is None
+                and aid is None
+                and stage is None
+            )
+        parts = None
+        if raw is not None:
+            parts = _stored_json(raw)
+            _require_valid(_valid_parts(parts, count, increment=True))
+        yield stamp, issue, aid, stage, model, count, parts, reason, origin
 
 
 class Ledger:
@@ -223,7 +300,7 @@ class Ledger:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             _check_projection(self.db, self.project)
-            owners, latest = _counter_index(self.db)
+            owners, latest, _ = _counter_index(self.db)
             for row in readings:
                 counts[self._record(row, verified, owners, latest)] += 1
         return dict(counts)
@@ -309,17 +386,7 @@ class Ledger:
 
     def prices(self, version, rates):
         """Immutable integer nano-USD per token. An absent model remains unpriced."""
-        if (
-            not _ID.fullmatch(version)
-            or type(rates) is not dict
-            or any(
-                not _ID.fullmatch(m)
-                or type(values) is not dict
-                or set(values) != set(RATES)
-                or not all(map(_number, values.values()))
-                for m, values in rates.items()
-            )
-        ):
+        if not _identifier(version) or not _valid_rates(rates):
             raise ValueError("Invalid rate card")
         raw = json.dumps(rates, sort_keys=True)
         with self.db:
@@ -333,20 +400,23 @@ class Ledger:
         entry = self.db.execute("SELECT rates FROM prices WHERE version=?", (version,)).fetchone()
         if not entry:
             raise ValueError("Unknown price version")
-        return json.loads(entry[0])
+        rates = _stored_json(entry[0])
+        _require_valid(_valid_rates(rates))
+        return rates
 
     def report(self, version=None, offset_minutes=0, *, redacted=True):
         with self.db:
             self.db.execute("BEGIN")
             _check_projection(self.db, self.project)
-            _counter_index(self.db)
             return self._report(version, offset_minutes, redacted)
 
     def _report(self, version, offset_minutes, redacted):
         if type(offset_minutes) is not int or not -720 <= offset_minutes <= 840:
             raise ValueError("Invalid UTC offset")
         zone = timezone(timedelta(minutes=offset_minutes))
-        rates = self._prices(version) if version else {}
+        if version is not None and not _identifier(version):
+            raise ValueError("Invalid price version")
+        rates = self._prices(version) if version is not None else {}
         groups = {}
         aliases = {}
 
@@ -356,9 +426,8 @@ class Ledger:
             table = aliases.setdefault(prefix, {})
             return table.setdefault(value, f"{prefix}-{len(table) + 1}")
 
-        for stamp, issue, aid, stage, model, count, parts, reason in self.db.execute(
-            "SELECT stamp,issue,attempt,stage,model,quantity,components,reason "
-            "FROM increments ORDER BY id"
+        for stamp, issue, aid, stage, model, count, values, reason, _ in _checked_increments(
+            self.db
         ):
             day = str(datetime.fromisoformat(stamp).astimezone(zone).date())
             issue = issue_key(issue)
@@ -378,8 +447,7 @@ class Ledger:
                 }
             group = groups[key]
             group["tokens"] += count
-            if parts:
-                values = json.loads(parts)
+            if values is not None:
                 for k in PARTS:
                     group[k] += values[k]
                 if model in rates and group["api_nano_usd"] is not None:
