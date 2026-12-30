@@ -152,6 +152,26 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 
 \* 第 9 项若所有者裁减，须在发布说明已知限制中明示，不得默认视为通过。第 9 项的裁减不自动豁免第 4a 项。
 
+### 核对 Python 分发包
+
+第 8 项还需检查实际分发文件。使用同一提交的干净检出和隔离的 Python 3.11+ 环境。
+在仓库根目录执行以下命令，输出目录应为空。构建工具先生成源码包，再使用该包构建 wheel。
+
+```sh
+python -m pip install "build>=1.2.2,<2"
+python -m build --outdir dist
+python scripts/check_python_dist.py dist
+```
+
+[核对脚本](../scripts/check_python_dist.py)只读本地文件。目录中应只有一份源码包和一个 wheel。
+两者都须声明当前版本的 madk-core、`License-Expression: MIT` 和 `License-File: LICENSE`。
+脚本分别核对源码包顶层和 wheel 的 `.dist-info/licenses/` 中的许可原文，允许 LF 与 CRLF 换行差异。
+遇到旧声明、重复字段、缺件或文本不一致时停止，核对源码与构建日志，在新目录重新构建。
+
+在另一个空虚拟环境中，用 `python -m pip install --no-index --no-deps` 加上刚核对过的 wheel 路径，
+切换到仓库外运行 `madk self-check`。仅装基础包时允许报告缺少可选 YAML 和系统凭据库支持。
+现有 Ubuntu Python 3.12 作业执行这组检查。通过后仍须按[安装指南](INSTALL-GUIDE.md)核对设备依赖和实际启用流程。
+
 ## 与 V2/V3 的边界
 
 - V2：GitHub App 安装令牌验证与迁移、第二产品 Skill 验证、
