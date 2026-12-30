@@ -42,10 +42,17 @@ async function waitForExit(pid, name, timeout) {
 
 module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
     assert.equal(process.platform, 'win32')
+    await exerciseProfile(launchArgs, checkDisplay, false)
+    await exerciseProfile(launchArgs, checkDisplay, true)
+}
+
+async function exerciseProfile(launchArgs, checkDisplay, placeholder) {
     const root = await mkdtemp(join(tmpdir(), 'madk-restart-'))
     const profile = join(root, 'profile')
     const home = join(root, 'instance')
     await mkdir(profile)
+    // An existing but uninitialized file used to bypass the first-save guard.
+    if (placeholder) await writeFile(join(profile, 'Local State'), ' '.repeat(1024) + '{}', { flag: 'wx' })
     await mkdir(home)
     await writeFile(join(home, 'config.toml'), '', { flag: 'wx' })
     const env = {
@@ -54,7 +61,8 @@ module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
         MADK_DESKTOP_NO_TRAY: '1',
     }
     let displayChecks = 0
-    for (const mode of ['interrupt', 'close', 'quit']) {
+    const modes = placeholder ? ['interrupt', 'close'] : ['interrupt', 'close', 'quit']
+    for (const mode of modes) {
         const marker = join(root, mode + '.txt')
         const client = await _electron.launch({
             executablePath: require('electron'), args: launchArgs(profile), env, timeout: 45000,
@@ -81,7 +89,7 @@ module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
             if (mode === 'close') {
                 // Check before reconnecting: a missing file must not pass as a new empty book.
                 await verifyFirstSave(client, profile, false)
-                console.log('Encrypted first save reopened after interruption')
+                console.log('Encrypted first save reopened after interruption', { placeholder })
             }
             await page.getByText('选择实例目录', { exact: true }).click()
             await page.getByText(/未找到 Codex 桌面端附带的命令行工具/).waitFor()

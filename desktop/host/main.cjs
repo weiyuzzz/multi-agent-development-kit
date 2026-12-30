@@ -176,17 +176,22 @@ function stop() {
     }
     publish({ status: 'idle' })
 }
-function start(home) {
+async function start(home, canceled) {
     if (!service) {
         // Load archive validators only on first use, before starting the observer.
         const { archive, createBook } = require('./book.cjs')
-        book = createBook(
-            archive(
-                join(app.getPath('userData'), 'observations.v2.bin'),
-                safeStorage,
-                join(app.getPath('userData'), 'observations.v1.bin'),
-            ),
+        const local = archive(
+            join(app.getPath('userData'), 'observations.v2.bin'),
+            safeStorage,
+            join(app.getPath('userData'), 'observations.v1.bin'),
         )
+        if (prepareProfile) {
+            const result = await prepareProfile(safeStorage, local.reopened, canceled)
+            if (canceled()) return 'cancel'
+            if (result === 'restart') return 'profileRestart'
+            if (result !== 'ready') return 'cancel'
+        }
+        book = createBook(local)
         const processEnv = {}
         for (const k of [
             'USERPROFILE',
@@ -261,22 +266,12 @@ async function choose() {
         return 'invalid'
     }
     if (canceled()) return 'cancel'
-    if (!service && process.platform === 'win32') {
-        try {
-            const { waitForProfile } = require('./profile.cjs')
-            if (!(await waitForProfile(app.getPath('userData'), canceled))) return 'cancel'
-        } catch {
-            return canceled() ? 'cancel' : 'storage'
-        }
-        if (canceled()) return 'cancel'
-    }
     try {
-        start(home)
+        return (await start(home, canceled)) ?? 'selected'
     } catch {
         stop()
         return 'storage'
     }
-    return 'selected'
 }
 async function diagnose() {
     const result = await dialog.showSaveDialog(window, {
@@ -417,8 +412,11 @@ async function restoreObservations() {
     }
     await dialog.showMessageBox({ message: '已恢复本地副本。请重新选择并核对实例。' })
 }
+let prepareProfile
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
+    if (process.platform === 'win32')
+        prepareProfile = require('./profile.cjs').profileGuard(app.getPath('userData'))
     app.on('second-instance', () => {
         if (app.isReady() && !quitting) open()
     })
