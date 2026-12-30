@@ -131,6 +131,31 @@ def _validate(row, project):
         raise ValueError("Invalid cumulative measurement")
 
 
+class LedgerConflict(ValueError):
+    """Existing streams cannot be reconciled without the original observations."""
+
+
+def _counter_index(db):
+    """Reconstruct source ownership from v1 tips inside the caller's transaction."""
+    owners = {}
+    latest = {}
+    for stream, stamp, origin in db.execute(
+        "SELECT stream,stamp,json_extract(sample,'$.origin') FROM tips"
+    ):
+        counter, epoch, model = json.loads(stream)
+        key = counter, epoch
+        if key in owners:
+            raise LedgerConflict("Conflicting model labels in ledger. Rebuild from verified inputs.")
+        owners[key] = origin, model
+        if counter not in latest or stamp > latest[counter][0]:
+            latest[counter] = stamp, epoch
+        elif stamp == latest[counter][0]:
+            latest[counter] = stamp, None
+    if any(epoch is None for _, epoch in latest.values()):
+        raise LedgerConflict("Ambiguous counter epochs. Rebuild from verified inputs.")
+    return owners, latest
+
+
 class Ledger:
     def __init__(self, path: Path, project: str):
         if not _ID.fullmatch(project) or path.is_symlink():
@@ -157,14 +182,27 @@ class Ledger:
         counts = Counter()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            owners, latest = _counter_index(self.db)
             for row in readings:
-                counts[self._record(row, verified)] += 1
+                counts[self._record(row, verified, owners, latest)] += 1
         return dict(counts)
 
-    def _record(self, row, verified):
+    def _record(self, row, verified, owners, latest):
         _validate(row, self.project)
         stamp = _stamp(row["observed_at"])
-        stream = json.dumps([row["counter_id"], row["epoch"], row["model"]])
+        counter, epoch, model = row["counter_id"], row["epoch"], row["model"]
+        # A different label from a second source is not an independent contribution.
+        owner = owners.get((counter, epoch))
+        if owner:
+            if owner[0] != row["origin"]:
+                return "overlap"
+            if owner[1] != model:
+                raise ValueError("Counter model changed without a new epoch")
+            if latest[counter][1] != epoch:
+                return "retired"
+        elif counter in latest and stamp <= latest[counter][0]:
+            return "late"
+        stream = json.dumps([counter, epoch, model])
         prior = self.db.execute(
             "SELECT stamp,sample FROM tips WHERE stream=?", (stream,)
         ).fetchone()
@@ -177,8 +215,6 @@ class Ledger:
         if prior:
             old_stamp, raw = prior
             old = json.loads(raw)
-            if row["origin"] != old["origin"]:
-                return "overlap"
             if old.get("truncated"):
                 return "needs_new_epoch"
             if stamp < old_stamp:
@@ -222,6 +258,8 @@ class Ledger:
         self.db.execute(
             "INSERT OR REPLACE INTO tips VALUES (?,?,?)", (stream, stamp, json.dumps(current))
         )
+        owners[counter, epoch] = row["origin"], model
+        latest[counter] = stamp, epoch
         return outcome
 
     def prices(self, version, rates):
@@ -251,6 +289,12 @@ class Ledger:
         return json.loads(entry[0])
 
     def report(self, version=None, offset_minutes=0, *, redacted=True):
+        with self.db:
+            self.db.execute("BEGIN")
+            _counter_index(self.db)
+            return self._report(version, offset_minutes, redacted)
+
+    def _report(self, version, offset_minutes, redacted):
         if type(offset_minutes) is not int or not -720 <= offset_minutes <= 840:
             raise ValueError("Invalid UTC offset")
         zone = timezone(timedelta(minutes=offset_minutes))

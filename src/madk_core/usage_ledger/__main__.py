@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from ..overview.trace import _unique
-from . import Ledger, bindings
+from . import Ledger, LedgerConflict, bindings
 
 
 def read_json(path):
@@ -64,6 +64,8 @@ def main(argv=None):
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         finally:
             book.close()
+    except LedgerConflict as exc:
+        parser.error(str(exc))
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError, sqlite3.Error):
         parser.error("Cannot process private usage. Check project, inputs and output path.")
 

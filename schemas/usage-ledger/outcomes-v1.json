@@ -83,7 +83,8 @@
                         "enum": [
                           "work",
                           "authority",
-                          "acceptance"
+                          "acceptance",
+                          "retry"
                         ]
                       }
                     },
