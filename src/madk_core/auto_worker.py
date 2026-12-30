@@ -2,12 +2,12 @@
 
 import os
 import time
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from . import worker
 from .codex_session.goals import GoalHeld
 from .codex_session.launch import _verify_claim
+from .codex_session.quota_probe import read_dispatch_quota
 from .codex_session.transport import connect
 from .dispatch_watch import _digest
 from .leader_transfer import verify_takeover
@@ -25,13 +25,8 @@ def probe(args, project, account):
     """Only a responding, authenticated local instance can publish a heartbeat."""
     args.state_dir.mkdir(parents=True, exist_ok=True)
     with connect(args.state_dir, goal_workspace=args.state_dir) as server:
-        require(server.call("account/read", {"refreshToken": False})["account"], "Sign in first")
-        limits = server.call("account/rateLimits/read", {})["rateLimits"]
-    windows = [limits[k] for k in ("primary", "secondary") if limits.get(k)]
-    require(windows and all(w.get("resetsAt") for w in windows), "Unknown quota")
-    now = utc_time(datetime.now(UTC).isoformat())
-    reset = datetime.fromtimestamp(min(w["resetsAt"] for w in windows), UTC)
-    value = 100 - max(w["usedPercent"] for w in windows)
+        observed, value, reset = read_dispatch_quota(server)
+    now = utc_time(observed.isoformat())
     reading = {
         "account_id": account,
         "value": value,
