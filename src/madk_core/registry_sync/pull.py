@@ -11,11 +11,11 @@ from . import RegistrySync, _require_project
 
 def _binding(client, owner, repository, repo_id):
     user = client.get_json("/user")
+    if type(user.get("id")) is not int or user["id"] != owner:
+        raise ValueError("GitHub user changed")
     meta = client.get_json(f"/repos/{repository}")
     if not (
-        type(user.get("id")) is int
-        and user["id"] == owner
-        and type(meta.get("id")) is int
+        type(meta.get("id")) is int
         and str(meta["id"]) == repo_id
         and meta.get("private") is True
         and meta.get("visibility") == "private"

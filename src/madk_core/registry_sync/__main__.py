@@ -1,12 +1,14 @@
-"""Queue and replay local Registry Sync inputs or show one project view."""
+"""Queue, replay and inspect Registry Sync inputs or watch selected private projects."""
 
 import argparse
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 from ..event_store import JsonlEventStore
 from ..models import utc_now
+from ..sync_host.store import AlreadyRunning, exclusive
 from . import PendingSyncError, RegistrySync
 
 
@@ -20,6 +22,30 @@ def _batch(args):
                 raise ValueError("Expected an integer Ownership Event expected_revision")
             revision = expected + 1
         yield revision, event
+
+
+def _pull(args):
+    from ..device import GhClient
+    from .pull import sweep
+
+    # Serialize complete sweeps, including the remote read and the gap between rounds.
+    # Never hold the inbox or usage index transaction while sleeping.
+    args.state_dir.mkdir(parents=True, exist_ok=True)
+    with exclusive(args.state_dir):
+        sync = RegistrySync(args.state_dir)
+        client = GhClient()
+        needs_review = False
+        remaining = args.rounds
+        while True:
+            report = sweep(sync, client, args.github_user_id, args.source)
+            print(json.dumps(report), flush=True)
+            if any(row["status"] != "imported" for row in report["projects"]):
+                needs_review = True
+            if remaining is not None:
+                remaining -= 1
+                if remaining == 0:
+                    return int(needs_review)
+            time.sleep(args.interval_seconds)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,9 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     offline.add_argument("project")
     commands.add_parser("recover")
     pull = commands.add_parser("pull", help="Import named private project histories once")
-    pull.add_argument("--github-user-id", type=int, required=True)
-    pull.add_argument("--source", nargs=3, action="append", required=True,
-                       metavar=("PROJECT", "OWNER/REPO", "REPO_ID"))
+    pull.set_defaults(rounds=1)
+    watch = commands.add_parser("watch", help="Repeat private project reads in the foreground")
+    for command in (pull, watch):
+        command.add_argument("--github-user-id", type=int, required=True)
+        command.add_argument(
+            "--source", nargs=3, action="append", required=True,
+            metavar=("PROJECT", "OWNER/REPO", "REPO_ID"),
+        )
+    watch.add_argument("--interval-seconds", type=int, default=300,
+                       help="Delay after each sweep (60 to 86400, default 300)")
+    watch.add_argument("--rounds", type=int, help="Stop after N sweeps (default: until Ctrl+C)")
     show = commands.add_parser("show")
     show.add_argument("project")
     show.add_argument("--generated-at")
@@ -51,21 +85,26 @@ def main(argv: list[str] | None = None) -> int:
         "--expect", nargs=3, action="append", required=True, metavar=("PROJECT", "REV", "EVENT_ID")
     )
     args = parser.parse_args(argv)
+    if args.action == "watch":
+        if args.rounds is not None and args.rounds < 1:
+            watch.error("--rounds must be positive")
+        if not 60 <= args.interval_seconds <= 86400:
+            watch.error("--interval-seconds must be between 60 and 86400")
 
     try:
+        if args.action in ("pull", "watch"):
+            try:
+                return _pull(args)
+            except AlreadyRunning:
+                parser.exit(1, "Project sync already running in this directory.\n")
+            except KeyboardInterrupt:
+                return 130
         if args.action == "audit-suspension" and not all(
             (args.state_dir / name).is_file() and (args.state_dir / name).stat().st_size
             for name in ("sync.sqlite3", "usage.sqlite3")
         ):
             raise ValueError("Expected an existing Registry Sync directory")
         sync = RegistrySync(args.state_dir)
-        if args.action == "pull":
-            from ..device import GhClient
-            from .pull import sweep
-
-            report = sweep(sync, GhClient(), args.github_user_id, args.source)
-            print(json.dumps(report))
-            return int(any(row["status"] != "imported" for row in report["projects"]))
         if args.action == "audit-suspension":
             heads = [(project, int(rev), anchor) for project, rev, anchor in args.expect]
             result = sync.suspension_audit(args.account, heads)
@@ -95,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             result = sync.report(args.project, generated_at=args.generated_at)
         print(json.dumps(result, indent=2, ensure_ascii=True))
     except (PendingSyncError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
-        if args.action == "pull":
+        if args.action in ("pull", "watch"):
             parser.exit(1, "Project sync unavailable. Check sources and recover local writes.\n")
         if args.action == "audit-suspension":
             parser.exit(1, "Suspension audit unavailable. Verify inputs and recover pending jobs.\n")
