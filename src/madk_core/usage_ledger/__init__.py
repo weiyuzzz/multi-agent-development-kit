@@ -1,10 +1,14 @@
 """Private, per-project counter ledger. Never authorizes scheduling or quota changes."""
 
 import csv
+import errno
 import json
+import os
 import re
 import sqlite3
+import tempfile
 from collections import Counter
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -305,7 +309,7 @@ class Ledger:
         report = self.report(version, offset_minutes)
         if path.suffix not in (".json", ".csv"):
             raise ValueError("Choose CSV or JSON")
-        with path.open("x", encoding="utf8", newline="") as out:
+        with _new_export(path) as out:
             if path.suffix == ".json":
                 json.dump(report, out, ensure_ascii=False, allow_nan=False)
                 out.write("\n")
@@ -330,3 +334,34 @@ class Ledger:
                     writer.writerow(
                         {**row, "price_version": version, "offset_minutes": offset_minutes}
                     )
+
+
+@contextmanager
+def _new_export(path):
+    """Stage privately beside the destination and publish without overwriting a race winner."""
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), path)
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf8",
+            newline="",
+            dir=path.parent,
+            prefix=".madk-usage-",
+            suffix=".tmp",
+            delete=False,
+        ) as out:
+            pending = out.name
+            yield out
+            out.flush()
+            os.fsync(out.fileno())
+        if os.name == "nt":
+            os.rename(pending, path)  # Windows refuses an existing destination.
+            pending = None
+        else:
+            os.link(pending, path)  # POSIX rename would overwrite it.
+    finally:
+        if pending is not None:
+            with suppress(OSError):
+                os.unlink(pending)
