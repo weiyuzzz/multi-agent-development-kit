@@ -137,3 +137,37 @@ test('No default home or unbounded status input', async () => {
     await assert.rejects(collect(['--claude-auth'], input('x'.repeat(262144))))
     await assert.rejects(collect(['--claude-status'], Readable.from([Buffer.from('{')])))
 })
+
+for (const [label, mode, json] of [
+    ['conflicting login', '--claude-auth', '{"loggedIn":false,"loggedIn":true}'],
+    ['escaped login key', '--claude-auth', '{"loggedIn":true,"logged\\u0049n":false}'],
+    ['window usage', '--claude-status',
+        '{"rate_limits":{"five_hour":{"used_percentage":100,"used_percentage":0,"resets_at":4000000000}}}'],
+    ['spend limit', '--claude-status',
+        '{"rate_limits":{"spend_limit":null,"spend_limit":{"used_percentage":111,"resets_at":4000000000}}}'],
+    ['identical fields inside an array', '--claude-status', '{"extra":[{"a":0,"a":0}]}'],
+]) {
+    test('Reject ambiguous Claude input: ' + label, async () => {
+        const stream = Readable.from([Buffer.from(json)])
+        await assert.rejects(collect([mode], stream), /Duplicate/)
+    })
+}
+
+test('Claude input rejects invalid UTF-8 even in an ignored field', async () => {
+    const bytes = Buffer.from('{"loggedIn":true,"extra":"\xff"}', 'latin1')
+    for (const mode of ['--claude-status', '--claude-auth'])
+        await assert.rejects(collect([mode], Readable.from([bytes])))
+})
+
+test('A split BOM and multibyte text count toward the Claude byte limit', async () => {
+    const text = '\uFEFF' + JSON.stringify({
+        loggedIn: true, extra: [{ name: '汉:"\\' }, { name: 'é' }], 'a:b': null,
+    })
+    const data = Buffer.from(text + ' '.repeat(262144 - Buffer.byteLength(text)))
+    const split = data.indexOf('汉') + 1
+    const chunks = [data.subarray(0, 2), data.subarray(2, split), data.subarray(split)]
+    const auth = await collect(['--claude-auth'], Readable.from(chunks))
+    assert.equal(auth.status, 'signed-in')
+    await assert.rejects(collect(['--claude-auth'], Readable.from([...chunks, Buffer.from(' ')])))
+    await assert.rejects(collect(['--claude-auth'], Readable.from([Buffer.from('\uFEFF' + text)])))
+})

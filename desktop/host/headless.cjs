@@ -1,5 +1,6 @@
 // Single input, one redacted result. Never open a session, transcript, or settings file.
 const { isAbsolute } = require('node:path')
+const { parseUniqueJson } = require('./unique-json.cjs')
 const { observe } = require('./observer.cjs')
 const { project, record } = require('./windows.cjs')
 
@@ -77,7 +78,9 @@ async function readInput(stream) {
         if (size > 262144) throw Error('size')
         chunks.push(bytes)
     }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, ''))
+    // Decode once so a split multibyte character or leading BOM is handled as one unit.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
+    return parseUniqueJson(text)
 }
 
 async function collect(args, stream, readCodex = observe, now = Date.now) {
