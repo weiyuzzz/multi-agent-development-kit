@@ -73,8 +73,31 @@ def verify_handoff_release(event, handoff, leader):
     )
 
 
+def supervised_receipt(event, assignment):
+    """Recognize the managed release namespace, not proof of release."""
+    return (
+        event["aggregate_id"] in (f"delivery-{assignment}", f"handoff-{assignment}")
+        or event.get("idempotency_key") == f"lease.released:{assignment}"
+    )
+
+
+def check_lease_sources(events):
+    """A supervised receipt never clears a separate start, even on ID collision."""
+    started = set()
+    supervised = set()
+    for event in events:
+        if event["event_type"] == "assignment.started":
+            started.add(event["aggregate_id"])
+        elif event["event_type"] == "lease.released":
+            key = event["payload"]["assignment_id"]
+            if supervised_receipt(event, key):
+                supervised.add(key)
+    require(started.isdisjoint(supervised), "supervised receipt conflicts with explicit lease")
+
+
 def _closed(events, leader):
     """Delivery alone leaves the slot occupied until a matching Leader release."""
+    check_lease_sources(events)
     closed = set()
     delivered = {}
     handoffs = {}

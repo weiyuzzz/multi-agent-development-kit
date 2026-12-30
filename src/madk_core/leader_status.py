@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from datetime import UTC, datetime
 
+from .decisions import check_lease_sources, verify_handoff_release
 from .errors import MadkError, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_id
 from .global_registry import GlobalRegistry
@@ -166,6 +167,7 @@ def _open_work(client, repos, limit):
 
 
 def _ownership(events, project, leader, registry, limit):
+    check_lease_sources(events)
     tasks = {}
     reviews = {}
     deliveries = {}
@@ -216,7 +218,6 @@ def _ownership(events, project, leader, registry, limit):
                     }
                 )
             elif task["state"] == "handed_off":
-                from .decisions import verify_handoff_release
                 verify_handoff_release(event, handoffs[assignment], leader)
             else:
                 _require(False)

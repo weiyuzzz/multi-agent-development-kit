@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from ..decisions import check_lease_sources, verify_handoff_release
 from ..enums import EventType, SessionStatus
 from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet, _validate_id
 from ..github_client import GitHubClient
@@ -61,6 +62,7 @@ def _packets(adapter, config):
 
 
 def _project(config, registry, packets, events):
+    check_lease_sources(events)
     project = config["project_id"]
     agents = {a["agent_id"]: a["status"] for a in registry["agents"]}
     _check(len(agents) == len(registry["agents"]) and config["leader"]["agent_id"] in agents)
@@ -97,7 +99,6 @@ def _project(config, registry, packets, events):
             key = data["assignment_id"]
             row = tasks[key]
             if row["status"] == "handed_off":
-                from ..decisions import verify_handoff_release
                 _check(row["lease_status"] != "released")
                 verify_handoff_release(event, pending_handoffs[key], config["leader"]["agent_id"])
                 row["lease_status"] = "released"
@@ -151,15 +152,16 @@ def _project(config, registry, packets, events):
             sid, lease = data["session_id"], data["lease_id"]
             _validate_id(lease, "lease_id")
             _check(
-                row["status"] == "active"
+                row["status"] in ("active", "reserved")
                 and row["session_id"] is None
-                and sessions[sid] == worker
+                and data.get("assignment_id", key) == key
+                and sessions.get(sid) == worker
                 and states.get(sid) != "ended"
                 and event["actor_id"] in (worker, config["leader"]["agent_id"])
                 and lease not in leases.values()
             )
             leases[key] = lease
-            row.update(session_id=sid, lease_status="held")
+            row.update(status="active", session_id=sid, lease_status="held")
         elif kind in ("assignment.handed_off", "assignment.delivered"):
             row = tasks[key]
             sid = data["from_session_id"]
