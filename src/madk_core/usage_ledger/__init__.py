@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+from ..issue_ref import issue_key
 from ..overview.trace import _links, _load, trace
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -179,9 +180,13 @@ class Ledger:
                 return "needs_new_epoch"
             if stamp < old_stamp:
                 return "late"
+            # Compare verified references without changing either stored observation.
+            same_issue = old["issue"] == current["issue"] or issue_key(old["issue"]) == issue_key(
+                current["issue"]
+            )
             delta = row["total"] - old["total"]
             if stamp == old_stamp:
-                if current == old:
+                if same_issue and current == {**old, "issue": current["issue"]}:
                     return "duplicate"
                 raise ValueError("Conflicting sample at the same time")
             if delta < 0:
@@ -191,8 +196,8 @@ class Ledger:
                 )
                 return "needs_new_epoch"
             if delta:
-                same = all(
-                    old[k] == current[k] for k in ("issue", "assignment_id", "session_id", "stage")
+                same = same_issue and all(
+                    old[k] == current[k] for k in ("assignment_id", "session_id", "stage")
                 )
                 issue = current["issue"] if same else None
                 reason = "attributed" if issue else ("unverified" if same else "boundary")
@@ -265,6 +270,7 @@ class Ledger:
             "FROM increments ORDER BY id"
         ):
             day = str(datetime.fromisoformat(stamp).astimezone(zone).date())
+            issue = issue_key(issue)
             key = (day, issue, aid, stage, model, reason)
             if key not in groups:
                 groups[key] = {

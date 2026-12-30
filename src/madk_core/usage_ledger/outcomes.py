@@ -37,7 +37,6 @@ def _validate(doc):
         and _amount(doc["through"])
         and isinstance(doc["outcomes"], list)
     )
-    issues = set()
     attempts = {}
     for row in doc["outcomes"]:
         _check(
@@ -47,12 +46,10 @@ def _validate(doc):
             and _name(row["kind"])
             and isinstance(row["issue"], str)
             and row["issue"]
-            and row["issue"] not in issues
             and (row["forecast_tokens"] is None or _amount(row["forecast_tokens"]))
             and isinstance(row["attempts"], list)
             and row["attempts"]
         )
-        issues.add(row["issue"])
         for a in row["attempts"]:
             _check(
                 isinstance(a, dict)
@@ -167,7 +164,12 @@ def _estimates(groups):
 
 
 def _report(db, doc, detail):
-    binding = _validate(doc)
+    from ..issue_ref import issue_key
+
+    binding = {aid: issue_key(ref) for aid, ref in _validate(doc).items()}
+    scoped_issues = set(binding.values())
+    # Each outcome has at least one attempt and must represent a distinct Issue.
+    _check(len(scoped_issues) == len(doc["outcomes"]))
     _check(db.execute("SELECT project,version FROM scope").fetchall() == [(doc["project"], 1)])
     _check(db.execute("SELECT COALESCE(MAX(id),0) FROM increments").fetchone()[0] == doc["through"])
     aliases = defaultdict(dict)
@@ -177,13 +179,13 @@ def _report(db, doc, detail):
         return table.setdefault(value, f"{prefix}-{len(table) + 1}")
 
     entries = defaultdict(list)
-    scoped_issues = set(binding.values())
     totals = {"accepted": 0, "pending": 0, "unassigned": 0, "unmapped": 0}
     for issue, aid, stage, model, amount, parts, origin in db.execute(
         """SELECT issue,attempt,stage,model,quantity,components,json_extract(sample,'$.origin')
         FROM increments LEFT JOIN tips USING(stream) ORDER BY increments.id"""
     ):
         _check(origin in ("local", "receipt", "hub", "goal") and _amount(amount))
+        issue = issue_key(issue)
         if not issue:
             totals["unassigned"] += amount
         elif aid not in binding:
