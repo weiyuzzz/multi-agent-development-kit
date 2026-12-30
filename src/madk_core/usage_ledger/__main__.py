@@ -40,7 +40,7 @@ def main(argv=None):
     report.add_argument("--export", type=Path)
     args = parser.parse_args(argv)
     try:
-        book = Ledger(args.ledger, args.project)
+        book = Ledger(args.ledger, args.project, read_only=args.command == "report")
         try:
             if args.command == "ingest":
                 supplied = (args.repository, args.snapshot, args.session_links)

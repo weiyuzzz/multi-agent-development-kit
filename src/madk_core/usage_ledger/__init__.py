@@ -33,16 +33,16 @@ _KEYS = {
     "components",
 }
 DDL = """
-CREATE TABLE IF NOT EXISTS scope(project TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS tips(
+CREATE TABLE scope(project TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE tips(
     stream TEXT PRIMARY KEY, stamp TEXT NOT NULL, sample TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS increments(
+CREATE TABLE increments(
     id INTEGER PRIMARY KEY, stream TEXT NOT NULL, stamp TEXT NOT NULL,
     issue TEXT, attempt TEXT, stage TEXT, model TEXT NOT NULL, quantity INTEGER NOT NULL,
     components TEXT, reason TEXT NOT NULL, UNIQUE(stream,stamp)
 );
-CREATE TABLE IF NOT EXISTS prices(version TEXT PRIMARY KEY, rates TEXT NOT NULL);
+CREATE TABLE prices(version TEXT PRIMARY KEY, rates TEXT NOT NULL);
 """
 
 
@@ -136,6 +136,38 @@ class LedgerConflict(ValueError):
     """Existing streams cannot be reconciled without the original observations."""
 
 
+# The four v1 definitions are unchanged. Never run schema creation on an existing file.
+_TABLES = tuple(sql.strip() for sql in DDL.split(";") if sql.strip())
+_EXPECTED = {" ".join(sql.split()) for sql in _TABLES}
+
+
+def _check_scope(db, project):
+    definitions = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'"
+    )
+    if {" ".join(sql.split()) for (sql,) in definitions} != _EXPECTED:
+        raise LedgerConflict("Incomplete ledger schema. Rebuild from verified inputs.")
+    if db.execute("SELECT project,version FROM scope").fetchall() != [(project, 1)]:
+        raise LedgerConflict("Wrong ledger scope or version. Check the original database.")
+
+
+def _check_projection(db, project):
+    """Check the same snapshot the caller will consume. A missing suffix needs external evidence."""
+    _check_scope(db, project)
+    # IDs are assigned by SQLite, starting at one. This ledger never deletes increments.
+    count, first, last = db.execute(
+        "SELECT (SELECT count(*) FROM increments), (SELECT min(id) FROM increments), "
+        "(SELECT max(id) FROM increments)"
+    ).fetchone()
+    if count and (first != 1 or last != count):
+        raise LedgerConflict("Missing ledger increments. Rebuild from verified inputs.")
+    if db.execute(
+        "SELECT 1 FROM increments i LEFT JOIN tips t USING(stream) "
+        "WHERE t.stream IS NULL OR i.stamp > t.stamp LIMIT 1"
+    ).fetchone():
+        raise LedgerConflict("Missing or outdated ledger baseline. Rebuild from verified inputs.")
+
+
 def _counter_index(db):
     """Reconstruct source ownership from v1 tips inside the caller's transaction."""
     owners = {}
@@ -146,7 +178,9 @@ def _counter_index(db):
         counter, epoch, model = json.loads(stream)
         key = counter, epoch
         if key in owners:
-            raise LedgerConflict("Conflicting model labels in ledger. Rebuild from verified inputs.")
+            raise LedgerConflict(
+                "Conflicting model labels in ledger. Rebuild from verified inputs."
+            )
         owners[key] = origin, model
         if counter not in latest or stamp > latest[counter][0]:
             latest[counter] = stamp, epoch
@@ -158,20 +192,25 @@ def _counter_index(db):
 
 
 class Ledger:
-    def __init__(self, path: Path, project: str):
+    def __init__(self, path: Path, project: str, *, read_only=False):
         if not _ID.fullmatch(project) or path.is_symlink():
             raise ValueError("Bad ledger scope")
         self.project = project
-        self.db = sqlite3.connect(path, timeout=15)
+        new_path = not read_only and not path.exists()
+        mode = "ro" if read_only else "rwc" if new_path else "rw"
+        self.db = sqlite3.connect(path.resolve().as_uri() + "?mode=" + mode, uri=True, timeout=15)
         try:
-            self.db.executescript(DDL)
             with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
-                rows = self.db.execute("SELECT project,version FROM scope").fetchall()
-                if not rows:
+                self.db.execute("BEGIN IMMEDIATE" if new_path else "BEGIN")
+                if (
+                    new_path
+                    and not self.db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+                ):
+                    # executescript would commit the transaction before running the DDL.
+                    for statement in _TABLES:
+                        self.db.execute(statement)
                     self.db.execute("INSERT INTO scope VALUES (?,1)", (project,))
-                elif rows != [(project, 1)]:
-                    raise ValueError("Wrong ledger scope or version")
+                _check_scope(self.db, project)
         except Exception:
             self.db.close()
             raise
@@ -183,6 +222,7 @@ class Ledger:
         counts = Counter()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            _check_projection(self.db, self.project)
             owners, latest = _counter_index(self.db)
             for row in readings:
                 counts[self._record(row, verified, owners, latest)] += 1
@@ -283,6 +323,8 @@ class Ledger:
             raise ValueError("Invalid rate card")
         raw = json.dumps(rates, sort_keys=True)
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            _check_projection(self.db, self.project)
             self.db.execute("INSERT OR IGNORE INTO prices VALUES (?,?)", (version, raw))
             if self._prices(version) != rates:
                 raise ValueError("Price version cannot be changed")
@@ -296,6 +338,7 @@ class Ledger:
     def report(self, version=None, offset_minutes=0, *, redacted=True):
         with self.db:
             self.db.execute("BEGIN")
+            _check_projection(self.db, self.project)
             _counter_index(self.db)
             return self._report(version, offset_minutes, redacted)
 
