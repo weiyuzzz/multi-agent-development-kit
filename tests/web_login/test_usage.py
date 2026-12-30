@@ -59,6 +59,26 @@ def test_usage(tmp_path):
     assert offline["status"] == "offline" and offline["accounts"][0]["leases"]
 
 
+def test_mixed_registry_files_never_show_free_capacity(tmp_path):
+    import shutil
+
+    client, _, _ = setup(tmp_path, "admin", journal=AccountJournal(tmp_path))
+    root = tmp_path / "sync"
+    sync = RegistrySync(root)
+    events = Path("docs/registry-sync/fixtures/alpha.jsonl").read_text().splitlines()
+    rows = [json.loads(line.replace('"alpha"', '"one"')) for line in events]
+    for start, end in [(0, 2), (2, 4)]:
+        sync.enqueue("one", enumerate(rows[start:end], start + 1),
+                     through_revision=end, synced_at="2026-02-01T10:20:00Z")
+        sync.recover()
+        if end == 2:
+            shutil.copyfile(root / "usage.sqlite3", tmp_path / "earlier")
+    assert client.get("/api/usage").json["projects"][0]["accounts"][0]["leases"]
+    shutil.copyfile(tmp_path / "earlier", root / "usage.sqlite3")
+    response = client.get("/api/usage")
+    assert response.status_code == 503 and response.json == {"error": "unavailable"}
+
+
 def test_time():
     now = datetime.now(UTC)
     assert freshness(None, now) == "missing"

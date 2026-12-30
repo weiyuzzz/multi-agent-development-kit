@@ -154,7 +154,11 @@ def test_invalid_reset_is_not_queued_and_legacy_input_does_not_hide_leases(tmp_p
     db = sqlite3.connect(sync.path)
     try:
         with db:
-            db.execute("UPDATE applied_events SET body=? WHERE revision=4", (json.dumps(bad[1]),))
+            # A historical writer stored the same invalid reading in both databases.
+            body = json.dumps(bad[1], sort_keys=True, separators=(",", ":"))
+            db.execute("ATTACH DATABASE ? AS usage", (str(tmp_path / "usage.sqlite3"),))
+            db.execute("UPDATE applied_events SET body=? WHERE revision=4", (body,))
+            db.execute("UPDATE usage.events SET body=? WHERE revision=4", (body,))
     finally:
         db.close()
     report = view(RegistrySync(tmp_path))

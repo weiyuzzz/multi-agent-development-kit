@@ -35,6 +35,10 @@ _TABLES = (
 )
 
 
+class HistoryMismatch(ValueError):
+    """The inbox and the usage index cannot be reconciled by replay."""
+
+
 class PendingSyncError(RuntimeError):
     """A report is unavailable until queued writes are reconciled."""
 
@@ -133,6 +137,8 @@ class RegistrySync:
     def _queue(self, project, action, content, *, repository_id=None):
         data = _json(content) if content is not None else None
         with self._transaction() as db:
+            # Never let a newly submitted batch explain a pre-existing mismatch.
+            self._check_history(db, self._first_pending(db))
             if action == "ingest":
                 bind_source(db, project, repository_id)
             return db.execute(
@@ -140,17 +146,30 @@ class RegistrySync:
                 (project, action, data),
             ).lastrowid
 
+    @staticmethod
+    def _first_pending(db):
+        return db.execute(
+            """
+            SELECT job_id, project_id, action, data FROM jobs
+            WHERE state = 'pending' ORDER BY job_id LIMIT 1
+            """
+        ).fetchone()
+
+    def has_pending(self) -> bool:
+        """Cheap wake-up hint for the polling host, never a readiness check."""
+        with self._transaction() as db:
+            return self._pending(db)
+
     def recover(self) -> list[dict]:
         """Replay queued batches in acceptance order, including interrupted writes."""
         outcomes = []
         while True:
             with self._transaction() as db:
-                queued = db.execute(
-                    """
-                    SELECT job_id, project_id, action, data FROM jobs
-                    WHERE state = 'pending' ORDER BY job_id LIMIT 1
-                    """
-                ).fetchone()
+                queued = self._first_pending(db)
+                # Only the first pending job can have committed in UsageIndex.
+                # Check before replaying anything, then verify the settled pair.
+                if not outcomes or queued is None:
+                    self._check_history(db, queued)
                 if queued is None:
                     return outcomes
                 job_id, project, action, data = queued
@@ -197,10 +216,29 @@ class RegistrySync:
             self._require_settled(db)
             return suspension.report(db, self._usage, account, heads, now)
 
+    def _check_history(self, db, queued=None):
+        def in_flight():
+            if queued is not None and queued[2] == "ingest":
+                for revision, event in json.loads(queued[3])["events"]:
+                    if type(revision) is int:
+                        yield queued[1], revision, _json(event)
+
+        rows = db.execute(
+            "SELECT project_id, revision, body FROM applied_events ORDER BY project_id, revision"
+        )
+        if not self._usage.matches_history(rows, in_flight=in_flight()):
+            raise HistoryMismatch(
+                "Registry histories differ. Preserve both files and rebuild from verified inputs."
+            )
+
     @staticmethod
-    def _require_settled(db):
-        if db.execute("SELECT 1 FROM jobs WHERE state = 'pending' LIMIT 1").fetchone():
+    def _pending(db):
+        return db.execute("SELECT 1 FROM jobs WHERE state = 'pending' LIMIT 1").fetchone() is not None
+
+    def _require_settled(self, db):
+        if self._pending(db):
             raise PendingSyncError("Queued batches must be recovered before reporting")
+        self._check_history(db)
 
     def report(
         self, project: str, *, generated_at: str | None = None, local_quota: bool = False

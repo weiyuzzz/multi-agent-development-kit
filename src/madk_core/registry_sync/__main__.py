@@ -9,7 +9,7 @@ from pathlib import Path
 from ..event_store import JsonlEventStore
 from ..models import utc_now
 from ..sync_host.store import AlreadyRunning, exclusive
-from . import PendingSyncError, RegistrySync
+from . import HistoryMismatch, PendingSyncError, RegistrySync
 
 
 def _batch(args):
@@ -134,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = sync.report(args.project, generated_at=args.generated_at)
         print(json.dumps(result, indent=2, ensure_ascii=True))
+    except HistoryMismatch as exc:
+        parser.exit(1, f"Registry Sync: {exc}\n")
     except (PendingSyncError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
         if args.action in ("pull", "watch"):
             parser.exit(1, "Project sync unavailable. Check sources and recover local writes.\n")
