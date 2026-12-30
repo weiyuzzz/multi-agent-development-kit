@@ -1,7 +1,7 @@
 // Host-only identity decisions. A candidate match never binds a new instance.
 const { randomBytes, createHmac } = require('node:crypto')
 const { openArchive } = require('./recovery.cjs')
-const { record, project, lifetime } = require('./windows.cjs')
+const { record, project, bindUntil } = require('./windows.cjs')
 const { source } = require('./observer.cjs')
 const { summarize } = require('./risk.cjs')
 const empty = () => ({ version: 2, salt: randomBytes(32).toString('hex'), pools: [], bindings: [] })
@@ -88,7 +88,7 @@ function createBook(storage, now = Date.now) {
             !Number.isSafeInteger(observedAt) ||
             observedAt > slot.sample.receivedAt ||
             slot.sample.receivedAt > now() ||
-            now() - observedAt >= lifetime
+            !(now() < bindUntil(slot.sample))
         )
             return false
         const options = candidates(slot)
@@ -164,6 +164,7 @@ function createBook(storage, now = Date.now) {
             note: pool?.note,
             instances: active,
             options,
+            bindUntil: !pool && readable ? bindUntil(slot.sample) : undefined,
             quota: projected
                 .filter((q) => q.minutes !== 0)
                 .map((q) => ({ ...q, coverage: summarize(pool.history, q).observed })),

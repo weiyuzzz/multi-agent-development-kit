@@ -51,6 +51,34 @@ async function checkFirstConnection(client, page, work) {
     assert.equal(await page.evaluate(async () => (await window.madk.status()).status), 'idle')
 }
 
+// Renderer-only expiry signals on an idle instance. No account or binding is created.
+async function checkBindingExpiry(client, page) {
+    const idle = await page.evaluate(() => window.madk.status())
+    const native = await client.browserWindow(page)
+    const show = (data) => native.evaluate((win, value) => win.webContents.send('snapshot', value), data)
+    const pending = {
+        ...idle, status: 'ready', focus: 1, observedAt: Date.now(),
+        options: [{ id: 1, note: '' }], bindUntil: Date.now() + 60000,
+    }
+    try {
+        const existing = page.getByRole('button', { name: /确认共用池 1/ })
+        const create = page.getByRole('button', { name: '新建独立额度池' })
+        await show(pending)
+        await existing.waitFor()
+        assert.ok(await existing.isEnabled() && await create.isEnabled())
+        await show({ ...pending, bindUntil: Date.now() - 1 })
+        await page.getByText(/读数已失效/).waitFor()
+        assert.ok(await existing.isDisabled() && await create.isDisabled())
+        assert.equal(await page.locator('.reading').count(), 0)
+        assert.equal(await page.evaluate(async () => (await window.madk.status()).status), 'idle')
+        console.log('Offline binding expiry controls passed')
+    } finally {
+        await show(idle)
+        await page.getByText('连接本机 Codex').waitFor()
+        await native.dispose()
+    }
+}
+
 async function run() {
     if (live) assert.ok(process.env.CODEX_HOME, 'Set CODEX_HOME to an authorized instance')
     const work = await mkdtemp(join(tmpdir(), 'madk-ui-'))
@@ -161,6 +189,7 @@ async function run() {
         assert.equal(await page.getByText('核对并发布交接').count(), 0)
         assert.equal((await page.locator('body').innerText()).includes(work), false)
         await page.getByText('本机 Codex', { exact: true }).click()
+        if (!live) await checkBindingExpiry(client, page)
         let previous
         if (live) {
             await client.evaluate(({ dialog }) => {
