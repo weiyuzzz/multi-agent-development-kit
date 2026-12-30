@@ -232,6 +232,43 @@ class UsageIndex:
                     f"Conflicting project snapshot in {project} at revision {revision}"
                 )
 
+    def matches_history(
+        self,
+        expected: Iterable[tuple[str, int, str]],
+        *,
+        in_flight: Iterable[tuple[str, int, str]] = (),
+    ) -> bool:
+        """Compare ordered canonical event rows, including events beyond a gap.
+
+        A coordinator recovering a two-database write may still be missing rows
+        from the one batch that could already have committed here.
+        """
+        stream = iter(expected)
+        wanted = next(stream, None)
+        batch = None
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("BEGIN")
+            for row in db.execute(
+                "SELECT project_id, revision, body FROM events ORDER BY project_id, revision"
+            ):
+                if row == wanted:
+                    wanted = next(stream, None)
+                    continue
+                if batch is None:
+                    batch = set(in_flight)
+                if row not in batch:
+                    return False
+            if wanted is not None:
+                return False
+            # An interrupted ingest committed either all of its events or none.
+            # The extra lookups only run when the index is ahead of the inbox.
+            return batch is None or all(
+                db.execute(
+                    "SELECT 1 FROM events WHERE project_id=? AND revision=? AND body=?", item
+                ).fetchone()
+                for item in batch
+            )
+
     def mark_unavailable(self, project: str) -> None:
         _project(project)
         with self._write() as db:

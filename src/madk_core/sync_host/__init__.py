@@ -71,13 +71,16 @@ def _consume(root, db, generation, interval, after_import):
                 ).fetchone()
             )
         if not state["offline"] and (root / "registry").is_dir():
-            if registry is None:
+            # Verify the pair on startup and before replay, not on every idle tick.
+            first_poll = registry is None
+            if first_poll:
                 registry = RegistrySync(root / "registry")
-            outcome = drain(registry)
-            if outcome["applied"]:
-                _log("registry_applied")
-            if outcome["rejected"]:
-                _log("registry_rejected")
+            if first_poll or registry.has_pending():
+                outcome = drain(registry)
+                if outcome["applied"]:
+                    _log("registry_applied")
+                if outcome["rejected"]:
+                    _log("registry_rejected")
         if row is None:
             time.sleep(interval)
             continue
