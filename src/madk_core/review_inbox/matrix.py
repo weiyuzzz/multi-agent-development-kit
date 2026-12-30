@@ -63,6 +63,8 @@ def profile(paths):
             or path
             in (
                 "readme.md",
+                "changelog.md",
+                "contributing.md",
                 "agents.md",
                 "license",
                 ".github/pull_request_template.md",
