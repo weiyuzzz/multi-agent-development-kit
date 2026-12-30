@@ -48,6 +48,7 @@
           "state": {"enum": ["known", "unknown", "conflict"]},
           "observed_at": {"type": ["string", "null"], "format": "date-time"},
           "received_at": {"type": ["string", "null"], "format": "date-time"},
+          "reset_at": {"type": "string", "format": "date-time"},
           "source": {"type": ["string", "null"], "minLength": 1},
           "confidence": {"enum": ["measured", "reported", "estimated", "unknown", null]},
           "value": {"type": ["number", "null"], "minimum": 0}

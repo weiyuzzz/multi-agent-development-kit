@@ -67,7 +67,6 @@ def _validate(kind, row):
         if pair and (len(pair) != 2 or "remaining_percent" in row):
             raise ValueError("Use either remaining_percent or value and unit")
         # Use the same validation and UTC representation as the offline sync projection.
-        reset_at = utc_time(row["reset_at"]) if "reset_at" in row else None
         row = {
             "schema_version": "1.0",
             **quota_observation(
@@ -80,10 +79,6 @@ def _validate(kind, row):
                 row["received_at"],
             ),
         }
-        if reset_at is not None:
-            if reset_at <= row["observed_at"]:
-                raise ValueError("Reset must follow the observation")
-            row["reset_at"] = reset_at
     return row[key], row
 
 

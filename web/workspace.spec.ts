@@ -142,7 +142,13 @@ test("Leader 只读任务随授权范围变化收起，不回退到其他项目"
 }) => {
     await page.clock.install();
     await page.route("**/api/usage", (r) =>
-        r.fulfill({ json: { mode: "isolated", projects: [] } }),
+        r.fulfill({
+            json: {
+                mode: "isolated",
+                generated_at: new Date().toISOString(),
+                projects: [],
+            },
+        }),
     );
     await page.route("**/api/tasks", (r) =>
         r.fulfill({

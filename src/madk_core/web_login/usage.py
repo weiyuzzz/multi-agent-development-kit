@@ -7,13 +7,15 @@ from flask import abort, jsonify
 from ..registry_sync import PendingSyncError, RegistrySync
 
 
-def freshness(stamp, now):
+def freshness(stamp, now, reset=None):
     if not stamp:
         return "missing"
     age = (now - datetime.fromisoformat(stamp)).total_seconds()
     if age < 0:
         return "future"
-    return "stale" if age > 900 else "fresh"
+    if age > 900 or (reset and now >= datetime.fromisoformat(reset)):
+        return "stale"
+    return "fresh"
 
 
 def view(sync, project, now):
@@ -37,7 +39,7 @@ def view(sync, project, now):
         )
     for q in data["quotas"]:
         accounts[q["account_id"]]["quotas"].append(
-            {**q, "freshness": freshness(q["observed_at"], now)}
+            {**q, "freshness": freshness(q["observed_at"], now, q.get("reset_at"))}
         )
     return {
         "project": project,
@@ -66,6 +68,7 @@ def install_usage(app, authorize, root):
                 now = datetime.now(UTC)
                 return jsonify(
                     mode="isolated",
+                    generated_at=now.isoformat(),
                     projects=[view(sync, p, now) for p in grant.projects],
                     **(
                         {"devices": devices(root.parent, now.timestamp())}

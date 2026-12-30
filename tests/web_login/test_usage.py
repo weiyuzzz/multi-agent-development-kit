@@ -4,7 +4,7 @@ from pathlib import Path
 
 from madk_core.registry_sync import RegistrySync
 from madk_core.web_login.accounts import AccountJournal
-from madk_core.web_login.usage import freshness
+from madk_core.web_login.usage import freshness, view
 
 from .test_access_scope import setup
 
@@ -21,6 +21,9 @@ def test_usage(tmp_path):
         ]
         if source == "alpha":
             rows = rows[:4]
+            rows[-1]["payload"]["reset_at"] = "2026-02-01T18:05:00+08:00"
+        else:
+            rows[4]["payload"]["reset_at"] = "2026-02-01T12:30:00Z"
         sync.enqueue(
             pid,
             list(enumerate(rows, 1)),
@@ -29,12 +32,22 @@ def test_usage(tmp_path):
         )
     sync.recover()
     admin = client.get("/api/usage")
+    assert datetime.fromisoformat(admin.json["generated_at"]).utcoffset() == timedelta(0)
     assert len(admin.json["projects"]) == 2
+    assert b"12:30:00" in admin.data
+    reset = datetime.fromisoformat("2026-02-01T10:05:00Z")
+    for offset, expected in [(-1, "fresh"), (0, "stale"), (1, "stale")]:
+        project = view(sync, "one", reset + timedelta(microseconds=offset))
+        row = project["accounts"][0]
+        assert row["leases"]
+        assert row["quotas"][0]["freshness"] == expected
+        assert row["quotas"][0]["reset_at"] == "2026-02-01T10:05:00.000000Z"
     assert b"beta-private" in admin.data
     leader, _, _ = setup(tmp_path, journal=AccountJournal(tmp_path))
     result = leader.get("/api/usage")
     assert b"beta" not in result.data and b"session" not in result.data
     assert len(result.json["projects"]) == 1
+    assert b"12:30:00" not in result.data
     account = result.json["projects"][0]["accounts"][0]
     assert account["leases"] and len(account["quotas"]) == 1
     assert account["quotas"][0]["value"] == 64
@@ -50,4 +63,6 @@ def test_time():
     now = datetime.now(UTC)
     assert freshness(None, now) == "missing"
     assert freshness(now.isoformat(), now) == "fresh"
+    assert freshness((now - timedelta(seconds=900)).isoformat(), now) == "fresh"
+    assert freshness((now - timedelta(seconds=901)).isoformat(), now) == "stale"
     assert freshness((now + timedelta(seconds=1)).isoformat(), now) == "future"
