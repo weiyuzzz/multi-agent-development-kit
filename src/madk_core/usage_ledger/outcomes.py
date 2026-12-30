@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from statistics import median
 
-from . import _ID, STAGES, LedgerConflict, _counter_index
+from . import _ID, STAGES, LedgerConflict, _check_projection, _counter_index
 
 
 def _check(value):
@@ -221,6 +221,7 @@ def analyze(sources, *, grants, enabled=False):
         _check(project == doc.get("project") and path.is_file() and not path.is_symlink())
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
+            _check_projection(db, project)
             report = _report(db, doc, role == "owner" and not multiple)
         if not multiple:
             return report
