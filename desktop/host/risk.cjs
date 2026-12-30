@@ -106,8 +106,8 @@ function evaluate(events, cutoff) {
             pool < 1 ||
             remaining < 0 ||
             remaining > 100 ||
-            (row.intervention != null && typeof row.intervention !== 'boolean') ||
-            (row.intervalMs != null && ![120000, 180000, 300000].includes(row.intervalMs))
+            (row.intervention !== undefined && typeof row.intervention !== 'boolean') ||
+            (row.intervalMs !== undefined && ![120000, 180000, 300000].includes(row.intervalMs))
         )
             throw Error('Invalid replay event')
         const key = [pool, minutes, reset].join('/')
