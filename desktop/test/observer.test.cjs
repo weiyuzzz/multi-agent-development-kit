@@ -299,3 +299,99 @@ test('diagnostic JSON uses a closed schema with no names, values or paths', () =
     assert.doesNotMatch(JSON.stringify(data), /private|91|remaining|workspace/)
     assert.equal(validate({ ...data, email: 'unexpected' }), false)
 })
+
+const business = () => ({
+    ...routed('studio'),
+    account: { ...chat('Studio').account, planType: 'business' },
+})
+const withCredits = {
+    secondary: quota(92, 10080),
+    credits: { hasCredits: true, unlimited: false, balance: '37.50' },
+}
+const sample = (reply, login = business(), after = login) =>
+    observe('chosen', { launch: () => client([{}, login, reply, after]) })
+
+test('a nonempty map without codex cannot fall back to legacy windows or credits', async () => {
+    const { balance } = require('../host/windows.cjs')
+    const reply = { rateLimits: withCredits, rateLimitsByLimitId: { other: withCredits } }
+    assert.deepEqual(windows(reply), [])
+    assert.equal(balance(reply), null)
+    assert.equal((await sample(reply)).status, 'unknown')
+    for (const map of [null, {}, undefined]) {
+        const legacy = await sample({ ...reply, rateLimitsByLimitId: map })
+        assert.equal(legacy.status, 'ready')
+        assert.equal(legacy.quota[0].remaining, 8)
+        assert.equal(legacy.credits, 37.5)
+    }
+})
+
+test('provider denials suppress both windows and credits, even with two views', async () => {
+    const { collect } = require('../host/headless.cjs')
+    for (const payload of [
+        { ...limits(withCredits), ordinaryUsageAllowed: false },
+        limits({ ...withCredits, spendControlReached: true }),
+        { rateLimits: { ...withCredits, rateLimitReachedType: 'rate_limit_reached' } },
+        { ...limits(withCredits), rateLimits: { limitId: 'codex', spendControlReached: true } },
+        { rateLimits: { credits: withCredits.credits }, ordinaryUsageAllowed: false },
+    ]) {
+        const row = await sample(payload)
+        assert.equal(row.status, 'unknown')
+        assert.equal(row.restricted, true)
+        assert.deepEqual(row.quota, [])
+        assert.equal(row.credits, null)
+        const report = await collect(['--codex-home', __dirname], null, () => row)
+        assert.equal(report.status, 'unknown')
+        assert.deepEqual(report.windows, [])
+        assert.equal(report.executionAuthorized, false)
+        assert.doesNotMatch(JSON.stringify(report), /37\.5|unit@|same-user|studio|fingerprint/i)
+    }
+})
+
+test('plan mismatch discards the entire sample, even with a restriction', async () => {
+    for (const reply of [
+        limits({ ...withCredits, planType: 'plus' }),
+        { rateLimits: { ...withCredits, planType: 'plus' }, ordinaryUsageAllowed: false },
+    ]) {
+        assert.deepEqual(await sample(reply), { status: 'changed', source: 'Codex App Server' })
+    }
+    const changed = await sample({ ...limits(withCredits), ordinaryUsageAllowed: false },
+        business(), routed('another'))
+    assert.equal(changed.status, 'changed')
+})
+
+test('unrelated restrictions do not hide weekly zero or explicit credits', async () => {
+    for (const ordinaryUsageAllowed of [null, undefined, true]) {
+        const row = await sample({
+            ...limits({ ...withCredits, secondary: quota(100, 10080), planType: 'business' }),
+            rateLimits: { limitId: 'other', spendControlReached: true, planType: 'plus' },
+            ordinaryUsageAllowed,
+        })
+        assert.equal(row.status, 'ready')
+        assert.deepEqual(row.quota, [{ minutes: 10080, remaining: 0, reset: 2100000000 }])
+        assert.equal(row.credits, 37.5)
+    }
+})
+
+test('restricted observation hides prior values without writing or unbinding', async () => {
+    const { createBook, empty } = require('../host/book.cjs')
+    const store = { value: empty(), save(data) { this.value = data } }
+    const book = createBook(store, () => Date.now() + 1000)
+    const { id } = book.add('local')
+    const first = await sample(limits(withCredits))
+    book.observe(id, first)
+    assert.ok(book.bind(id, 0, first.observedAt))
+    const before = structuredClone(store.value)
+    book.observe(id, await sample({ ...limits(withCredits), ordinaryUsageAllowed: false }))
+    assert.equal(book.view().restricted, true)
+    assert.deepEqual(book.view().quota, [])
+    assert.equal(book.view().balance, undefined)
+    assert.equal(book.view().pool, 1)
+    assert.deepEqual(store.value, before)
+    const fresh = await sample(limits({ secondary: quota(50, 10080) }))
+    book.observe(id, { ...fresh, observedAt: first.observedAt + 1 })
+    assert.equal(book.view().quota[0].remaining, 50)
+    assert.ok(!book.view().restricted)
+    book.observe(id, await sample(limits({ ...withCredits, planType: 'plus' })))
+    assert.equal(book.view().pool, null)
+    assert.ok(store.value.bindings[0].until)
+})

@@ -1,15 +1,10 @@
 // Pure window projection. Poll and heartbeat times never replace observedAt.
+const { mainUsage } = require('./codex-limits.cjs')
 const lifetime = 240_000
 const validTime = (t) => Number.isSafeInteger(t) && t > 0 && t < 253402300800000
 function balance(payload) {
-    const fields = payload?.rateLimitsByLimitId
-    const main = fields && Object.hasOwn(fields, 'codex') ? fields.codex : payload?.rateLimits
-    if (
-        (main?.limitId && main.limitId !== 'codex') ||
-        main?.credits?.hasCredits !== true ||
-        main.credits.unlimited === true
-    )
-        return null
+    const main = mainUsage(payload).bucket
+    if (main?.credits?.hasCredits !== true || main.credits.unlimited === true) return null
     const digits = main.credits.balance
     if (typeof digits !== 'string' || !/^\d{1,14}(\.\d{1,8})?$/.test(digits)) return null
     return Number(digits)

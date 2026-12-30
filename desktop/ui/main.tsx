@@ -46,6 +46,7 @@ export type Snapshot = GlanceState & {
     hub: Hub
     transferIssue?: string
     status: string
+    restricted?: boolean
     focus?: number
     instances?: { id: number; status: string; pool: number | null }[]
     options?: { id: number; note: string }[]
@@ -94,7 +95,7 @@ const instructions: Record<string, string> = {
     storage: '无法安全保存本机历史，已停止监控。请检查 Windows 用户及目录权限。',
     login: '未识别到 ChatGPT 登录。请先在 Codex 登录，再重新选择实例。',
     unknown: '平台没有提供可核对的额度窗口。请稍后刷新。',
-    changed: '登录身份或工作区已改变。已暂停采集，请重新选择实例。',
+    changed: '登录身份、工作区或套餐不一致。已暂停采集，请重新选择实例。',
     disconnected: '本机采集服务已退出，请重新选择实例以恢复。',
     unavailable: '无法读取平台响应。请检查网络、实例目录和 Codex 状态。',
     missing: '未找到 Codex 桌面端附带的命令行工具。请先安装 Codex。',
@@ -445,7 +446,9 @@ function App() {
                                         {instructions[s.status] && (
                                             <p className="warning">
                                                 <CircleAlert />
-                                                {instructions[s.status]}
+                                                {s.restricted
+                                                    ? '平台已限制当前用量。请在 Codex 核对使用权限和支出上限。'
+                                                    : instructions[s.status]}
                                             </p>
                                         )}
                                         <dl>
