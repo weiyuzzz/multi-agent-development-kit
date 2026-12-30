@@ -12,6 +12,8 @@
 
 ## 准备
 
+使用 pytest 的任务需要在每个 Worker 的 MADK 解释器中安装 dev 依赖。自动模式在新 Goal 开始前和交付前执行[宿主检查](SUPERVISED-WORKER.md#检查交付测试环境)。缺包时保留原认领与已有回执，修复环境后由原流程重新核验。不会自动安装或释放租约。
+
 1. 沿用 [GSD 提案与登记](GOAL-LIFECYCLE.zh-CN.md) 的流程，确认每个任务的验收标准、精确路径、依赖、Worker、预算、smoke 和测试。仅使用可由本地程序验证的 product 条件。确认身份已启用，项目未暂停，审核完成后设置 lifecycle.mode 为 auto_delivery。不要同时启用其他派单器或同设备监听器。
 2. 单独建立权限受限的本地目录。把经核对的 STATE.md、REQUIREMENTS.md、ROADMAP.md 放到 plan/，把审核过的管理仓 .madk/project.json 和 .madk/agents.json 副本放到该目录。不要把本机清单、设备资料、Goal 回执或运行目录提交到仓库。确认本地 gh、Git 和 Python 环境可用。
 3. 在目录中编写独立验收程序 accept.py。它必须来自受信任的项目所有者，不能让 Worker 修改。程序以已核验的交付副本为当前目录，使用 Python -I -B 启动，唯一参数是输入 JSON 文件路径。输入包含 review（issue_ref、pr、checkpoint、ci 等）、inspect（Leader Goal 提议复核的条件 ID）、checks（本次 head 的检查 ID、状态、结论），返工还包含 prior（上次反馈）。核对所有标准。通过时向标准输出打印 {"passed":true,"feedback":""}。发现业务缺陷时返回 {"passed":false,"feedback":"可复验的修复要求"}。两种结果均应正常退出。不要打印凭据、外部原文或日志。程序异常、输出错误及证据不全会保留租约。

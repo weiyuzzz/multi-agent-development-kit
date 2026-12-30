@@ -22,7 +22,7 @@ def require(ok, message):
         raise Blocked(message)
 
 
-def _process(argv, root, output, timeout, prompt=b""):
+def _process_env(prompt=False):
     allowed = {
         "PATH",
         "PATHEXT",
@@ -47,7 +47,39 @@ def _process(argv, root, output, timeout, prompt=b""):
     }
     if prompt:
         allowed.add("CODEX_HOME")
-    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
+def check_test_host(tests):
+    """Check the interpreter used by verify, independent of the checkout or PYTHONPATH."""
+    if "pytest" not in tests:
+        return
+    # -P omits the current directory. Look up the installed module without importing it.
+    probe = (
+        "from importlib.util import find_spec; "
+        "raise SystemExit(3 if find_spec('pytest') is None else 0)"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-B", "-P", "-c", probe],
+            env=_process_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise Blocked("Cannot check pytest in the Worker interpreter") from None
+    require(
+        result.returncode != 3,
+        "Missing pytest. Install the MADK dev extra in the Worker interpreter and retry.",
+    )
+    require(result.returncode == 0, "Cannot check pytest in the Worker interpreter")
+
+
+def _process(argv, root, output, timeout, prompt=b""):
+    env = _process_env(prompt)
     with output.open("xb") as out, output.with_suffix(".stderr").open("xb") as err:  # noqa: SIM117
         with subprocess.Popen(
             argv,

@@ -22,7 +22,7 @@ from ..dispatch_watch import _digest
 from ..github_client import GitHubApiError
 from ..workspace import _check_tip, _git
 from .claim import _head, _snapshot
-from .runner import Blocked, develop, profile, require, validate_turn, verify
+from .runner import Blocked, check_test_host, develop, profile, require, validate_turn, verify
 from .store import StateStore
 
 
@@ -595,6 +595,8 @@ def stage(adapter, credential, args, *, paired=None, automatic=None):
         else:
             require(not recover, "Recovery requires local review")
             paired(preview, packet, root, work)
+        if not recover and not resume:
+            check_test_host(tests)
         if execute:
             check_claim()
             start = SimpleNamespace(

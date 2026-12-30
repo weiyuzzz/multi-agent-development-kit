@@ -133,6 +133,12 @@ madk github release-delivery --project-repository OWNER/PROJECT \
 Read back the release. Merge only after review and owner approval of the
 exact PR head. Merging alone never releases the lease.
 
+For [supervised Workers](SUPERVISED-WORKER.md), install the dev extra in
+the same environment as MADK. The basic device installation above does
+not include pytest. For a pytest assignment, a missing module stops a
+new execution before the model starts. If it disappears after execution,
+restore it and retry delivery using the existing receipt.
+
 The [GSD and Codex Goal flow](GOAL-LIFECYCLE.zh-CN.md) keeps RUN and DELIVER
 confirmations in supervised mode. The [same-machine automation](AUTO-DELIVERY.zh-CN.md)
 extension needs separate authorization, a local manifest, `auto_delivery`
