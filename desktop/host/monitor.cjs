@@ -3,7 +3,7 @@ const { cadence } = require('./risk.cjs')
 const retryAfter = 60_000
 
 // All state is in memory. The renderer never receives the directory or account key.
-function createMonitor(emit, read = observe, now = Date.now) {
+function createMonitor(emit, read = observe, now = Date.now, elapsed = () => performance.now()) {
     let selected,
         running,
         timer,
@@ -18,13 +18,14 @@ function createMonitor(emit, read = observe, now = Date.now) {
         running = undefined
     }
     async function poll() {
-        if (!selected || running || next > now()) return
+        if (!selected || running || next > elapsed()) return
         clearTimeout(timer)
         const controller = new AbortController()
         running = controller
-        next = now() + retryAfter
+        // Only elapsed time gates reads. Wall time is for observation and display.
+        next = elapsed() + retryAfter
         const { generation, home } = selected
-        emit({ generation, status: 'loading', source, next })
+        emit({ generation, status: 'loading', source, refreshInMs: retryAfter })
         let report
         try {
             report = await read(home, { signal: controller.signal, key: selected.key })
@@ -45,27 +46,24 @@ function createMonitor(emit, read = observe, now = Date.now) {
         }
         if (fingerprint) identity = fingerprint
         const policy = cadence(report, selected.adaptive)
-        if (report.retryAfterMs) next = Math.max(next, now() + policy.manual)
-        const scheduled = now() + policy.wait
+        const received = elapsed()
+        if (report.retryAfterMs) next = Math.max(next, received + policy.manual)
+        const due = received + policy.wait
         emit({
             ...safe,
             ...(selected.key ? { fingerprint } : {}),
             generation,
-            next,
-            scheduled,
+            refreshInMs: Math.max(0, next - received),
+            scheduled: now() + policy.wait,
             intervalMs: policy.interval,
         })
-        function schedule(delay) {
-            timer = setTimeout(
-                () => {
-                    if (next > now()) schedule(next - now())
-                    else void poll()
-                },
-                Math.min(delay, 2_147_483_647),
-            )
+        function schedule() {
+            const remaining = due - elapsed()
+            if (remaining <= 0) return void poll()
+            timer = setTimeout(schedule, Math.min(Math.ceil(remaining), 2_147_483_647))
             timer.unref()
         }
-        schedule(policy.wait)
+        schedule()
     }
     return {
         select(selection) {

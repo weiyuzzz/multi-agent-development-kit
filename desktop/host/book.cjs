@@ -10,7 +10,7 @@ function archive(path, storage, previous) {
     return openArchive(path, storage, previous, empty)
 }
 
-function createBook(storage, now = Date.now) {
+function createBook(storage, now = Date.now, elapsed = () => performance.now()) {
     let data = storage.value,
         current,
         serial = 0
@@ -68,7 +68,12 @@ function createBook(storage, now = Date.now) {
         }
         if (sample.fingerprint && !identities.has(sample.fingerprint))
             identities.set(sample.fingerprint, identities.size + 1)
-        slot.sample = { ...sample, receivedAt: now() }
+        // Monotonic origins differ by process. Anchor the duration once per response.
+        slot.sample = {
+            ...sample,
+            receivedAt: now(),
+            refreshAt: elapsed() + (sample.refreshInMs || 0),
+        }
         if (slot.pool && sample.status === 'ready')
             update((copy) => record(lookup(slot.pool, copy), sample, slot.sample.receivedAt))
     }
@@ -139,7 +144,7 @@ function createBook(storage, now = Date.now) {
     function view(id = current) {
         const slot = instances.get(id)
         if (!slot) return { status: 'idle', instances: [] }
-        const { status, workspace, plan, observedAt, next, scheduled } = slot.sample
+        const { status, workspace, plan, observedAt, refreshAt, scheduled } = slot.sample
         const pool = lookup(slot.pool)
         const active = [...instances.values()].map((s) => ({
             id: s.id,
@@ -156,7 +161,7 @@ function createBook(storage, now = Date.now) {
             workspace,
             plan,
             observedAt,
-            next,
+            refreshAt,
             scheduled,
             restricted: slot.sample.restricted === true,
             focus: id,

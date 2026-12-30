@@ -40,6 +40,28 @@ async function waitForExit(pid, name, timeout) {
     throw Error(name + ' still running after ' + timeout + ' ms')
 }
 
+// A renderer clock correction must neither enable refresh nor restart its countdown.
+async function checkRefresh(page) {
+    const remaining = () => page.evaluate(async () => (await window.madk.status()).refreshInMs)
+    const button = page.getByRole('button', { name: /^刷新/ })
+    const initial = await remaining()
+    assert.ok(initial > 0 && initial <= 60000)
+    await page.evaluate(() => {
+        const wall = Date.now
+        Date.now = () => wall() + 3600000
+    })
+    const label = await button.innerText()
+    await page.waitForFunction((old) =>
+        Array.from(document.querySelectorAll('button')).some(
+            (b) => b.innerText.startsWith('刷新') && b.innerText !== old,
+        ), label)
+    assert.ok(await button.isDisabled())
+    await page.reload()
+    await page.getByText(/未找到 Codex 桌面端附带的命令行工具/).waitFor()
+    assert.ok(await button.isDisabled())
+    assert.ok((await remaining()) < initial)
+}
+
 module.exports = async function verifyRestarts(launchArgs, checkDisplay) {
     assert.equal(process.platform, 'win32')
     await exerciseProfile(launchArgs, checkDisplay, false)
@@ -93,6 +115,7 @@ async function exerciseProfile(launchArgs, checkDisplay, placeholder) {
             }
             await page.getByText('选择实例目录', { exact: true }).click()
             await page.getByText(/未找到 Codex 桌面端附带的命令行工具/).waitFor()
+            if (mode === 'close' && !placeholder) await checkRefresh(page)
             const pids = await collectors()
             assert.equal(pids.length, 1)
             assert.notEqual(pids[0], mainPid)
