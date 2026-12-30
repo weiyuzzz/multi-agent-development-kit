@@ -308,6 +308,22 @@ If no manifest exists, `read_events()` continues to read the legacy `.madk/event
 madk github migrate-events --project-repository owner/project-madk
 ~~~
 
+A local event log can end immediately after its last complete object. The next
+`JsonlEventStore.append` checks the last byte under the writer lock and adds a
+missing line feed without changing any previous byte. A truncated object stops
+the append. Local validation, GitHub legacy reads and receipt review use the same
+record boundaries (LF, CRLF or CR). Unicode characters such as U+2028 inside a
+JSON string belong to that string.
+
+Event records, the manifest and all partitions must have unique JSON field names
+at every level, including after escape decoding. NaN, Infinity and numbers that
+overflow to infinity are rejected. Before migration, run `madk validate-events`
+on the checked-out legacy file. This checks basic shape and parsing only.
+If reading fails, stop writers, retain the original bytes and revision, and
+compare with the last verified Git history. Escalate differences to the Leader
+for reconciliation. Do not discard a line, choose a duplicate value, rewrite
+history or infer a release from a partial read.
+
 Migration preserves each event ID, idempotency key, payload, and original order. It creates bounded partitions named using the source blob SHA, verifies the legacy file SHA has not changed, and publishes the manifest only after all partitions exist. The original `events.jsonl` is retained as a read-only backup. Once migrated, a write detects if an older adapter modifies that backup and fails closed with a reconciliation error. Upgrade/stop all old writers before migration; do not delete the legacy file or partition files.
 
 ### Snapshots and safe compaction
