@@ -153,3 +153,37 @@ def test_all_attempts_required_for_named_outcome(tmp_path):
     assert len(result["outcomes"][0]["attempts"]) == 2
     assert result["outcomes"][0]["cache_read_ratio"] is None
     assert result["estimates"] == []
+
+
+@pytest.mark.parametrize(
+    ("field", "extra", "accepted"),
+    [
+        ("project", '"project": "private", ', True),
+        ("accepted", '"accepted": false, ', True),
+        ("accepted", r'"accept\u0065d": true, ', False),
+        ("complete", '"complete": false, ', True),
+        ("purpose", '"purpose": "work", ', True),
+    ],
+)
+@pytest.mark.parametrize("options", [[], ["--summary"]])
+def test_cli_rejects_duplicate_fields(tmp_path, capsys, field, extra, accepted, options):
+    path, doc = make(tmp_path, n=10)
+    doc["outcomes"][0]["accepted"] = accepted
+    raw = json.dumps(doc)
+    key = f'"{field}":'
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text(raw.replace(key, extra + key, 1), encoding="utf-8-sig")
+    before = path.read_bytes()
+    with pytest.raises(SystemExit) as exc:
+        main(["--enable", "--ledger", str(path), "--evidence", str(evidence), *options])
+    captured = capsys.readouterr()
+    assert exc.value.code == 2 and not captured.out
+    assert "Check local ledger" in captured.err and "private" not in captured.err
+    assert path.read_bytes() == before
+
+
+def test_cli_disabled_skips_evidence_and_ledger(tmp_path, capsys):
+    missing = str(tmp_path / "missing")
+    main(["--ledger", missing, "--evidence", missing])
+    assert json.loads(capsys.readouterr().out) == {"status": "disabled"}
+    assert not list(tmp_path.iterdir())

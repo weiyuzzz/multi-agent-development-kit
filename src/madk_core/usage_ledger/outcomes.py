@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from statistics import median
 
+from ..overview.trace import _unique
 from . import _ID, STAGES, LedgerConflict, _check_projection, _counter_index
 
 
@@ -244,7 +245,7 @@ def main(argv=None):
         print(json.dumps({"status": "disabled"}))
         return
     try:
-        doc = json.loads(args.evidence.read_text(encoding="utf-8-sig"))
+        doc = json.loads(args.evidence.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
         project = doc["project"]
         result = analyze(
             {project: (args.ledger, doc)},
