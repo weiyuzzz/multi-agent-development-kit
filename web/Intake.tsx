@@ -2,14 +2,7 @@ import { GitHubSource, type PublicSnapshot } from "./GitHubSource";
 import { useRef, useState } from "react";
 import { ClipboardList } from "lucide-react";
 import "./intake.css";
-type Issue = {
-    ref: string;
-    title: string;
-    labels: string[];
-    points: number | null;
-    priority: string | null;
-    suggestion: string | null;
-};
+import { IssuePlanning, type Issue } from "./IssuePlanning";
 type Preview = {
     github?: PublicSnapshot | null;
     mode: string;
@@ -130,7 +123,7 @@ export function Intake({
                     {busy ? "核对中…" : data ? "重新预览" : "预览清单"}
                 </button>
             </div>
-            <p>首次派单仅演练。保留所有者优先级，建议不会写入 GitHub。</p>
+            <p>首次派单仅演练。分流建议仅供核对，不写入清单或 GitHub。</p>
             {message && <p aria-live="polite">{message}</p>}
             {data && (
                 <>
@@ -150,20 +143,7 @@ export function Intake({
                                         标签　{i.labels.join(" · ") || "无"}
                                     </small>
                                 </div>
-                                <div>
-                                    点数　{i.points ?? "缺失"}
-                                    <small>
-                                        所有者优先级　{i.priority ?? "未指定"}
-                                    </small>
-                                    {i.suggestion && (
-                                        <small>
-                                            建议　{i.suggestion} ·{" "}
-                                            {i.suggestion === "P1"
-                                                ? "缺陷"
-                                                : "常规待分流"}
-                                        </small>
-                                    )}
-                                </div>
+                                <IssuePlanning issue={i} />
                                 {data.records.length === 1 && i.priority && (
                                     <button
                                         disabled={disabled || !data.active}
