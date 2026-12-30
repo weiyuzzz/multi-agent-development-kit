@@ -67,6 +67,30 @@ def attempt_id(config, issue, previous):
     return "asg_" + digest([config["project_id"], baseline, issue, previous])[:32]
 
 
+def revision_source(config, packet):
+    """Find feedback for an authorized packet, never authority to restore files.
+
+    A takeover retains the managed branch of the rework attempt but gets a
+    new ID. Match that branch to its exact rejected delivery.
+    """
+    if "rework_of" in packet:
+        return packet["rework_of"]
+    issue = packet["issue_ref"]
+    for batch in config["policies"]["outcome_control"]["batches"]:
+        if not batch["id"].startswith("review-"):
+            continue
+        key = batch["id"].removeprefix("review-")
+        if packet["branch"] == "madk/" + attempt_id(config, issue, key):
+            require(
+                batch["issue"] == issue
+                and key in config["policies"]["lifecycle"]["feedback"]
+                and any(d["result"] == "rejected" for d in batch["decisions"]),
+                "inconsistent rework feedback",
+            )
+            return key
+    return None
+
+
 def packet_for(config, issue, worker, previous=None):
     policies = config["policies"]
     control = policies["outcome_control"]

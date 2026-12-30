@@ -204,59 +204,53 @@ def _same_delivery_target(old, following):
 
 def predecessor(history, created):
     """Validate same-branch transfers and explicitly linked, reviewed rework."""
-    # Previously rejected deliveries remain immutable. Only a reviewed new
-    # attempt may start a fresh chain. The adapter validates release and review.
-    following = None
-    while len(history) >= 2 and history[1]["event_type"] == "assignment.delivered":
-        old, delivered = history[:2]
-        following = history[2] if len(history) > 2 else created
-        if not (
-            old["event_type"] == following["event_type"] == "assignment.created"
-            and old["aggregate_id"] == delivered["aggregate_id"]
-            == following["payload"].get("rework_of") != following["aggregate_id"]
-            and old["payload"]["branch"] != following["payload"]["branch"]
-            and _same_delivery_target(old, following)
-            and old["project_id"] == delivered["project_id"] == following["project_id"]
-            and old["payload"].get("baseline") == following["payload"].get("baseline")
-            and old["payload"].get("baseline")
-            and old["actor_id"] == following["actor_id"]
-        ):
-            raise ConflictError("Expected a reviewed rework assignment")
-        history = history[2:]
-    if not history:
-        if created["payload"].get("rework_of") and following is None:
-            raise ConflictError("Missing rejected attempt")
-        return None
+    # Each pair closes one attempt. Only the last transition determines whether
+    # the current Worker must take over a checkpoint on the existing branch.
+    if (history[0] if history else created)["payload"].get("rework_of"):
+        raise ConflictError("Missing rejected attempt")
     if len(history) % 2:
         raise ConflictError("An Active assignment requires a completed handoff before replacement")
+    previous = None
     for index in range(0, len(history), 2):
-        old, handoff = history[index : index + 2]
+        old, end = history[index : index + 2]
         following = history[index + 2] if index + 2 < len(history) else created
-        fields = handoff["payload"]
+        source, fields, target = old["payload"], end["payload"], following["payload"]
         if not _same_delivery_target(old, following):
             raise ConflictError("Transfer cannot change delivery repository")
         if not (
             old["event_type"] == following["event_type"] == "assignment.created"
-            and handoff["event_type"] == "assignment.handed_off"
-            and old["aggregate_id"] == handoff["aggregate_id"] != following["aggregate_id"]
-            and old["project_id"] == handoff["project_id"] == following["project_id"]
+            and old["aggregate_id"] == end["aggregate_id"] != following["aggregate_id"]
+            and old["project_id"] == end["project_id"] == following["project_id"]
             and old["actor_id"] == following["actor_id"]
-            and old["payload"].get("assignment_type")
-            == following["payload"].get("assignment_type")
-            == "active"
-            and old["payload"].get("preferred_worker_agent_id")
-            == handoff["actor_id"]
-            != following["payload"].get("preferred_worker_agent_id")
-            and fields.get("branch")
-            == old["payload"].get("branch")
-            == following["payload"].get("branch")
+            and source.get("assignment_type") == target.get("assignment_type") == "active"
+            and source.get("preferred_worker_agent_id") == end["actor_id"]
+            and source.get("branch") == fields.get("branch")
+            and source.get("issue_ref") == fields.get("issue_ref")
+            and source.get("baseline") == target.get("baseline")
+        ):
+            raise ConflictError("Inconsistent assignment history")
+        if end["event_type"] == "assignment.delivered":
+            if not (
+                target.get("rework_of") == old["aggregate_id"]
+                and source["branch"] != target["branch"]
+                and source.get("baseline")
+            ):
+                raise ConflictError("Expected a reviewed rework assignment")
+            previous = None
+            continue
+        if not (
+            end["event_type"] == "assignment.handed_off"
+            and "rework_of" not in target
+            and end["actor_id"] != target.get("preferred_worker_agent_id")
+            and source.get("branch") == target.get("branch")
             and fields.get("handoff_id")
             and re.fullmatch(
                 r"[a-f0-9]{40}(?:[a-f0-9]{24})?", fields.get("checkpoint_commit") or ""
             )
         ):
             raise ConflictError("Expected an Active transfer on the handed-off branch")
-    return history[-1]
+        previous = end
+    return previous
 
 
 def guard_transition(event, events):
