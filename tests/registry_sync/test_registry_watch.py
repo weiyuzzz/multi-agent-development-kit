@@ -11,7 +11,7 @@ import pytest
 from test_pull import ALPHA, BETA, ROOT, ReadOnly
 
 from madk_core import device
-from madk_core.registry_sync import RegistrySync
+from madk_core.registry_sync import RegistrySync, pull
 from madk_core.registry_sync.__main__ import main
 
 
@@ -37,7 +37,161 @@ def client(monkeypatch):
     return fake
 
 
-def test_reconnect_advances_only_the_available_project(tmp_path, client, monkeypatch, capsys):
+class Tracked(ReadOnly):
+    """Like the wire API, changed file contents require a different commit."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+        self.heads = {"org/alpha": "a" * 40, "org/beta": "a" * 40}
+
+    def get_json(self, path):
+        self.calls.append(path)
+        if path.endswith("/commits/HEAD"):
+            repo = path[7:].split("/commits/")[0]
+            if repo == "org/alpha" and self.offline:
+                raise OSError("offline")
+            return {"sha": self.heads[repo]}
+        return super().get_json(path)
+
+    def get_contents(self, repo, path, *, ref):
+        self.calls.append(repo)
+        assert ref == self.heads[repo]
+        return super().get_contents(repo, path, ref="a" * 40)
+
+
+def test_watch_reuses_only_the_same_commit(tmp_path, monkeypatch, capsys):
+    client = Tracked()
+    monkeypatch.setattr(device, "GhClient", lambda: client)
+    rounds = []
+
+    def advance(_):
+        rounds.append(client.calls.copy())
+        client.calls.clear()
+        if len(rounds) == 2:
+            client.heads["org/alpha"] = "b" * 40
+
+    monkeypatch.setattr(time, "sleep", advance)
+    assert main(args(tmp_path, "watch", "--rounds", "3")) == 0
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert reports[0] == reports[1]
+    assert reports[2]["projects"][0]["revision"] == "b" * 40
+    assert [r["events"] for r in reports[1]["projects"]] == [7, 7]
+    for calls in [*rounds, client.calls]:
+        assert calls.count("/user") == 4
+        for _, repo, _ in (ALPHA, BETA):
+            assert calls.count("/repos/" + repo) == 2
+            assert calls.count(f"/repos/{repo}/commits/HEAD") == 2
+    assert len(rounds[0]) == 22
+    assert len(rounds[1]) == 12
+    assert client.calls.count("org/alpha") == 5
+    assert client.calls.count("org/beta") == 0
+    for command in ("pull", "watch"):
+        client.calls.clear()
+        assert main(args(tmp_path, command, *(["--rounds", "1"] if command == "watch" else []))) == 0
+        assert len(client.calls) == 22
+
+
+@pytest.mark.parametrize("failure", ["user", "id", "private", "tip"])
+def test_watch_drops_history_after_failed_recheck(tmp_path, monkeypatch, capsys, failure):
+    client = Tracked()
+    monkeypatch.setattr(device, "GhClient", lambda: client)
+    original = client.get_json
+    rounds = []
+
+    def change(path):
+        result = original(path)
+        if len(rounds) == 1 and client.calls.count(path) == 2:
+            if failure == "user" and path == "/user":
+                return {"id": 101}
+            if failure == "tip" and path == "/repos/org/alpha/commits/HEAD":
+                return {"sha": "c" * 40}
+            if path == "/repos/org/alpha" and failure in ("id", "private"):
+                result[failure] = 200 if failure == "id" else False
+        return result
+
+    def wait(_):
+        rounds.append(client.calls.copy())
+        client.calls.clear()
+        if len(rounds) == 2:
+            report = RegistrySync(tmp_path).report("alpha")
+            assert report["sync"]["status"] == "offline"
+            assert len(report["usage"]["active_usage"]) == 1
+
+    monkeypatch.setattr(client, "get_json", change)
+    monkeypatch.setattr(time, "sleep", wait)
+    assert main(args(tmp_path, "watch", "--rounds", "3")) == 1
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert reports[1]["projects"][0]["status"] == "unavailable"
+    assert reports[2] == reports[0]
+    assert "org/alpha" not in rounds[1]
+    assert client.calls.count("org/alpha") == 5
+    assert "org/beta" not in client.calls
+
+
+def test_watch_refreshes_time_without_clearing_assignment_review(
+    tmp_path, monkeypatch, capsys
+):
+    client = Tracked()
+    events = client.data["alpha"]
+    events[2] = json.dumps(dict(json.loads(events[2]), event_type="assignment.created"))
+    monkeypatch.setattr(device, "GhClient", lambda: client)
+    stamps = ["2027-01-01T10:00:00.000000Z", "2027-01-01T10:03:00.000000Z"]
+    now = stamps[0]
+    monkeypatch.setattr(pull, "utc_now", lambda: now)
+
+    def wait(_):
+        nonlocal now
+        client.calls.clear()
+        now = stamps[1]
+
+    monkeypatch.setattr(time, "sleep", wait)
+    assert main(args(tmp_path, "watch", "--rounds", "2")) == 1
+    assert "org/alpha" not in client.calls
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert reports[0] == reports[1]
+    assert reports[1]["projects"][0]["status"] == "review_assignments"
+    source = RegistrySync(tmp_path).report("alpha", generated_at=now)["sync"]
+    assert source["last_synced_at"] == now
+    assert source["cursor"] == 7
+
+
+def test_watch_budget_falls_back_to_full_reads(tmp_path, monkeypatch):
+    client = Tracked()
+    monkeypatch.setattr(pull, "_HISTORY_BYTES", 1)
+    reports = pull.watch(RegistrySync(tmp_path), client, 99, [ALPHA, BETA])
+    first = next(reports)
+    client.calls.clear()
+    assert next(reports) == first
+    assert len(client.calls) == 22
+
+
+@pytest.mark.parametrize("problem", ["short", "conflict"])
+def test_watch_rejects_rewritten_history_and_rereads_after_failure(tmp_path, problem):
+    client = Tracked()
+    sync = RegistrySync(tmp_path)
+    reports = pull.watch(sync, client, 99, [ALPHA, BETA])
+    first = next(reports)
+    client.heads["org/alpha"] = "b" * 40
+    if problem == "short":
+        client.data["alpha"].pop()
+    else:
+        event = json.loads(client.data["alpha"][0])
+        client.data["alpha"][0] = json.dumps(dict(event, event_id="replacement"))
+    assert next(reports)["projects"][0]["status"] == "unavailable"
+    assert sync.report("alpha")["sync"]["status"] == "offline"
+    assert len(sync.report("alpha")["usage"]["active_usage"]) == 1
+    client.calls.clear()
+    client.data = ReadOnly().data
+    client.heads["org/alpha"] = "a" * 40
+    assert next(reports) == first
+    assert client.calls.count("org/alpha") == 5
+    assert "org/beta" not in client.calls
+
+
+def test_reconnect_advances_only_the_available_project(tmp_path, monkeypatch, capsys):
+    client = Tracked()
+    monkeypatch.setattr(device, "GhClient", lambda: client)
     alpha, beta = client.data["alpha"], client.data["beta"]
     client.data = {"alpha": alpha[:5], "beta": beta[:-1]}
     pauses = []
@@ -52,6 +206,7 @@ def test_reconnect_advances_only_the_available_project(tmp_path, client, monkeyp
         assert len(report["usage"]["active_usage"]) == 1
         if len(pauses) == 1:
             client.offline = True
+            client.heads = {repo: "b" * 40 for repo in client.heads}
             client.data = {"alpha": alpha, "beta": beta}
         else:
             assert report["sync"]["status"] == "offline"

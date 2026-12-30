@@ -1,5 +1,6 @@
 """One explicit read-only GitHub sweep for the administrator's local inbox."""
 
+import json
 import re
 
 from ..errors import MadkError
@@ -7,6 +8,9 @@ from ..github_adapter import GitHubProjectAdapter
 from ..models import utc_now
 from ..worker_host.claim import _head
 from . import RegistrySync, _require_project
+
+# Maximum retained event payloads across the fixed source list of a watch.
+_HISTORY_BYTES = 8 * 1024 * 1024
 
 
 def _binding(client, owner, repository, repo_id):
@@ -24,16 +28,20 @@ def _binding(client, owner, repository, repo_id):
         raise ValueError("Source binding changed")
 
 
-def _read(client, owner, project, repository, repo_id):
+def _read(client, owner, project, repository, repo_id, previous):
     _binding(client, owner, repository, repo_id)
     live = GitHubProjectAdapter(client, repository)
     head = _head(live)
-    pinned = GitHubProjectAdapter(client, repository, project_branch=head)
-    if pinned.load_project_config()["project_id"] != project:
-        raise ValueError("Wrong project")
-    events = pinned.read_events()
-    if not events or any(e["project_id"] != project for e in events):
-        raise ValueError("Missing or foreign history")
+    # Only immutable inputs can be reused. Both live checks also bracket a hit.
+    if previous is not None and previous[0] == head:
+        events = json.loads(previous[1])
+    else:
+        pinned = GitHubProjectAdapter(client, repository, project_branch=head)
+        if pinned.load_project_config()["project_id"] != project:
+            raise ValueError("Wrong project")
+        events = pinned.read_events()
+        if not events or any(e["project_id"] != project for e in events):
+            raise ValueError("Missing or foreign history")
     if _head(live) != head:
         raise ValueError("Project moved")
     _binding(client, owner, repository, repo_id)
@@ -71,13 +79,28 @@ def _unavailable(sync, project):
 def sweep(sync: RegistrySync, client, owner, sources):
     """Read a complete snapshot per source. Never infer release from an absent event."""
     _sources(owner, sources)
+    return _sweep(sync, client, owner, sources, None)
+
+
+def watch(sync: RegistrySync, client, owner, sources):
+    """Keep the last verified input per project for one fixed set of bindings."""
+    sources = tuple(tuple(source) for source in sources)
+    _sources(owner, sources)
+    history = {}
+    while True:
+        yield _sweep(sync, client, owner, sources, history)
+
+
+def _sweep(sync, client, owner, sources, history):
     sync.recover()
     result = []
     for project, repo, repo_id in sources:
         row = {"project": project, "status": "unavailable", "revision": None, "events": None}
         result.append(row)
+        # Remove first so every failure, including a rejected local replay, evicts it.
+        prior = history.pop(project, None) if history is not None else None
         try:
-            head, events = _read(client, owner, project, repo, repo_id)
+            head, events = _read(client, owner, project, repo, repo_id, prior)
             previous = sync.report(project)["sync"]
             if len(events) < max(previous["cursor"], previous["head_revision"] or 0):
                 raise ValueError("Shortened history")
@@ -108,6 +131,13 @@ def sweep(sync: RegistrySync, client, owner, sources):
         ):
             _unavailable(sync, project)
             continue
+        if history is not None:
+            if prior is not None and prior[0] == head:
+                history[project] = prior
+            else:
+                payload = json.dumps(events, separators=(",", ":")).encode("ascii")
+                if len(payload) <= _HISTORY_BYTES // len(sources):
+                    history[project] = (head, payload)
         # Assignment-only repositories do not prove Worker execution or release.
         managed = any(e["event_type"] == "assignment.created" for e in events)
         row.update(
