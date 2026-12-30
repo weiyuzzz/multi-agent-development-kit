@@ -182,7 +182,7 @@ def test_worker_probe_summary_matches_shared_schema_and_reads_old_confidence(
 ):
     def call(method, params):
         if method == "account/read":
-            return {"account": {"type": "test"}}
+            return {"account": {"type": "chatgpt", "email": "probe@example.invalid"}}
         assert method == "account/rateLimits/read"
         return {"rateLimits": {"secondary": {"usedPercent": 85, "resetsAt": reset}}}
 
