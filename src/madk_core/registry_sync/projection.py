@@ -1,5 +1,6 @@
 """Replay local membership events and resolve account-level quota observations."""
 
+import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from math import isfinite
@@ -28,7 +29,7 @@ def utc_time(value):
     return time.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def quota_observation(event, accepted_at):
+def quota_observation(event, accepted_at, *, replay=False):
     data = event["payload"]
     project = event["project_id"]
     if data.get("project_id", project) != project or data.get("schema_version", "1.0") != "1.0":
@@ -53,12 +54,31 @@ def quota_observation(event, accepted_at):
             raise ValueError("Quota value must be a finite non-negative number")
         if confidence == "unknown" or (unit == "percent" and value > 100):
             raise ValueError("Quota value conflicts with its confidence or unit")
+    observed = utc_time(data.get("observed_at"))
+    if "reset_at" in data:
+        stamp = data["reset_at"]
+        try:
+            if not isinstance(stamp, str) or not re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:[0-5]\d)",
+                stamp,
+            ):
+                raise ValueError
+            reset = utc_time(stamp)
+            if reset <= observed:
+                raise ValueError
+            observation["reset_at"] = reset
+        except (ValueError, OverflowError):
+            if not replay:
+                raise ValueError("Invalid reset_at or reset does not follow observation") from None
+            # Older inboxes accepted this field unchecked. Keep the lease and
+            # flag the affected reading instead of falling back to an older one.
+            observation["invalid_reset"] = True
     return dict(
         observation,
         project_id=project,
         unit=unit,
         value=value,
-        observed_at=utc_time(data.get("observed_at")),
+        observed_at=observed,
         received_at=utc_time(data.get("received_at", accepted_at)),
     )
 
@@ -81,7 +101,7 @@ def replay_project(events):
                 if previous is not MembershipStatus.REMOVED:
                     members[key] = (account, MEMBERSHIP_STATUS[kind])
         elif kind == EventType.QUOTA_OBSERVED:
-            observation = quota_observation(event, accepted_at)
+            observation = quota_observation(event, accepted_at, replay=True)
             if any(
                 account == observation["account_id"]
                 and status is not MembershipStatus.REMOVED
@@ -127,7 +147,8 @@ def quota_view(observations, accounts):
         for row in unique.values():
             bucket = (row["account_id"], row["unit"])
             future_reading = row["observed_at"] > row["received_at"]
-            readings[bucket].append((row, conflict or future_reading))
+            invalid = conflict or future_reading or row.get("invalid_reset", False)
+            readings[bucket].append((row, invalid))
 
     result = []
     observed_accounts = set()

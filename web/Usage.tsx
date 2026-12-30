@@ -25,6 +25,7 @@ type Quota = {
     confidence: keyof typeof levels | null;
     source: string | null;
     observed_at: string | null;
+    reset_at?: string;
     freshness: keyof typeof ages;
     state: string;
     unit: string | null;
@@ -163,9 +164,113 @@ function Fleet({ device }: { device: Device }) {
         </section>
     );
 }
+type Snapshot = {
+    projects: Project[];
+    devices?: Device;
+    serverOffset: number;
+};
+
+// The server evaluates the snapshot in UTC. Count even the request time
+// against its remaining life. Refreshes in flight cannot extend old readings.
+function useVisibleUsage(snapshot?: Snapshot) {
+    const [visible, setVisible] = useState<{
+        projects: Project[];
+        device?: Device;
+    }>();
+    useEffect(() => {
+        if (!snapshot) {
+            setVisible(undefined);
+            return;
+        }
+        let timer: number | undefined;
+        const update = () => {
+            const now = snapshot.serverOffset + performance.now();
+            let next = Infinity;
+            function expired(deadline: number) {
+                if (!Number.isFinite(deadline) || deadline <= now) return true;
+                next = Math.min(next, deadline);
+                return false;
+            }
+            // The API includes the final millisecond of each age limit.
+            // An explicit reset, by contrast, ends the window immediately.
+            function olderThan(stamp: number, seconds: number) {
+                return expired(stamp + seconds * 1000 + 1);
+            }
+            function age(
+                value: keyof typeof ages,
+                time: string | null,
+                reset?: string,
+            ) {
+                if (value !== "fresh") return value;
+                if (!time) return "missing";
+                return olderThan(Date.parse(time), 15 * 60) ||
+                    (reset && expired(Date.parse(reset)))
+                    ? "stale"
+                    : "fresh";
+            }
+            function deviceStatus(d: Device): Device {
+                if (d.status !== "online") return d;
+                const lost = !d.heartbeat || olderThan(d.heartbeat * 1000, 60);
+                const outdated =
+                    lost || !d.checked || olderThan(d.checked * 1000, 240);
+                if (outdated) {
+                    return {
+                        device: d.device,
+                        status: lost ? "lost" : d.status,
+                        execution: lost ? "unknown" : d.execution,
+                        heartbeat: d.heartbeat,
+                        checked: null,
+                        windows: {},
+                    };
+                }
+                return {
+                    ...d,
+                    windows: Object.fromEntries(
+                        Object.entries(d.windows).filter(
+                            ([, q]) => !expired(q.reset * 1000),
+                        ),
+                    ),
+                };
+            }
+            const devices = snapshot.devices;
+            setVisible({
+                device: devices && {
+                    ...deviceStatus(devices),
+                    remote: devices.remote?.map(deviceStatus),
+                    unconnected: devices.unconnected,
+                },
+                projects: snapshot.projects.map((p) => ({
+                    ...p,
+                    freshness: age(p.freshness, p.time),
+                    accounts: p.accounts.map((a) => ({
+                        ...a,
+                        quotas: a.quotas.map((q) => ({
+                            ...q,
+                            freshness: age(
+                                q.freshness,
+                                q.observed_at,
+                                q.reset_at,
+                            ),
+                        })),
+                    })),
+                })),
+            });
+            if (next !== Infinity) {
+                timer = window.setTimeout(
+                    update,
+                    Math.min(2_147_483_647, Math.ceil(next - now)),
+                );
+            }
+        };
+        update();
+        return () => window.clearTimeout(timer);
+    }, [snapshot]);
+    return snapshot ? visible : undefined;
+}
+
 export function Usage() {
-    const [device, setDevice] = useState<Device>();
-    const [projects, setProjects] = useState<Project[]>();
+    const [snapshot, setSnapshot] = useState<Snapshot>();
+    const { device, projects } = useVisibleUsage(snapshot) ?? {};
     const [filter, setFilter] = useState("");
     const [refresh, reload] = useState(0);
     const [error, setError] = useState(false);
@@ -176,7 +281,7 @@ export function Usage() {
         const resume = () => {
             if (!document.hidden) reload((v) => v + 1);
             else {
-                setDevice(undefined);
+                setSnapshot(undefined);
                 controller.abort();
             }
         };
@@ -184,6 +289,7 @@ export function Usage() {
         const read = () => {
             if (document.hidden) return;
             const timeout = window.setTimeout(() => controller.abort(), 10000);
+            const started = performance.now();
             fetch("/api/usage", {
                 signal: controller.signal,
                 cache: "no-store",
@@ -192,21 +298,30 @@ export function Usage() {
                 .then(async (r) => {
                     if (!r.ok) throw Error();
                     const data = await r.json();
+                    const generated = Date.parse(data.generated_at);
                     if (
                         data.mode !== "isolated" ||
+                        !Number.isFinite(generated) ||
                         !Array.isArray(data.projects)
                     )
                         throw Error();
                     if (!controller.signal.aborted) {
-                        setDevice(data.devices);
-                        setProjects(data.projects);
+                        // A late response must not move the clock back and
+                        // resurrect a window or heartbeat that already expired.
+                        setSnapshot((previous) => ({
+                            serverOffset: Math.max(
+                                previous?.serverOffset ?? -Infinity,
+                                generated - started,
+                            ),
+                            devices: data.devices,
+                            projects: data.projects,
+                        }));
                         setError(false);
                     }
                 })
                 .catch(() => {
                     if (!disposed) {
-                        setDevice(undefined);
-                        setProjects(undefined);
+                        setSnapshot(undefined);
                         setError(true);
                     }
                 })
@@ -242,8 +357,9 @@ export function Usage() {
             </div>
             {device && <Fleet device={device} />}
             <p>
-                仅显示授权项目的隔离记录。超过 15
-                分钟标为过期，缺少记录不能证明租约已释放。共享额度请勿相加。
+                仅显示授权项目的隔离记录。观测超过 15
+                分钟或窗口已重置时，额度仅供历史核对。
+                缺少记录不能证明租约已释放。共享额度请勿相加。
             </p>
             {error ? (
                 <p role="alert">无法核对记录，请检查授权与同步进度。</p>
@@ -314,6 +430,11 @@ export function Usage() {
                                             {a.quotas.map((q) => (
                                                 <div key={q.unit ?? ""}>
                                                     <b>
+                                                        {q.freshness ===
+                                                            "stale" &&
+                                                            q.state ===
+                                                                "known" &&
+                                                            "历史 "}
                                                         {q.state === "conflict"
                                                             ? "观测冲突"
                                                             : q.value === null
@@ -339,6 +460,12 @@ export function Usage() {
                                                         观测{" "}
                                                         {stamp(q.observed_at)}
                                                     </small>
+                                                    {q.reset_at && (
+                                                        <small>
+                                                            重置{" "}
+                                                            {stamp(q.reset_at)}
+                                                        </small>
+                                                    )}
                                                 </div>
                                             ))}
                                         </div>

@@ -96,13 +96,71 @@ def test_global_quota_selection_preserves_provenance_and_redacts_other_project(t
     assert "beta" not in json.dumps(report)
     assert percent(view(sync, "beta"))["account_id"] == "beta-private"
     assert "alpha" not in json.dumps(view(sync, "beta"))
+    validate_report(report)
+    validate_report(view(sync, "missing"))
+
+
+def validate_report(report):
     protocol = json.loads((ROOT / "schemas/account-usage-snapshot.schema.json").read_text())
     schema = json.loads((ROOT / "schemas/registry-sync/project-view.schema.json").read_text())
     registry = Registry().with_resource(protocol["$id"], Resource.from_contents(protocol))
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, registry=registry, format_checker=FormatChecker())
     validator.validate(report)
-    validator.validate(view(sync, "missing"))
+
+
+def test_reset_time_round_trip_and_same_window_at_different_offsets(tmp_path):
+    sync = RegistrySync(tmp_path)
+    first = quota(4, 0, reset_at="2026-02-01T18:30:00+08:00")
+    same = quota(5, 0, observation_id="synthetic-4", reset_at="2026-02-01T10:30:00Z")
+    push(sync, "alpha", [*fixture("alpha")[:3], first, same], 5)
+    report = view(RegistrySync(tmp_path))
+    row = percent(report)
+    assert row["reset_at"] == "2026-02-01T10:30:00.000000Z"
+    assert row["state"] == "known" and row["value"] == 0
+    validate_report(report)
+
+
+@pytest.mark.parametrize("other", [{}, {"reset_at": "2026-02-01T11:30:00Z"}])
+def test_inconsistent_reset_at_same_time_is_a_conflict(tmp_path, other):
+    sync = RegistrySync(tmp_path)
+    first = quota(4, 50, reset_at="2026-02-01T10:30:00Z")
+    push(sync, "alpha", [*fixture("alpha")[:3], first, quota(5, 50, **other)], 5)
+    row = percent(view(sync))
+    assert row["state"] == "conflict" and row["value"] is None and "reset_at" not in row
+
+
+@pytest.mark.parametrize(
+    "reset",
+    [
+        None,
+        "invalid",
+        "2026-02-01T11:10:00",
+        "2026-02-01T10:10:00Z",
+        "2026-02-01T11:00:00+01:00",
+        "2026-02-01T11:00:00+00:60",
+    ],
+)
+def test_invalid_reset_is_not_queued_and_legacy_input_does_not_hide_leases(tmp_path, reset):
+    import sqlite3
+
+    sync = RegistrySync(tmp_path)
+    bad = quota(4, 80, reset_at=reset)
+    with pytest.raises(ValueError, match="reset"):
+        sync.enqueue("alpha", [bad], through_revision=4, synced_at=STAMP)
+    assert sync.recover() == []
+    push(sync, "alpha", [*fixture("alpha")[:3], quota(4, 80)], 4)
+    # Older versions accepted arbitrary reset_at values and stored the original JSON.
+    db = sqlite3.connect(sync.path)
+    try:
+        with db:
+            db.execute("UPDATE applied_events SET body=? WHERE revision=4", (json.dumps(bad[1]),))
+    finally:
+        db.close()
+    report = view(RegistrySync(tmp_path))
+    assert percent(report)["state"] == "conflict" and percent(report)["value"] is None
+    assert len(report["usage"]["active_usage"]) == 1
+    validate_report(report)
 
 
 def test_queue_gap_restart_duplicate_and_unknown_retains_usage(tmp_path):
