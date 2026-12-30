@@ -180,8 +180,13 @@ def test_retry_unittest_preserves_prior_logs(tmp_path, files):
     work.mkdir()
     for suffix in files:
         (tmp_path / f"unittest.{suffix}").write_text("Ran 9 tests in 1s\n\nOK")
-    with pytest.raises(runner.Blocked, match="Expected passing unittest"):
+    (work / "test_retry.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n def test_retry(self): self.fail('new failure')\n"
+    )
+    with pytest.raises(runner.Blocked, match="Local process failed"):
         runner.verify(work, ["unittest"], 30)
+    (fresh,) = tmp_path.glob("verify-*/unittest.stderr")
+    assert "AssertionError: new failure" in fresh.read_text()
     for suffix in files:
         assert (tmp_path / f"unittest.{suffix}").read_text() == "Ran 9 tests in 1s\n\nOK"
     assert (tmp_path / "unittest.log").exists() == ("log" in files)
