@@ -93,10 +93,7 @@ function project(history, now) {
             }
         })
 }
-function legacySummary(row) {
-    if (!require('./validation.cjs').validateLegacy(row)) return null
-    const observedAt = row.observed_at === null ? null : Date.parse(row.observed_at)
-    const remaining = row.state === 'known' && observedAt !== null ? row.remaining_percent : null
-    return { remaining, observedAt, unit: 'legacy-percent', state: row.state }
+function legacySummary(row, now) {
+    return require('./legacy.cjs').legacySummary(row, now)
 }
 module.exports = { project, record, balance, legacySummary, lifetime }

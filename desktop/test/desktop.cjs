@@ -36,6 +36,38 @@ async function archiveValidatorLoaded(client) {
     })
 }
 
+async function checkLegacy(client, page, work) {
+    const file = join(work, 'legacy.json')
+    await client.evaluate(({ dialog }, file) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
+    }, file)
+    const button = page.getByText('读取旧摘要', { exact: true })
+    await page.getByText('监控设置').click()
+    const stamp = new Date().toISOString()
+    const raw = JSON.stringify({
+        schema_version: '1.0', account_id: 'offline-alias', confidence: 'high',
+        observed_at: stamp, generated_at: stamp, state: 'known', hint: 'pause',
+        observation_count: 1, remaining_percent: 0, reset_at: new Date(Date.now() + 5000).toISOString(),
+    })
+    await writeFile(file, raw, { flag: 'wx' })
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await button.click()
+        await page.getByText(/未分窗 · 历史摘要 0%/).waitFor()
+        assert.equal(await readFile(file, 'utf8'), raw)
+    }
+    const snapshot = () => page.evaluate(async () => (await window.madk.status()).legacy)
+    assert.equal(JSON.stringify(await snapshot()).includes('offline-alias'), false)
+    await page.getByText(/未分窗 · 历史摘要 无可用读数（已过期）/).waitFor()
+    assert.equal((await snapshot()).remaining, null)
+    await writeFile(file, '{')
+    await button.click()
+    await page.getByText(/无法识别这份文件/).waitFor()
+    assert.equal(await snapshot(), undefined)
+    assert.equal(await readFile(file, 'utf8'), '{')
+    await page.getByText('收起', { exact: true }).click()
+    console.log('Legacy summary: read twice, expired and cleared on invalid replacement')
+}
+
 // Exercise first use via the real IPC handler, with no usable account in the selected directory.
 async function checkFirstConnection(client, page, work) {
     const home = await mkdtemp(join(work, 'empty-'))
@@ -348,6 +380,7 @@ async function run() {
         if (!live) {
             assert.equal(await archiveValidatorLoaded(client), false)
             await checkFirstConnection(client, page, work)
+            await checkLegacy(client, page, work)
             assert.equal((await collectors()).length, 0)
         }
         if (live) await page.getByText('解除关联').click()

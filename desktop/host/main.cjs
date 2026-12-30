@@ -17,7 +17,7 @@ const { pathToFileURL } = require('node:url')
 const { release, homedir } = require('node:os')
 const { lstat, writeFile, readFile } = require('node:fs/promises')
 const { diagnostics } = require('./monitor.cjs')
-const { legacySummary } = require('./windows.cjs')
+const { legacySummary, legacyView } = require('./legacy.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
 const { createHub, endpoint } = require('./hub.cjs')
@@ -74,6 +74,7 @@ function canUseGlass() {
     )
 }
 function state() {
+    legacy = legacyView(legacy)
     return {
         ...snapshot,
         transferIssue: transferIssue(),
@@ -289,6 +290,9 @@ async function readLegacy() {
         filters: [{ name: 'JSON', extensions: ['json'] }],
     })
     if (result.canceled) return 'cancel'
+    // A failed replacement must not leave a different file's value on screen.
+    legacy = undefined
+    publish(snapshot)
     const path = result.filePaths[0]
     const stat = await lstat(path)
     if (!stat.isFile() || stat.size > 65536) return 'badLegacy'
