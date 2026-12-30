@@ -50,6 +50,7 @@
             "minimum": 0
           },
           "last_synced_at": {
+            "description": "Latest observation time of the highest known project revision.",
             "type": [
               "null",
               "string"

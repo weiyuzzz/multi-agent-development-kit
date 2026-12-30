@@ -183,18 +183,20 @@ class UsageIndex:
                 if revision != cursor + 1:
                     break
                 cursor = revision
+            # A replay can fill a gap, but only an observation of the highest
+            # revision can date that head or bring an offline project back.
+            if previous_head is not None and head < previous_head:
+                head, timestamp, available = previous_head, previous_sync, was_available
+            else:
+                available = 1
+                if head == previous_head:
+                    timestamp = max(timestamp, previous_sync or "")
             db.execute(
                 """
                 UPDATE projects SET cursor = ?, head_revision = ?, last_synced_at = ?, available = ?
                 WHERE project_id = ?
                 """,
-                (
-                    cursor,
-                    max(head, previous_head or 0),
-                    max(timestamp, previous_sync or ""),
-                    int(previous_head is None or head >= previous_head or was_available),
-                    project,
-                ),
+                (cursor, head, timestamp, available, project),
             )
 
     def _store_event(self, db, project, revision, event):

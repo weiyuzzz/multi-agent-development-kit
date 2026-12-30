@@ -342,3 +342,63 @@ def test_cli_reads_exported_jsonl_without_rewriting_source(tmp_path):
     )
     assert json.loads(result.stdout)["usage"]["active_usage"][0]["lease_id"] == "lease"
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("order", [(1, 2), (2, 1)])
+def test_head_observation_follows_revision_not_delivery_order(tmp_path, order):
+    index = UsageIndex(tmp_path / "index.db")
+    events = started("alpha")
+    stamps = {1: "2026-02-03T10:20:00Z", 2: NOW}
+    for head in order:
+        index.ingest("alpha", events[:head], through_revision=head, synced_at=stamps[head])
+    expected = "2026-02-03T10:00:00.000000Z"
+    assert report(index)["projects"][0]["last_synced_at"] == expected
+    assert active(index)[0]["last_synced_at"] == expected
+    for stamp in ("2026-02-03T18:05:00+08:00", NOW):
+        index.ingest("alpha", events, through_revision=2, synced_at=stamp)
+    assert active(index)[0]["last_synced_at"] == "2026-02-03T10:05:00.000000Z"
+
+
+def test_head_observation_survives_offline_gap_fill(tmp_path):
+    index = UsageIndex(tmp_path / "index.db")
+    events = started("alpha")
+    ingest(index, "alpha", events[1:], 2)
+    assert report(index)["projects"][0]["status"] == "gap"
+    index.mark_unavailable("alpha")
+    index.ingest("alpha", events[:1], through_revision=1, synced_at="2026-02-03T10:50:00Z")
+    (project,) = report(index)["projects"]
+    assert (project["status"], project["cursor"], project["head_revision"]) == ("offline", 2, 2)
+    assert active(index)[0]["last_synced_at"] == "2026-02-03T10:00:00.000000Z"
+    ingest(index, "alpha", events, 2)
+    assert report(index)["projects"][0]["status"] == "current"
+
+
+def test_head_observation_concurrent_projects_and_retries(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = tmp_path / "index.db"
+    index = UsageIndex(path)
+    gate = Barrier(4, timeout=15)
+
+    def submit(project, head, minute):
+        writer = UsageIndex(path)
+        gate.wait()
+        writer.ingest(
+            project,
+            started(project)[:head],
+            through_revision=head,
+            synced_at=f"2026-02-03T10:{minute}:00Z",
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [
+            pool.submit(submit, *args)
+            for args in [("alpha", 2, 10), ("alpha", 2, 15), ("alpha", 1, 55), ("beta", 2, 35)]
+        ]
+        for job in jobs:
+            job.result()
+    assert [(p["project_id"], p["last_synced_at"]) for p in report(index)["projects"]] == [
+        ("alpha", "2026-02-03T10:15:00.000000Z"),
+        ("beta", "2026-02-03T10:35:00.000000Z"),
+    ]

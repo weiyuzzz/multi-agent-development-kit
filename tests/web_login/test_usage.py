@@ -66,3 +66,16 @@ def test_time():
     assert freshness((now - timedelta(seconds=900)).isoformat(), now) == "fresh"
     assert freshness((now - timedelta(seconds=901)).isoformat(), now) == "stale"
     assert freshness((now + timedelta(seconds=1)).isoformat(), now) == "future"
+
+
+def test_web_head_observation_is_not_renewed_by_old_prefix(tmp_path):
+    sync = RegistrySync(tmp_path)
+    path = Path("docs/registry-sync/fixtures/alpha.jsonl")
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    for head, stamp in [(7, "2026-02-01T10:20:00Z"), (6, "2026-02-01T10:37:00Z")]:
+        sync.enqueue("alpha", enumerate(events[:head], 1), through_revision=head, synced_at=stamp)
+    sync.recover()
+    data = view(sync, "alpha", datetime.fromisoformat("2026-02-01T10:37:01Z"))
+    assert data["freshness"] == "stale"
+    assert data["time"] == "2026-02-01T10:20:00.000000Z"
+    assert data["accounts"][0]["leases"][0]["last_synced_at"] == data["time"]
