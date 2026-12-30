@@ -41,6 +41,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The Ubuntu archive filter compares the PR merge with its first parent.
+          fetch-depth: ${{ matrix.headless && runner.os == 'Linux' && 2 || 1 }}
           persist-credentials: false
       - if: matrix.suite == 'quick'
         run: python3 -m compileall -q src tests
