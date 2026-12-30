@@ -90,10 +90,7 @@ def _check_publication(adapter, issue, kind, key, value, *, optional=False):
     return True
 
 
-def _preview(adapter, credential, args):
-    adapter.require_private_project()
-    cfg, registry, events, rev = leader_host._snapshot(adapter, credential, args)
-    policies = cfg["policies"]
+def _plan(args, policies):
     plan = sync(args.planning, policies)
     require(
         not plan["disagreement"]
@@ -101,6 +98,24 @@ def _preview(adapter, credential, args):
         and not policies["outcome_control"]["reviewing"],
         "paused or GSD changed",
     )
+    return plan["phases"]
+
+
+def _local_inputs(cfg, registry, other, args):
+    phases = _plan(args, cfg["policies"])
+    rows = leader_host._workers(cfg, registry, other, args)
+    accounts = {a["agent_id"]: a["account_id"] for a in registry["agents"]}
+    schedule = suggest_schedule(rows, accounts=accounts, keep_aliases=True)
+    name = args.to_worker
+    require(any(w["worker"] == name for w in schedule["available"]), "capacity changed")
+    return next(row["quota"] for row in rows if row["worker"] == name), phases
+
+
+def _preview(adapter, credential, args):
+    adapter.require_private_project()
+    cfg, registry, events, rev = leader_host._snapshot(adapter, credential, args)
+    policies = cfg["policies"]
+    _plan(args, policies)
     # Use the same control commit as the plan and events for this preview.
     # Remote comments and business refs stay live, as do the HEAD checks below.
     evidence = GitHubProjectAdapter(
@@ -204,12 +219,9 @@ def _preview(adapter, credential, args):
         "expires": args.expires,
     }
     if not released:
-        return result, packet
+        _plan(args, policies)
+        return result, packet, None
     other = [e for e in events if e not in existing]
-    rows = leader_host._workers(cfg, registry, other, args)
-    accounts = {a["agent_id"]: a["account_id"] for a in registry["agents"]}
-    schedule = suggest_schedule(rows, accounts=accounts, keep_aliases=True)
-    require(any(w["worker"] == name for w in schedule["available"]), "capacity changed")
     decisions.gate(cfg, packet, events, registry)
     if existing:
         try:
@@ -220,10 +232,22 @@ def _preview(adapter, credential, args):
             require(persisted == packet, "replacement changed")
             if _check_publication(adapter, issue, "assignment", key, packet, optional=True):
                 require(leader_host._head(adapter) == rev, "transfer changed on readback")
-                return dict(result, status="published", published=True), packet
-    quota = next(row["quota"] for row in rows if row["worker"] == name)
+                _local_inputs(cfg, registry, other, args)
+                return dict(result, status="published", published=True), packet, None
     require(leader_host._head(adapter) == rev, "project changed during transfer")
-    require(0 < args.expires - int(time.time()) <= 300, "expired transfer")
+
+    def current_inputs():
+        inputs = _local_inputs(cfg, registry, other, args)
+        require(0 < args.expires - int(time.time()) <= 300, "expired transfer")
+        return inputs
+
+    quota, phases = current_inputs()
+
+    def before_write():
+        # A slow identity read or an immutable-file retry can outlive a heartbeat.
+        # Recheck liveness, but only bind the same fields as the original approval.
+        require(current_inputs() == (quota, phases), "transfer evidence changed")
+
     approval = digest(
         [
             adapter.project_repository,
@@ -234,7 +258,7 @@ def _preview(adapter, credential, args):
             old,
             packet,
             quota,
-            plan["phases"],
+            phases,
             args.expires,
         ]
     )
@@ -243,30 +267,36 @@ def _preview(adapter, credential, args):
         status="repair" if existing else "preview",
         approval=approval,
         reason="eligible_online_with_capacity_and_independent_release",
-    ), packet
+    ), packet, before_write
 
 
 def transfer(adapter, credential, args):
     _validate_id(args.handoff_id, "handoff")
     _validate_id(args.to_worker, "worker")
-    result, packet = _preview(adapter, credential, args)
+    result, packet, before_write = _preview(adapter, credential, args)
     if not args.apply or result["published"]:
         return result
     require(
-        args.approve_transfer and result.get("approval") == args.approve_transfer,
+        before_write is not None
+        and args.approve_transfer
+        and result.get("approval") == args.approve_transfer,
         "confirm this transfer preview after independent release",
     )
 
     def check(_config=None):
-        current, expected = _preview(adapter, credential, args)
+        current, expected, _ = _preview(adapter, credential, args)
         require(
             expected == packet and current.get("approval") == args.approve_transfer,
             "transfer changed or already published",
         )
 
     adapter.publish_assignment(
-        packet, actor_credential=credential, actor_id=args.device, dispatch_check=check
+        packet,
+        actor_credential=credential,
+        actor_id=args.device,
+        dispatch_check=check,
+        before_write=before_write,
     )
-    final, stored = _preview(adapter, credential, args)
+    final, stored, _ = _preview(adapter, credential, args)
     require(final["published"] and stored == packet, "read back transfer before retrying")
     return final

@@ -1011,6 +1011,7 @@ class GitHubProjectAdapter:
         actor_credential: str,
         actor_id: str | None = None,
         dispatch_check=None,
+        before_write=None,
     ) -> dict[str, Any]:
         _validate_assignment_packet(packet)
         config = self.load_project_config()
@@ -1094,6 +1095,8 @@ class GitHubProjectAdapter:
             current_worker = self._registered_agent(current_registry, worker_id)
             if current_actor != actor or current_worker != worker or current_registry != registry:
                 raise ConflictError("Leader or Worker binding changed during dispatch")
+            if before_write:
+                before_write()
 
         def check(current):
             check_authority()
@@ -1108,7 +1111,8 @@ class GitHubProjectAdapter:
         revision = self._append_event(event.to_dict(), guard=check)
         check_authority()
         self._write_immutable_json(
-            assignment_path, packet, f"Record MADK assignment {assignment_id}"
+            assignment_path, packet, f"Record MADK assignment {assignment_id}",
+            before_write=before_write,
         )
 
         marker = f"<!-- madk:assignment:{assignment_id} -->"
@@ -1673,7 +1677,7 @@ class GitHubProjectAdapter:
         )
 
     def _write_immutable_json(
-        self, path: str, document: dict[str, Any], message: str
+        self, path: str, document: dict[str, Any], message: str, *, before_write=None
     ) -> None:
         content = json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         for attempt in range(self.max_conflict_retries):
@@ -1689,6 +1693,8 @@ class GitHubProjectAdapter:
                 raise ConflictError(
                     f"Immutable MADK artifact already exists with different content: {path}"
                 )
+            if before_write:
+                before_write()
             try:
                 self.client.put_contents(
                     self.project_repository,
