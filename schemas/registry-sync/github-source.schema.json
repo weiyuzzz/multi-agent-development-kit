@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Registry Sync v2 local github_sources row",
+  "type": "object",
+  "required": ["project_id", "repository_id"],
+  "additionalProperties": false,
+  "properties": {
+    "project_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$", "not": {"const": "_global"}},
+    "repository_id": {"type": "string", "pattern": "^[1-9][0-9]*$"}
+  }
+}

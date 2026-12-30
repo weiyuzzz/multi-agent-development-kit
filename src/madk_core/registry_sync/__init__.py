@@ -12,6 +12,7 @@ from ..models import utc_now
 from ..usage_index import UsageIndex
 from . import suspension
 from .projection import nonempty, quota_observation, quota_view, replay_project, utc_time
+from .sources import bind_source
 
 _APPLICATION_ID = 0x4D415253
 _TABLES = (
@@ -66,7 +67,7 @@ class RegistrySync:
                     db.execute(statement)
                 db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
                 db.execute("PRAGMA user_version = 1")
-            elif (application, version) != (_APPLICATION_ID, 1):
+            elif application != _APPLICATION_ID or version not in (1, 2):
                 raise ValueError("Unsupported Registry Sync database version")
             if (
                 not usage_path.exists()
@@ -93,8 +94,9 @@ class RegistrySync:
         through_revision: int,
         synced_at: str,
         snapshot: dict | None = None,
+        repository_id: str | None = None,
     ) -> int:
-        """Persist a synthetic/exported batch before making any derived writes."""
+        """Queue a batch. Only the trusted GitHub adapter supplies a verified repository ID."""
         _require_project(project)
         sync_time = utc_time(synced_at)
         positioned = list(events)
@@ -121,15 +123,18 @@ class RegistrySync:
                 "synced_at": sync_time,
                 "snapshot": snapshot,
             },
+            repository_id=repository_id,
         )
 
     def enqueue_unavailable(self, project: str) -> int:
         _require_project(project)
         return self._queue(project, "unavailable", None)
 
-    def _queue(self, project, action, content):
+    def _queue(self, project, action, content, *, repository_id=None):
         data = _json(content) if content is not None else None
         with self._transaction() as db:
+            if action == "ingest":
+                bind_source(db, project, repository_id)
             return db.execute(
                 "INSERT INTO jobs (project_id, action, data, state) VALUES (?, ?, ?, 'pending')",
                 (project, action, data),
