@@ -23,7 +23,7 @@
           "acquired_at": { "type": "string", "format": "date-time" },
           "last_project_event_id": { "type": ["string", "null"] },
           "project_revision": { "type": ["integer", "null"], "minimum": 0 },
-          "last_synced_at": { "type": "string", "format": "date-time" }
+          "last_synced_at": { "description": "Latest observation time of the highest known project revision.", "type": "string", "format": "date-time" }
         },
         "additionalProperties": false
       }

@@ -18,7 +18,7 @@
           "project_id": { "type": "string", "minLength": 1 },
           "cursor": { "type": "integer", "minimum": 0 },
           "head_revision": { "type": ["integer", "null"], "minimum": 0 },
-          "last_synced_at": { "type": ["string", "null"], "format": "date-time" },
+          "last_synced_at": {"description": "Latest observation time of the highest known project revision.",  "type": ["string", "null"], "format": "date-time" },
           "status": { "enum": ["current", "gap", "offline"] }
         }
       }

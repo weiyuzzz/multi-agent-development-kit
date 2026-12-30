@@ -138,3 +138,21 @@ def test_cli_does_not_create_missing_state(tmp_path, capsys):
     obj = json.loads(capsys.readouterr().out)
     VALIDATOR.validate(obj)
     assert "anchor_mismatch" in obj["projects"][0]["reasons"]
+
+
+def test_head_observation_is_not_renewed_by_recovered_prefix(tmp_path):
+    sync = RegistrySync(tmp_path)
+    events = fixture("alpha") + [release("alpha", 8)]
+    heads = [("alpha", 8, "alpha-evt-8")]
+    push(sync, "alpha", events, 8)
+    now = "2026-02-01T10:35:01Z"
+    sync.enqueue("alpha", events[:7], through_revision=7, synced_at=now)
+    restored = RegistrySync(tmp_path)
+    assert restored.recover()[0]["state"] == "applied"
+    assert audit(restored, heads, "2026-02-01T10:35:00Z")["status"] == "review_required"
+    expired = audit(restored, heads, now)
+    assert expired["status"] == "blocked"
+    assert expired["projects"][0]["reasons"] == ["stale"]
+    assert expired["projects"][0]["known_held"] == 0
+    push(restored, "alpha", events, 8, timestamp=now)
+    assert audit(restored, heads, now)["status"] == "review_required"

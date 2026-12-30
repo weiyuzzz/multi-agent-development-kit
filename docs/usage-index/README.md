@@ -24,7 +24,7 @@ python -m madk_core.usage_index --db usage.sqlite3 show --project alpha
 - `--head` 是本次观察到的项目事件最大修订号。`--first-revision` 指定一段连续 JSONL 的首条位置，默认从 1 开始。带 `expected_revision` 的事件使用该字段加一作为位置，因此可按任意顺序投递这些事件。Python API `UsageIndex.ingest` 可显式提供 `(revision, event)` 对。
 - 可选的 `--snapshot` 接收 Project `snapshots/current.json` 格式（含 `schema_version`、`project_id`、`revision`，可含 `leases`），或现有的不可变 Ownership Event Snapshot（含 `state` 和 `last_event_id`）。只有连续游标达到该修订、事件锚点匹配后，才使用快照中的身份事实。旧版 current 快照只有修订号可用于对齐。由仓库初始化生成的旧式空快照可省略项目 ID。快照缺少顶层项目 ID 时，每条租约须显式标记同一项目。快照中的租约行需提供 `lease_id`、`assignment_id`、`session_id`、`account_id` 和 `agent_id`。
 - 每次批量导入在一个 SQLite 事务中完成。项目内的修订号、事件 ID 和幂等键用于识别重复或冲突。完全相同的事件可重投，位置或内容冲突会拒绝该批导入。断点保存在 SQLite 中，可用后续批次继续填补缺口。
-- `unavailable` 标记项目离线并保留事件和占用。导入旧前缀可以补齐缺口，但无法把离线项目标成在线。重新看到已知的项目最新修订后，状态可恢复为 `gap` 或 `current`。同步时间只表示最近一次被记录的导入观察时间，并不能单独说明事件齐备。
+- `unavailable` 标记项目离线并保留事件和占用。导入旧前缀可以补齐缺口，但无法把离线项目标成在线。重新看到已知的项目最新修订后，状态可恢复为 `gap` 或 `current`。同步时间对应最高已知修订号。高版本晚送达时采用它自己的观察时间，即使早于旧版本。相同版本多次观测取最新时刻。补录低版本只补事件，不能刷新最高版本的时间。游标和状态仍须单独核对。
 - `show --project` 只返回该项目的占用、游标和发现。省略项目会输出管理员级别的全局视图。空结果、离线和缺口都无法证明某项租约已经释放。
 
 ## 字段与事件映射
@@ -36,7 +36,7 @@ python -m madk_core.usage_index --db usage.sqlite3 show --project alpha
 | `account_id`、`agent_id` | 匹配 Session 的 `session.registered`，或同一租约、分配及 Session 的项目快照身份字段 |
 | `acquired_at` | 启动事件的 `occurred_at`，规范化为 UTC |
 | `project_revision`、`last_project_event_id` | 已导入且连续的项目游标及对应事件 ID |
-| `last_synced_at` | 导入时声明的 UTC 同步观察时间。默认使用本机当前时间，可传 `--synced-at` |
+| `last_synced_at` | 项目最高已知修订最近一次被观察的 UTC 时间，占用明细沿用同一时刻。导入默认使用本机当前时间，重放导出文件应传原观察时间 `--synced-at` |
 | `usage.revision`、`usage.generated_at` | 所选范围内各项目连续游标之和，以及报告生成时间。比较重建结果时可固定 `--generated-at` |
 | `projects[].status` | `current` 表示到达已观测的头部，`gap` 表示尚有缺口，`offline` 表示来源被标记为不可用 |
 

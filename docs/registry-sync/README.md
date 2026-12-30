@@ -74,6 +74,13 @@ python -m madk_core.registry_sync --state-dir ./registry-demo show alpha --gener
 
 完整项目报告使用 [Project View Schema](../../schemas/registry-sync/project-view.schema.json)。离线校验时，将现有 [Account Usage Snapshot Schema](../../schemas/account-usage-snapshot.schema.json) 注册为本地引用。同步器与原有 UsageIndex 命令兼容，公开入口和协议保持原样。
 
+### 补录与版本时效（Refs #401）
+
+`last_synced_at` 对应 `head_revision` 的最近一次观察。以 10:00 观察到第 8 版为例，10:20 补录第 7 版仍能填补事件缺口，但第 8 版仍按 10:00 计算时效。即使第 8 版比第 7 版晚送达也一样。只有重新观察到第 8 版或更高版本，才能以相应的观察时间重新核对。Web 项目、占用明细和暂停审核共用该时间。额度仍按其独立观测和重置时刻核对。
+
+- `--head` 填本批实际观察到的最高版本。重放导出记录时用 `--synced-at` 保留当时的观察时间。同一版本多次观察取最晚时刻。不要用文件重放时间代替原观察时间。
+- 旧缓存只保留一个时间，无法还原是否曾被低版本更新。升级前停止写入并备份目录。若曾乱序补录或来源不明，按上面的恢复步骤从核实过的项目历史在新目录重建，对照占用、游标和时间后再切换。不要仅靠原缓存或重试旧批次判断暂停条件。
+
 ## 管理员核对暂停前的占用（Refs #304，父项 #25）
 
 在受信任的管理员私有同步目录使用。先从正式登记清单枚举所有相关项目，独立读取各项目最新的连续事件序号和末条事件 ID。不要用本地游标代替权威位置。该命令只读本地投影，不联系 GitHub，不更改账号，不停止 Worker，也不会生成 Web 暂停所需的 clearance。不要把目录或输出交给项目级用户。
