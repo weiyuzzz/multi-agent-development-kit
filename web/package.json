@@ -4,7 +4,7 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "tsc && vite build && vite build login --outDir ../dist/login --emptyOutDir",
+        "build": "tsc && node tools/build.mjs && node --test tools/check-notices.mjs",
         "test": "playwright test"
     },
     "dependencies": {
