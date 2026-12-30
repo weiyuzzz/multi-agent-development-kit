@@ -49,13 +49,26 @@ test('headless CLI works without a desktop, an installed provider or a default a
     assert.deepEqual(first.windows, [])
 
     run(['--claude-status'], '{', 2)
+    const reset = Math.floor(Date.now() / 1000) + 3600
+    const spend = run(['--claude-status'], JSON.stringify({
+        transcript_path: root,
+        rate_limits: { spend_limit: {
+            used_percentage: 110, resets_at: reset, used_usd: 55, limit_usd: 50,
+        } },
+    }))
+    assert.equal(spend.version, 1)
+    assert.equal(spend.status, 'observed')
+    assert.deepEqual(spend.windows, [])
+    assert.deepEqual(spend.spendLimit, { remaining: 0, reset, overLimit: true })
     const auth = run(['--claude-auth'], '{}')
     assert.equal(auth.provider, 'claude-code')
     assert.equal(auth.status, 'unknown')
     assert.equal(auth.windows, undefined)
+    assert.equal(auth.spendLimit, undefined)
     const restarted = run(args, '')
     assert.equal(restarted.status, 'missing')
     assert.equal(restarted.provider, first.provider)
+    assert.equal(restarted.spendLimit, undefined)
     assert.deepEqual(restarted.windows, [])
     assert.deepEqual(fs.readdirSync(root), [])
 })
