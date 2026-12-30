@@ -56,6 +56,7 @@ function openArchive(path, storage, previous, empty) {
     value.version = 2
     return {
         value,
+        reopened: Boolean(input),
         save(next) {
             check(next)
             if (next.version !== 2) throw Error('Invalid version')

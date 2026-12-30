@@ -105,6 +105,7 @@ const notices: Record<string, string> = {
     noHub: '未配置受支持的私有 Hub。请核对启动环境中的 MADK_DESKTOP_HUB_ORIGIN。',
     badIssue: '请填写完整的 GitHub Issue 地址，不包含查询参数。',
     storage: instructions.storage,
+    profileRestart: '本机存储还需一次重启核对，尚未开始采集。请在监控设置中退出监控，重新打开工作台并选择实例。',
     stale: '实例或读数已改变，请重新核对。',
     badLegacy: '无法识别这份文件。请选择 MADK 1.0 额度摘要。',
     saved: '诊断已保存。',
@@ -223,6 +224,7 @@ function App() {
     const [s, set] = useState<Snapshot>()
     const [now, tick] = useState(Date.now)
     const [notice, notify] = useState('')
+    const [choosing, setChoosing] = useState(false)
     const [settings, configure] = useState(false)
     const [source, selectSource] = useState<'local' | 'hub' | 'transfer'>('local')
     const review = source === 'transfer' && s?.transferIssue
@@ -551,11 +553,18 @@ function App() {
                                 )}
                                 <button
                                     className="primary"
-                                    disabled={busy}
-                                    onClick={() => run(api.choose)}
+                                    disabled={busy || choosing}
+                                    onClick={async () => {
+                                        setChoosing(true)
+                                        try {
+                                            await run(api.choose)
+                                        } finally {
+                                            setChoosing(false)
+                                        }
+                                    }}
                                 >
                                     <FolderOpen />
-                                    {idle ? '选择实例目录' : blocked ? '重新选择实例' : '添加实例'}
+                                    {choosing ? '正在准备连接…' : idle ? '选择实例目录' : blocked ? '重新选择实例' : '添加实例'}
                                     <ChevronRight />
                                 </button>
                             </article>

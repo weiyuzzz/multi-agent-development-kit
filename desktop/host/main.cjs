@@ -176,17 +176,22 @@ function stop() {
     }
     publish({ status: 'idle' })
 }
-function start(home) {
+async function start(home, canceled) {
     if (!service) {
         // Load archive validators only on first use, before starting the observer.
         const { archive, createBook } = require('./book.cjs')
-        book = createBook(
-            archive(
-                join(app.getPath('userData'), 'observations.v2.bin'),
-                safeStorage,
-                join(app.getPath('userData'), 'observations.v1.bin'),
-            ),
+        const local = archive(
+            join(app.getPath('userData'), 'observations.v2.bin'),
+            safeStorage,
+            join(app.getPath('userData'), 'observations.v1.bin'),
         )
+        if (prepareProfile) {
+            const result = await prepareProfile(safeStorage, local.reopened, canceled)
+            if (canceled()) return 'cancel'
+            if (result === 'restart') return 'profileRestart'
+            if (result !== 'ready') return 'cancel'
+        }
+        book = createBook(local)
         const processEnv = {}
         for (const k of [
             'USERPROFILE',
@@ -243,13 +248,14 @@ function start(home) {
 }
 async function choose() {
     const revision = generation
+    const canceled = () => quitting || revision !== generation
     const result = await dialog.showOpenDialog(window, {
         title: '选择已获准的 Codex 实例目录（CODEX_HOME）',
         defaultPath: defaultHome,
         properties: ['openDirectory', 'dontAddToRecent'],
         buttonLabel: '允许读取工作区与额度',
     })
-    if (result.canceled || quitting || revision !== generation) return 'cancel'
+    if (result.canceled || canceled()) return 'cancel'
     const [home] = result.filePaths
     if (
         !isAbsolute(home) ||
@@ -259,14 +265,13 @@ async function choose() {
     ) {
         return 'invalid'
     }
-    if (quitting || revision !== generation) return 'cancel'
+    if (canceled()) return 'cancel'
     try {
-        start(home)
+        return (await start(home, canceled)) ?? 'selected'
     } catch {
         stop()
         return 'storage'
     }
-    return 'selected'
 }
 async function diagnose() {
     const result = await dialog.showSaveDialog(window, {
@@ -407,8 +412,11 @@ async function restoreObservations() {
     }
     await dialog.showMessageBox({ message: '已恢复本地副本。请重新选择并核对实例。' })
 }
+let prepareProfile
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
+    if (process.platform === 'win32')
+        prepareProfile = require('./profile.cjs').profileGuard(app.getPath('userData'))
     app.on('second-instance', () => {
         if (app.isReady() && !quitting) open()
     })
