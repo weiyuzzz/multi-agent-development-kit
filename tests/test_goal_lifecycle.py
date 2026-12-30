@@ -868,10 +868,7 @@ def test_cross_repository_cycle_uses_only_delivery_target_for_code(managed, monk
     )
 
 
-def test_rework_requires_current_baseline_release_review_and_same_target(managed):
-    from copy import deepcopy
-
-    adapter, args = managed
+def _reject_first_attempt(adapter, args):
     first = host.cycle(adapter, LEADER, args)
     key = first["assignment_id"]
     packet = adapter.get_assignment_packet(A, key)
@@ -886,6 +883,111 @@ def test_rework_requires_current_baseline_release_review_and_same_target(managed
     args.feedback = "Correct the validation"
     args.decision = [["AC-0", "rejected", "ci", "review-1"]]
     assert host.decide(adapter, LEADER, args)["status"] == "rework"
+    return key
+
+
+@pytest.mark.parametrize(
+    ("stage", "mode", "rework"),
+    [
+        ("branch", "auto_dispatch", False),
+        ("event", "supervised", False),
+        ("packet", "auto_delivery", False),
+        ("retry", "auto_dispatch", True),
+        ("comment", "auto_dispatch", True),
+    ],
+)
+def test_dispatch_rechecks_local_evidence_before_write(managed, monkeypatch, stage, mode, rework):
+    from madk_core.github_client import GitHubConflictError
+
+    adapter, args = managed
+    client = adapter.client
+    cfg = adapter.load_project_config()
+    cfg["policies"]["lifecycle"]["mode"] = mode
+    install(client, cfg)
+    prior = _reject_first_attempt(adapter, args) if rework else None
+    args.apply = False
+    preview = host.cycle(adapter, LEADER, args)
+    key = preview["assignment_id"]
+    packet = preview["packet"]
+    assert packet.get("rework_of") == prior
+    args.apply = True
+    if mode == "supervised":
+        args.approve_assignment = preview["approval"]
+    path = f".madk/assignments/{key}.json"
+    events, comments = len(adapter.read_events()), len(client.comments)
+    requirements = args.planning / "REQUIREMENTS.md"
+    original = requirements.read_bytes()
+
+    def withdraw():
+        if stage == "event":
+            requirements.write_bytes(original.replace(b"[ ] **AC-0**", b"[x] **AC-0**"))
+        elif stage == "packet":
+            patch.setattr(host, "_attach_quota_snapshot", lambda *a: None)
+        else:
+            patch.setattr(host, "observation", lambda *a: None)
+
+    def intercept(*a, **kw):
+        # Lose eligibility during the final Issue or identity lookup.
+        read = getattr(adapter, lookup)
+
+        def change_after_read(*a, **kw):
+            result = read(*a, **kw)
+            withdraw()
+            return result
+
+        patch.setattr(adapter, lookup, change_after_read)
+        return publish(*a, **kw)
+
+    def read_packet(repo, name, **kw):
+        try:
+            return get(repo, name, **kw)
+        finally:
+            if name == path:
+                withdraw()
+
+    def conflict(repo, name, *a, **kw):
+        if name == path:
+            withdraw()
+            raise GitHubConflictError("retry", status_code=409, path=name)
+        return put(repo, name, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        if stage == "packet":
+            get = client.get_contents
+            patch.setattr(client, "get_contents", read_packet)
+        elif stage == "retry":
+            put = client.put_contents
+            patch.setattr(client, "put_contents", conflict)
+        else:
+            owner, method, lookup = {
+                "branch": (host, "_branch", "get_issue"),
+                "event": (adapter, "_append_event", "_authenticate_actor"),
+                "comment": (adapter, "_ensure_issue_comment", "_authenticate_actor"),
+            }[stage]
+            publish = getattr(owner, method)
+            patch.setattr(owner, method, intercept)
+        with pytest.raises(PolicyViolation, match="GSD" if stage == "event" else "capacity"):
+            host.cycle(adapter, LEADER, args)
+
+    assert (packet["branch"] in client.refs) == (stage != "branch")
+    assert len(adapter.read_events()) == events + (stage not in ("branch", "event"))
+    assert ((PROJECT, path) in client.files) == (stage == "comment")
+    assert len(client.comments) == comments
+    if stage == "event":
+        assert requirements.read_bytes() != original
+        requirements.write_bytes(original)
+    resumed = host.cycle(adapter, LEADER, args)
+    assert resumed["published"] and resumed["assignment_id"] == key
+    assert adapter.get_assignment_packet(A, key) == packet
+    assert len(adapter.read_events()) == events + 1
+    assert len(client.comments) == comments + 1
+
+
+def test_rework_requires_current_baseline_release_review_and_same_target(managed):
+    from copy import deepcopy
+
+    adapter, args = managed
+    key = _reject_first_attempt(adapter, args)
     cfg = adapter.load_project_config()
     reg = adapter.load_agents_registry()
     events = adapter.read_events()
