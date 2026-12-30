@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from ..decisions import supervised_receipt
 from ..enums import EventType
 from .supervised import supervised_reviews
 
@@ -66,10 +67,7 @@ def project_usage(project, events, snapshots):
             supervised = (
                 text(assignment)
                 and assignment in pending
-                and (
-                    event["idempotency_key"] == f"lease.released:{assignment}"
-                    or key in (f"delivery-{assignment}", f"handoff-{assignment}")
-                )
+                and supervised_receipt(event, assignment)
             )
             start = starts.get(key) if aggregate == "execution_lease" else None
             if (
