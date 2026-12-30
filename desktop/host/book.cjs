@@ -158,6 +158,7 @@ function createBook(storage, now = Date.now) {
             observedAt,
             next,
             scheduled,
+            restricted: slot.sample.restricted === true,
             focus: id,
             identity: identities.get(slot.sample.fingerprint),
             pool: slot.pool,

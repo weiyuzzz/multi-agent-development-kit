@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process')
 const { createHmac, randomBytes } = require('node:crypto')
 const { join } = require('node:path')
 const { homedir } = require('node:os')
+const { mainUsage } = require('./codex-limits.cjs')
 const { balance } = require('./windows.cjs')
 
 const sessionKey = randomBytes(32)
@@ -50,10 +51,8 @@ function account(result, key = sessionKey, usageId) {
     return { fingerprint, workspace: workspace || null, plan: plans.get(a.planType) || null }
 }
 function windows(result) {
-    // Prefer the explicit main bucket, even when empty. Never promote a feature pool.
-    const buckets = result?.rateLimitsByLimitId
-    const group = buckets && Object.hasOwn(buckets, 'codex') ? buckets.codex : result?.rateLimits
-    if (!group || (group.limitId != null && group.limitId !== 'codex')) return []
+    const group = mainUsage(result).bucket
+    if (!group) return []
     const out = new Map()
     for (const item of [group.primary, group.secondary]) {
         if (!item) continue
@@ -100,6 +99,8 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
             timer,
             before,
             usageId,
+            usagePlan,
+            restricted,
             quota,
             credits,
             observedAt,
@@ -174,20 +175,27 @@ function observe(home, { signal, launch = spawn, timeout = 20000, key } = {}) {
                             params: { excludeResetCreditDetails: true },
                         })
                         break
-                    case 2:
+                    case 2: {
+                        const usage = mainUsage(reply.result)
                         usageId = reply.result.accountId
+                        usagePlan = usage.plan
+                        restricted = usage.restricted
                         quota = windows(reply.result)
                         credits = balance(reply.result)
                         observedAt = Date.now()
                         read()
                         break
+                    }
                     case 3: {
                         if (before.fingerprint !== account(reply.result, key)?.fingerprint)
                             return finish('changed')
                         const identity = usageId == null ? before : account(reply.result, key, usageId)
-                        if (!identity) return finish('changed')
+                        const loginPlan = reply.result.account.planType
+                        if (!identity || (usagePlan != null && loginPlan != null && usagePlan !== loginPlan))
+                            return finish('changed')
                         return finish(quota.length || credits !== null ? 'ready' : 'unknown', {
                             ...identity,
+                            restricted,
                             quota,
                             credits,
                             observedAt,
