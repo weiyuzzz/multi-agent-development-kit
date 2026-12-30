@@ -22,7 +22,9 @@
 
 日常敏感 PR 只选一个 [GitHub 标准 Intel 运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories) `macos-26-intel`，Python 3.12。对应范围名为 `platform-intel`、`platform-web-intel`、`desktop-intel` 或 `all-intel`。里程碑、候选、标签与手动完整核验继续使用 `macos-latest` ARM，Python 3.11 和 3.12。任务名保留实际运行器，不能拿旧 ARM 作业抵扣 Intel，也不能用日常结果替代完整核验。
 
-矩阵包含桌面套件时，Windows 在原桌面测试中检查无界面入口。Ubuntu、macOS 的 Python 3.12 作业各执行一次 Node 24 测试，不新建作业或下载桌面依赖。只检查无界面进程与离线输入，详见 [D10 验收边界](v3-desktop/D10.zh-CN.md)。
+矩阵包含桌面套件时，Windows 在原桌面测试中检查无界面入口。Ubuntu、macOS 的 Python 3.12 作业各执行一次 Node 24 测试，无界面步骤本身不下载桌面依赖。只检查无界面进程与离线输入，详见 [D10 验收边界](v3-desktop/D10.zh-CN.md)。
+
+同一 Ubuntu 作业另做 [D12 写满恢复](v3-desktop/D12.zh-CN.md#独立临时卷写满)。仅完整矩阵、归档读写和校验模块、相应测试、桌面依赖、两份观测契约或 CI 工作流变更时运行。按锁文件安装桌面测试依赖，禁用安装脚本。复用运行器 Node 与系统库，不拉取基础镜像。此步骤不增加作业或 macOS 运行次数。
 
 ## 完整核验
 

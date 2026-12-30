@@ -14,6 +14,21 @@ const storage = {
 }
 const file = () => join(fs.mkdtempSync(join(tmpdir(), 'madk-recovery-')), 'local.bin')
 
+test('the full-volume drill refuses an ordinary checkout before staging any files', () => {
+    const { spawnSync } = require('node:child_process')
+    const dir = fs.mkdtempSync(join(tmpdir(), 'madk-reject-'))
+    try {
+        const result = spawnSync(process.execPath, [join(__dirname, 'archive-full.cjs')], {
+            cwd: dir, encoding: 'utf8', timeout: 10000,
+        })
+        assert.equal(result.status, 1)
+        assert.match(result.stderr, /Requires the isolated Linux archive runner/)
+        assert.deepEqual(fs.readdirSync(dir), [])
+    } finally {
+        fs.rmdirSync(dir)
+    }
+})
+
 test('Previous version survives a corrupt projection and cannot replace a newer file', () => {
     const path = file()
     const store = archive(path, storage)
