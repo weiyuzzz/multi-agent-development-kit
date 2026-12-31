@@ -57,6 +57,10 @@ def test_configuration_twice(monkeypatch):
             state["fields"].append(field)
             return field
         elif action == "createProjectV2View":
+            if values["layout"] == "ROADMAP_LAYOUT":
+                assert "configuration" not in values
+            else:
+                assert "visibleFieldIds" in values["configuration"]
             view = {"name": values["name"], "id": values["name"]}
             state["views"].append(view)
             return view
@@ -72,6 +76,33 @@ def test_configuration_twice(monkeypatch):
     assert len(calls) == 2 + 2 * (len(board.VIEWS) - 1)
     assert state["views"][0]["filter"] == ""
     assert "stage:blocked" in board.unique(state["views"], "等待处理")["filter"]
+
+
+def test_roadmap_without_visible_fields_still_checks_filter_and_layout(monkeypatch):
+    monkeypatch.setattr(board, "VIEWS", {"Roadmap": board.VIEWS["Roadmap"]})
+    empty = {"nodes": [], "pageInfo": {"hasNextPage": False}}
+    view = {
+        "name": "Roadmap",
+        "filter": board.wanted("Roadmap"),
+        "layout": "ROADMAP_LAYOUT",
+        "configuration": {"visibleFields": empty},
+        "groupByFields": empty,
+        "verticalGroupByFields": empty,
+        "sortByFields": empty,
+    }
+    fields = [{"name": k, "dataType": k} for k in board.NATIVE]
+    fields.extend(
+        [
+            {"name": "Estimate", "dataType": "NUMBER"},
+            {"name": "Status", "options": [{"name": n} for n in board.STAGES.values()]},
+        ]
+    )
+    state = {"repositories": [{"id": "repo"}], "views": [view], "fields": fields, "items": []}
+    assert not board.verify(state, "repo", [])
+    for key, wrong in (("filter", ""), ("layout", "TABLE_LAYOUT")):
+        with monkeypatch.context() as patch:
+            patch.setitem(view, key, wrong)
+            assert board.verify(state, "repo", [])
 
 
 def test_cursor_and_ambiguity(monkeypatch):

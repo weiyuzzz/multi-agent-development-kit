@@ -303,13 +303,17 @@ def configure(pid, repo_id, state, new):
             ]
         else:
             visible.append(points["id"])
+        # GitHub rejects visibleFieldIds for roadmap layouts.
+        config = (
+            {} if VIEWS[name][0] == "ROADMAP" else {"configuration": {"visibleFieldIds": visible}}
+        )
         view = mutate(
             "createProjectV2View",
             "projectV2View{id}",
             projectId=pid,
             name=name,
             layout=VIEWS[name][0] + "_LAYOUT",
-            configuration={"visibleFieldIds": visible},
+            **config,
         )
         mutate(
             "updateProjectV2View",
@@ -421,7 +425,9 @@ def verify(state, repo_id, rows):
             "排序",
             field_names(view["sortByFields"]),
         )
-        if "Labels" not in visible or (layout == "BOARD" and "Status" not in groups):
+        if (layout != "ROADMAP" and "Labels" not in visible) or (
+            layout == "BOARD" and "Status" not in groups
+        ):
             problems.append(name + " 请核对标签显示或看板列")
         if view["filter"] == wanted(name):
             count = (
