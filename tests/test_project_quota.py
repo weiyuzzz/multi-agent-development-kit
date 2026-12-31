@@ -248,3 +248,28 @@ def test_export_rejects_link_to_a_different_project(store, tmp_path, which):
         export(store, project)
     assert list(foreign.iterdir()) == [other]
     assert not (project / "quota/alpha.json").exists()
+
+
+@pytest.mark.parametrize("name", ["tmp12345678.tmp", "partial.TMP"])
+def test_interrupted_export_requires_review_before_publishing(store, tmp_path, capsys, name):
+    project = tmp_path / "project"
+    members(project, [agent(1, "alpha")])
+    export(store, project)
+    capsys.readouterr()
+    quota = project / "quota"
+    pending = quota / name
+    (quota / "alpha.json").rename(pending)
+    before = pending.read_bytes()
+    members(project, [agent(2, "beta")])
+
+    with pytest.raises(SystemExit) as stopped:
+        export(store, project)
+    assert stopped.value.code == 2
+    result = capsys.readouterr()
+    assert not result.out and ".tmp" in result.err and "alpha" not in result.err
+    assert list(quota.iterdir()) == [pending] and pending.read_bytes() == before
+
+    pending.rename(tmp_path / "private-copy")
+    export(store, project)
+    assert json.loads(capsys.readouterr().out) == {"written": ["beta"], "unchanged": []}
+    assert list(quota.iterdir()) == [quota / "beta.json"]

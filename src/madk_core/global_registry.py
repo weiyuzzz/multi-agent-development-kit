@@ -264,7 +264,7 @@ def main(argv=None):
             parser.error(
                 "Export stopped. Check the adjacent agents.json, agents.yml or agents.yaml "
                 "(YAML requires the yaml extra), account records and existing quota files. "
-                "Review the directory before retrying or sharing."
+                "Review leftover .tmp files and staged changes before retrying or sharing."
             )
         parser.error(
             "Registry operation failed. Check fields, account references, IDs and writer lock."

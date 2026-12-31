@@ -184,8 +184,13 @@ already been shared, notify the repository owner for an access review.
 
 Missing, ambiguous or invalid membership stops export. A valid but empty
 registry exports nothing. Unexpected JSON files in the quota directory
-must be reviewed before any update. Duplicate JSON fields in registrations
-or quota summaries are rejected. Repair the original record from verified
+and leftover `.tmp` files stop the export before any update. An interrupted
+writer can leave a full summary under a temporary name even if no JSON
+file was published. Confirm all writers have stopped, move temporary files
+to a private location outside the checkout and recheck staged changes.
+Stage only the reviewed JSON files, never the entire directory.
+
+Duplicate JSON fields in registrations or quota summaries are rejected. Repair the original record from verified
 evidence. The tool never deletes old summaries.
 
 The exporter rechecks the local membership file before each replacement

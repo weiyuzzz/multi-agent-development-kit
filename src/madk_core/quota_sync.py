@@ -266,8 +266,12 @@ def export_project_quota(registry, directory):
     # A previous export can outlive membership. Never remove an operator's files.
     if directory.exists():
         expected = {key + ".json" for key in allowed}
-        if any(p.suffix.lower() == ".json" and p.name not in expected for p in directory.iterdir()):
-            raise ValueError("Review old quota files")
+        for path in directory.iterdir():
+            # A killed writer can leave a complete summary under a temporary name.
+            if path.name.lower().endswith(".tmp") or (
+                path.suffix.lower() == ".json" and path.name not in expected
+            ):
+                raise ValueError("Review old quota files")
         read_quota_summaries(directory)
 
     # Shared accounts use the latest observation across projects, even when
