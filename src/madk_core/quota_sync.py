@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -121,7 +122,7 @@ def _same_observation(prior, incoming):
     }
 
 
-def _publish(target, summary):
+def _publish(target, summary, before_replace):
     """Only expose complete snapshots, including when a probe is interrupted."""
     pending = None
     try:
@@ -130,13 +131,15 @@ def _publish(target, summary):
             stream.write((json.dumps(summary, indent=2, sort_keys=True) + "\n").encode("utf-8"))
             stream.flush()
             os.fsync(stream.fileno())
+        if before_replace is not None:
+            before_replace()
         os.replace(pending, target)
     finally:
         if pending is not None:
             pending.unlink(missing_ok=True)
 
 
-def write_quota_summaries(directory, summaries):
+def write_quota_summaries(directory, summaries, *, before_replace=None):
     """Write summaries into directory; return (written, unchanged) account lists.
 
     Refuses to replace a summary whose observed_at is newer than the incoming
@@ -154,7 +157,7 @@ def write_quota_summaries(directory, summaries):
         if target.is_symlink():
             raise ValueError("Quota summary files cannot be symlinks")
         if target.exists():
-            prior = _validate_summary(json.loads(target.read_text(encoding="utf-8")))
+            prior = _read_summary(target)
             if prior["account_id"] != summary["account_id"]:
                 raise ConflictError("Quota summary account mismatch")
             prior_time, new_time = prior["observed_at"], summary["observed_at"]
@@ -169,7 +172,7 @@ def write_quota_summaries(directory, summaries):
             if comparable == prior_comparable:
                 unchanged.append(summary["account_id"])
                 continue
-        _publish(target, summary)
+        _publish(target, summary, before_replace)
         written.append(summary["account_id"])
     return written, unchanged
 
@@ -191,8 +194,102 @@ def read_quota_summaries(directory, *, now=None, account_id=None):
             continue
         if path.is_symlink():
             raise ValueError("Quota summary files cannot be symlinks")
-        row = _validate_summary(json.loads(path.read_text(encoding="utf-8")))
+        row = _read_summary(path)
         if row["account_id"] in result or path.stem != row["account_id"]:
             raise ConflictError("Duplicate or misplaced quota summary")
         result[row["account_id"]] = _at_time(row, current)
     return result
+
+
+def _member_source(directory):
+    # Use the target checkout's own registry, never a separately supplied allowlist.
+    root = directory.parent
+    candidates = [root / f"agents.{ext}" for ext in ("json", "yaml", "yml")]
+    for path in (root, directory, *candidates):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        attributes = getattr(info, "st_file_attributes", 0)
+        if stat.S_ISLNK(info.st_mode) or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Linked project quota path")
+    files = [path for path in candidates if path.exists()]
+    if len(files) != 1 or not files[0].is_file():
+        raise ValueError("Expected one project registry")
+    return files[0].suffix, files[0].read_bytes()
+
+
+def _project_accounts(suffix, raw):
+    from .identity import validate_agents_registry
+
+    text = raw.decode("utf-8")
+    if suffix == ".json":
+        roster = parse_registry_json(text)
+    else:
+        try:
+            import yaml
+        except ImportError:
+            raise ValueError("YAML support unavailable") from None
+
+        class UniqueLoader(yaml.SafeLoader):
+            def construct_mapping(self, node, deep=False):
+                mapping = super().construct_mapping(node, deep=deep)
+                if len(mapping) != len(node.value):
+                    raise ValueError("Duplicate member field")
+                return mapping
+
+        try:
+            roster = yaml.load(text, Loader=UniqueLoader)
+        except yaml.YAMLError:
+            raise ValueError("Invalid project registry") from None
+    if validate_agents_registry(roster):
+        raise ValueError("Invalid project registry")
+    return {a["account_id"] for a in roster["agents"] if a["status"] == "enabled"}
+
+
+def export_project_quota(registry, directory):
+    """Manual single-writer export to a trusted local management checkout."""
+    directory = Path(directory)
+    source = _member_source(directory)
+    members = _project_accounts(*source)
+    accounts = registry.read("account")
+    allowed = {key for key in members if key in accounts and accounts[key]["status"] == "active"}
+    if any(not _ACCOUNT.fullmatch(key) for key in allowed) or len(
+        {key.casefold() for key in allowed}
+    ) != len(allowed):
+        raise ValueError("Ambiguous quota filenames")
+
+    def check_membership():
+        if _member_source(directory) != source:
+            raise ValueError("Project registry changed")
+
+    # A previous export can outlive membership. Never remove an operator's files.
+    if directory.exists():
+        expected = {key + ".json" for key in allowed}
+        if any(p.suffix.lower() == ".json" and p.name not in expected for p in directory.iterdir()):
+            raise ValueError("Review old quota files")
+        read_quota_summaries(directory)
+
+    # Shared accounts use the latest observation across projects, even when
+    # the project that reported it is not the one receiving the summary.
+    summaries = build_quota_summaries(registry.read("quota").values(), allowed)
+    check_membership()
+    result = write_quota_summaries(directory, summaries, before_replace=check_membership)
+    check_membership()
+    return result
+
+
+def parse_registry_json(text):
+    """Reject ambiguous fields before validating membership or quota evidence."""
+    return json.loads(text, object_pairs_hook=_unique_fields)
+
+
+def _unique_fields(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate registry field")
+    return data
+
+
+def _read_summary(path):
+    return _validate_summary(parse_registry_json(path.read_text(encoding="utf-8")))

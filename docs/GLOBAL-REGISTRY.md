@@ -145,8 +145,23 @@ authority. Do not assign the whole counter to the current task.
 
 ## Sync quota summaries to the management repository
 
-Export one read-only summary per account into a checkout of the management
-repository, then commit only `.madk/quota/<account_id>.json` files through the normal review flow:
+Export from a trusted, up-to-date management checkout. Each summary is for
+one active global account with at least one enabled Agent in this project.
+The command reads the Agent registry **beside the destination directory**.
+For the usual layout, keep exactly one of `.madk/agents.json`,
+`.madk/agents.yml` or `.madk/agents.yaml`. YAML needs the `yaml` extra.
+Review the local registry against the authorized project revision first.
+The exporter does not contact GitHub to confirm membership.
+
+Keep both registries stable during export. Multiple Agents sharing an
+account get one file. A pending or disabled Agent alone cannot include an
+account. Accounts missing from the Global Registry or marked suspending,
+suspended or removed are omitted. For an included account, observations
+from all projects still contribute to its latest percentage, including
+same-time conflicts. The command reports only exported or unchanged IDs.
+
+Review and commit only the intended `.madk/quota/<account_id>.json` files
+through the normal review flow.
 
 ```sh
 python -m madk_core.global_registry "$root" export-quota path/to/project/.madk/quota
@@ -158,6 +173,26 @@ refuses to overwrite a summary with a newer observation, identical content is
 a no-op, and same-time disagreement is recorded as `conflict`. Summaries carry
 no source free text or Session IDs. This is a manual sync step; nothing is
 pushed automatically.
+
+### Recover from a stopped or older export
+
+The previous exporter could include accounts outside the destination
+project. Before sharing an existing checkout, inspect its quota files and
+any staged changes. Move obsolete summaries to a private location outside
+the checkout and review their removal separately. If an older export has
+already been shared, notify the repository owner for an access review.
+
+Missing, ambiguous or invalid membership stops export. A valid but empty
+registry exports nothing. Unexpected JSON files in the quota directory
+must be reviewed before any update. Duplicate JSON fields in registrations
+or quota summaries are rejected. Repair the original record from verified
+evidence. The tool never deletes old summaries.
+
+The exporter rechecks the local membership file before each replacement
+and after the batch. Replacements are atomic per file. If the command
+fails partway through, earlier files may already have changed. Review the
+entire directory against current membership, then repeat the same command.
+An empty output or a missing file never proves that a lease is released.
 
 Use one manual exporter per local snapshot directory. The Python exporter compares
 observation and reset times as UTC instants, including fractional seconds.
