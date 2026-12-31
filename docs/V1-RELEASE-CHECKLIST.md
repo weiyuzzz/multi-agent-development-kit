@@ -4,7 +4,9 @@
 
 ## 当前复核范围
 
-以 [#342 主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6) 为核查起点，候选尚未冻结。以下证据只适用于各自提交。
+以 [#480 合并后的主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/185929c596b3f86bf5b25e831199c70bb4704441) 为准备起点。`v1.0.0-rc.1` 尚未冻结，以下证据只适用于各自提交。
+
+- 在干净环境核对 `madk --version` 输出 `madk 1.0.0rc1`、桌面清单及锁文件版本 `1.0.0-rc.1`。从安装指南初始化项目，确认派单暂停、默认分支与冒烟命令已配置，并用 `--require-smoke` 预检。
 
 - [#265 同机实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)在 #334 合并版验证私有双仓交接、推送前恢复、交付及释放。原 #246 双机转 #288，不作为 V1 放行项，保留真实断网与设备隔离检查。
 - [#357 安装复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/357)分开记录本地初始化、构建和联网步骤。真实登记、认领预演与 CLI 身份仍需候选版复验。

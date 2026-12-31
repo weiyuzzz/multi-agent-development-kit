@@ -30,7 +30,7 @@ def load_document(path: str | Path) -> dict[str, Any]:
     return data
 
 
-def validate_project_config(data: dict[str, Any]) -> list[str]:
+def validate_project_config(data: dict[str, Any], *, require_smoke: bool = False) -> list[str]:
     errors: list[str] = []
     missing = REQUIRED_PROJECT_FIELDS - data.keys()
     if missing:
@@ -60,10 +60,18 @@ def validate_project_config(data: dict[str, Any]) -> list[str]:
             full_name = repo.get("full_name") if isinstance(repo, dict) else None
             if not isinstance(full_name, str) or full_name.count("/") != 1 or any(not part for part in full_name.split("/")):
                 errors.append(f"repositories[{index}].full_name must use owner/repository format")
-            elif full_name in seen_repositories:
-                errors.append(f"repositories[{index}].full_name is duplicated: {full_name}")
             else:
-                seen_repositories.add(full_name)
+                # Worker startup looks up one unambiguous entry, ignoring GitHub name case.
+                key = full_name.casefold() if require_smoke else full_name
+                if key in seen_repositories:
+                    errors.append(f"repositories[{index}].full_name is duplicated: {full_name}")
+                seen_repositories.add(key)
+            if require_smoke and isinstance(repo, dict):
+                branch = repo.get("default_branch")
+                if not isinstance(branch, str) or not branch.strip():
+                    errors.append(f"repositories[{index}].default_branch is required for Worker start")
+                if "smoke_command" not in repo:
+                    errors.append(f"repositories[{index}].smoke_command is required for Worker start")
             if isinstance(repo, dict) and "smoke_command" in repo:
                 argv = repo["smoke_command"]
                 if not isinstance(argv, list) or not argv or not all(

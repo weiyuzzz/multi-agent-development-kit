@@ -33,7 +33,11 @@ The reference engine now holds execution until confirmed delivery. See the
 
 ## Current status
 
-**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The graphical client is [MADK Desktop](docs/v3-desktop/D01.zh-CN.md). CLI and Worker workflows run independently.
+**v1.0.0-rc.1 is in preparation and has not been released.** The Python package
+and `madk --version` use `1.0.0rc1`, Desktop uses `1.0.0-rc.1`, and the core
+protocol remains `2.0-draft`. [Release review](docs/RELEASE-PREP.md) requires
+a frozen commit and independent approval. The graphical client is
+[MADK Desktop](docs/v3-desktop/D01.zh-CN.md). CLI and Worker workflows run independently.
 [Two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is tracked separately under #288.
 Supervised Workers confirm execution and delivery. The separately authorized
 [#51 extension](docs/AUTO-DELIVERY.zh-CN.md) supports GSD dispatch, Codex Goal
@@ -109,28 +113,34 @@ diagnose Git, proxy and device setup.
 
 For a supervised switch between devices, see [Manual handoff](docs/MANUAL-HANDOFF.md). Use the same CLI on Windows, macOS and Linux.
 
-Python 3.11 or newer is required.
+Python 3.11 or newer is required. For the example below, replace the branch
+and JSON argument array with a trusted health check from your business
+repository. The example assumes that repository contains `tests.test_health`.
 
 ~~~bash
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev,yaml]"
+python -m pip install -e ".[device,dev]"
+madk --version
 
 madk init ./my-project --json \
   --project-id my-project \
   --name "My Project" \
   --leader-agent-id codex-leader \
-  --repository owner/business-repository
+  --repository owner/business-repository --default-branch main \
+  --smoke-command '["python","-B","-m","unittest","tests.test_health"]'
 
-madk validate-project ./my-project/.madk/project.json
+madk validate-project ./my-project/.madk/project.json --require-smoke
 madk validate-events ./my-project/.madk/events/events.jsonl
 pytest -q
 ~~~
 
 Use a fresh directory without `.madk`. The `--json` flag selects the registry
-format required for device enrollment. PowerShell users can put the init
-arguments on one line and omit the backslashes.
+format required for device enrollment. In PowerShell 7.3+ put the init
+arguments on one line and omit the backslashes. The offline check validates
+configuration only. The Worker runs the smoke command at startup. See the
+[installation guide](docs/INSTALL-GUIDE.md) for existing projects.
 
 ## GitHub Adapter
 
