@@ -32,11 +32,12 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 5. Update JSON Schemas and documentation whenever persisted data changes.
 6. Do not claim GitHub integration, Web functionality, quota reading, or session wake-up is implemented unless working code and tests exist.
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
-8. Run `python -m pytest -q` and `python -m compileall -q src tests` before delivery.
-   Use `python scripts/check_delivery.py full` for these checks on a clean checkpoint.
-   Reuse a local pass for at most 24 hours on the same tree and runtime fingerprint.
-   Force `--fresh` for uncertain inputs. CI and merge checks remain independent.
-   Run local desktop performance checks via the same launcher (`desktop` or `scales`).
+8. Follow [DEV and RELEASE checks](docs/CI.zh-CN.md). For ordinary delivery run
+   affected checks locally, including required Packet commands and risk-specific
+   tests. Let PR CI run asynchronously. No routine local full rerun by either role.
+   For release candidates use the pinned full matrix and release checklist.
+   Use `python scripts/check_delivery.py full` for requested full local checks,
+   `--fresh` for uncertain inputs, and the same launcher for desktop or scales.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
 
 For MADK development the V1 baseline is #19 (#20–30). Track #51 extensions separately.

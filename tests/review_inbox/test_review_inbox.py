@@ -246,13 +246,14 @@ def test_drift_does_not_advance(api, tmp_path, capsys):
 @pytest.mark.parametrize(
     "defect", ["none", "missing", "cancelled", "wrong_plan", "old_gate", "extra"]
 )
-def test_scoped_matrix_with_partial_rerun(api, defect):
+@pytest.mark.parametrize("profile", ["platform", "dev-all", "dev-desktop"])
+def test_scoped_matrix_with_partial_rerun(api, defect, profile):
     from madk_core.review_inbox.matrix import required
 
     api["run"]["run_attempt"] = 2
     jobs = api["jobs"]
     template = jobs[0].copy()
-    jobs[:] = [dict(template, name=name) for name in required("platform")]
+    jobs[:] = [dict(template, name=name) for name in required(profile)]
     for job in jobs[-2:]:
         job["run_attempt"] = 2
     if defect == "missing":

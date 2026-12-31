@@ -81,9 +81,9 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 ### 测试与 CI
 
 - 历史 #247 快照通过 [Python 矩阵](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634544)和 [React 浏览器测试](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634472)。仅保留当时结论。
-- [当前 CI](CI.zh-CN.md)按 PR 影响范围选测。普通 Python 改动跑 Ubuntu 和
-  Windows，平台敏感改动加测 macos-26-intel 的 Python 3.12。
-  里程碑和候选完整矩阵使用 macos-latest ARM。日常结果不能抵扣候选检查。
+- [当前 CI](CI.zh-CN.md) 日常 Python 仅跑 Ubuntu 3.12，按需补平台验证。
+  发布前冻结提交，手动选择 `full` 并提供完整 SHA，macOS 使用 macos-latest ARM。
+  历史 macos-26-intel 和日常结果不能抵扣候选检查。同一候选已有有效完整证据时直接引用。
 - Windows 时钟 flaky 根因已修复并完成审计（#182，PR #184）。
 
 ## 已知限制

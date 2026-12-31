@@ -55,7 +55,7 @@ The repository currently contains the following components.
 - a standard-library GitHub REST client;
 - a GitHub Project Adapter that reads project config and Business Issues, discovers native parent/sub-issue hierarchy across configured Business Repositories, publishes Assignment Packets, records Ownership Events, persists/publishes Handoff Reports, verifies checkpoint ancestry against the assigned branch head, and detects/reconciles duplicate Issue markers;
 - CLI commands for validating Issues, registering authenticated Sessions, publishing Assignment/Handoff artifacts, migrating event history, writing snapshots, and reconciling Issue comments;
-- JSON Schemas, example project data, Leader and Worker Skills, and [scoped PR checks](docs/CI.zh-CN.md) with the full Ubuntu/Windows/macOS and Python 3.11/3.12 matrix at milestones and release candidates.
+- JSON Schemas, example project data, Leader and Worker Skills, and [scoped PR checks](docs/CI.zh-CN.md) with the full Ubuntu/Windows/macOS and Python 3.11/3.12 matrix for explicitly selected release candidates.
 
 V2 tracks live acceptance of GitHub App installation tokens, hosted services
 and a second Agent product. The [Registry](docs/registry-sync/README.md)
@@ -241,9 +241,12 @@ for heartbeats, intake controls and recovery with simulated assignments.
 
 ~~~bash
 pip install -e ".[dev,yaml]"
-python -m pytest -q
-python -m compileall -q src tests
+python init
 ~~~
+
+Run the tests relevant to your change locally. [PR checks](docs/CI.zh-CN.md)
+run in parallel where applicable. Use `python scripts/check_delivery.py full`
+for an explicitly requested local regression on a clean checkpoint.
 
 ## License
 
