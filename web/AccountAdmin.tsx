@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useModalDialog } from "./useModalDialog";
+import { useEffect, useState } from "react";
 import {
     Activity,
     Plus,
@@ -86,10 +87,7 @@ function Editor({
     close: () => void;
     stage: (choice: Choice) => void;
 }) {
-    const ref = useRef<HTMLDialogElement>(null);
-    useEffect(() => {
-        ref.current?.showModal();
-    }, []);
+    const ref = useModalDialog();
     return (
         <dialog ref={ref} aria-labelledby="account-action" onCancel={close}>
             <div className="ac-line">
