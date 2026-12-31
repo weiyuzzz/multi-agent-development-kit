@@ -2,7 +2,7 @@
 
 MADK-28-R7 · Windows · feature/28-review-view · 60a3d02c4af31b312202fd3451a08a7cdc822937 · Refs #28
 
-从中文侧栏选择「待审 PR」，手机先打开菜单。导入 [review_inbox](../review-inbox/README.md) 或 [review_watch](../review-watch/README.md) 的单份 report.json，勿选游标或多行日志。可用 web/samples/review/example.json 演练。文件导入只在浏览器内解析，点击编号才打开固定工具库。返回模拟工作台后丢弃报告。
+从中文侧栏选择「待审 PR」，手机先打开菜单。导入 [review_inbox](../review-inbox/README.md) 或 [review_watch](../review-watch/README.md) 的单份 report.json，勿选游标或多行日志。可用 web/samples/review/example.json 演练。文件导入只在浏览器内解析，点击编号才打开固定工具库。返回工作台后丢弃报告。
 
 校验 report schema、仓库、正安全整数编号唯一性及观测时间。失败保留上一份报告。观测失败可能只含部分行，总数未知。页面保守地将满五分钟的报告标为历史，时间取决于本机时钟。即使 CI 全部通过，仍需核对当前 HEAD、开放状态、目标、交付与审核意见。页面不批准或合并。
 

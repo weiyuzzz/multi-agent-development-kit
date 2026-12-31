@@ -70,18 +70,18 @@ GitHub installation access tokens can be narrowed to a repository subset and a p
 
 The current CLI uses one GITHUB_TOKEN for both the Project MADK Repository and Business Repositories. A single token therefore needs the combined permissions shown in the matrix. That means the token may carry Contents write while it is also used against Business Repositories, even though the Business Repository operations only need Contents read.
 
-### Recommended future broker design
+### Server broker implementation
 
-The hosted Web/token broker should mint separate, explicitly narrowed installation tokens:
+The [in-process broker](token-broker/README.md) requests separate installation tokens. Live verification of the following scopes remains pending.
 
 | Token | Repository selection | Token permissions |
 |---|---|---|
 | Project-state token | One Project MADK Repository ID | Contents: write |
 | Business-operation token | Only the configured Business Repository IDs | Contents: read; Issues: write |
 
-The App installation must be granted the superset of those permissions, but each minted token should receive only the permissions and repository IDs needed for its job. Refactor the adapter to use separate clients/tokens before claiming this narrower runtime boundary. Do not give every Worker a shared, broad installation token and assume the MADK client-side role check is a server-enforced security boundary.
+The installation must grant the combined permissions. Verify that each token is limited to its intended repositories and permissions. Keep both tokens on the trusted server.
 
-The App private key and JWT signing capability belong only in the trusted Web/token broker. Agents should receive short-lived installation tokens with the smallest practical repository/permission scope, plus their unique MADK Agent credential. Never persist raw tokens or private keys in project files, Issues, PRs, logs, or Skills.
+Keep the App private key and JWT signing capability on the trusted server. Authenticate each Agent with its unique MADK credential and return only filtered operation results. Never persist raw tokens or private keys in project files, Issues, PRs, logs, or Skills.
 
 ## 4. Webhook and future-feature boundaries
 
@@ -126,7 +126,7 @@ This live validation requires an administrator-created test GitHub App and two d
 6. Verify commit, branch, and compare reads used by Handoff ancestry validation.
 7. Mint a deliberately narrower token and confirm the excluded repository and write operations are denied. Do not broaden permissions just to make a failing test pass.
 8. Record the exact endpoint, response status, installation repository selection, granted token permissions, and any X-Accepted-GitHub-Permissions response header. Never record the token itself.
-9. For the future broker path, verify that the installation ID passed to `broker_verified_installation_id` is the same ID used when minting that exact installation token. Confirm the value comes only from trusted broker state and cannot be overridden by an Agent, CLI flag, environment variable, or repository file. Do not attempt to identify the installation through GET /installation.
+9. Construct the adapter with the trusted broker client. Verify that installation identity comes from the broker that minted the token and that the adapter rejects a standalone installation ID. Check that Agent input, CLI flags, environment variables and repository files cannot override that identity.
 
 ## 6. Diagnosing permission failures
 

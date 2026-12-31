@@ -45,7 +45,7 @@
 [registry]: GLOBAL-REGISTRY.md
 [sync]: registry-sync/README.md
 [report]: https://github.com/weiyuzzz/multi-agent-development-kit/issues/25#issuecomment-7681676641
-[pilot]: exec-plans/active/277-pilot.md
+[pilot]: exec-plans/completed/277-pilot.md
 [pr8]: https://github.com/weiyuzzz/madk-live-business/pull/8
 [i3]: https://github.com/weiyuzzz/madk-live-business/issues/3
 [p4]: https://github.com/weiyuzzz/madk-live-business/pull/4

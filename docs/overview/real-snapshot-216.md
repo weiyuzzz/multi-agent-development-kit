@@ -1,7 +1,7 @@
 # 真实数据快照核验（#216）
 
 2026-12-14 11:54:18 UTC，使用工具仓库基线 `c278803bf2fb` 的
-[只读导出命令](README.md#从私有-github-项目生成176)，对正式私有管理仓库
+[只读导出命令](https://github.com/weiyuzzz/multi-agent-development-kit/blob/c278803bf2fbbe9d543293b33b82801df1cdddb4/docs/overview/README.md#从私有-github-项目生成176)，对正式私有管理仓库
 执行一次导出。未启用定时刷新、写操作或预览服务。HTML 仅交付到本机，
 权限为 `0600`。下列结果对应导出时刻，未包含本次交接。
 

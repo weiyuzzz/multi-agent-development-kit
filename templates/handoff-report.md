@@ -1,6 +1,6 @@
 # MADK Handoff Report
 
-- Protocol version: `1.0-draft`
+- Protocol version: `2.0-draft`
 - Handoff ID: `handoff_...`
 - Assignment ID: `asg_...`
 - Issue: `owner/repository#123`
