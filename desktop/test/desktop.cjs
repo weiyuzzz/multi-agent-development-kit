@@ -59,11 +59,22 @@ async function checkLegacy(client, page, work) {
     assert.equal(JSON.stringify(await snapshot()).includes('offline-alias'), false)
     await page.getByText(/未分窗 · 历史摘要 无可用读数（已过期）/).waitFor()
     assert.equal((await snapshot()).remaining, null)
-    await writeFile(file, '{')
-    await button.click()
-    await page.getByText(/无法识别这份文件/).waitFor()
-    assert.equal(await snapshot(), undefined)
-    assert.equal(await readFile(file, 'utf8'), '{')
+    const valid = JSON.stringify({
+        ...JSON.parse(raw),
+        reset_at: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const duplicate = valid.slice(0, -1) + ',"remaining_\\u0070ercent":96}'
+    for (const invalid of [duplicate, '{']) {
+        await writeFile(file, valid)
+        await button.click()
+        await page.getByText(/未分窗 · 历史摘要 0%/).waitFor()
+        await writeFile(file, invalid)
+        await button.click()
+        await page.getByText(/无法识别这份文件/).waitFor()
+        assert.equal(await snapshot(), undefined)
+        assert.equal(await page.getByText(/未分窗 · 历史摘要/).count(), 0)
+        assert.equal(await readFile(file, 'utf8'), invalid)
+    }
     await page.getByText('收起', { exact: true }).click()
     console.log('Legacy summary: read twice, expired and cleared on invalid replacement')
 }

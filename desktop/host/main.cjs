@@ -17,7 +17,7 @@ const { pathToFileURL } = require('node:url')
 const { release, homedir } = require('node:os')
 const { lstat, writeFile, readFile } = require('node:fs/promises')
 const { diagnostics } = require('./monitor.cjs')
-const { legacySummary, legacyView } = require('./legacy.cjs')
+const { parseLegacySummary, legacyView } = require('./legacy.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
 const { fitWorkbench } = require('./work-area.cjs')
@@ -317,7 +317,7 @@ async function readLegacy() {
     const path = result.filePaths[0]
     const stat = await lstat(path)
     if (!stat.isFile() || stat.size > 65536) return 'badLegacy'
-    const entry = legacySummary(JSON.parse(await readFile(path, 'utf8')))
+    const entry = parseLegacySummary(await readFile(path, 'utf8'))
     if (!entry) return 'badLegacy'
     legacy = entry
     publish(snapshot)
