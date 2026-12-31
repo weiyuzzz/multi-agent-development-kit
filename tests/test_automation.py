@@ -134,6 +134,8 @@ def test_delivery_replay_after_lost_local_process(pilot, server, fixture, monkey
     folder = Path(rows[-1]["checklist_path"]).parent
     packet = supervised._read(folder / "packet.json")
     assert packet["assignment_id"] == assignment_packet()["assignment_id"]
+    # The temporary automatic verification copy must not inherit host filters.
+    (folder / "pytest.ini").write_text("[pytest]\naddopts = -k unrelated\n")
     original_deliver = worker._deliver
 
     def disconnect(args, folder):

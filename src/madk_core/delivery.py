@@ -145,8 +145,24 @@ def _validate(doc, key):
                 _require(_text(value), f"Invalid {field}")
 
 
+# Stable command vocabulary for both Worker reports and cross-platform Leader replay.
+PYTEST_CONFIGS = (
+    "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
+    "pyproject.toml", "tox.ini", "setup.cfg",
+)
+PYTEST_ARGS = (
+    "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir=.", "--confcutdir=.", "-c",
+)
+_PYTEST_COMMANDS = {
+    " ".join(("python", *PYTEST_ARGS, config))
+    for config in (*PYTEST_CONFIGS, "nul", "/dev/null")
+}
+
+
 def _suite(command):
     # Only the exact invocations supported by the supervised runner are equivalent.
+    if command in _PYTEST_COMMANDS:
+        return "python -m pytest -q"
     return {
         "python -B -m pytest -q -p no:cacheprovider": "python -m pytest -q",
         "pytest -q": "python -m pytest -q",
