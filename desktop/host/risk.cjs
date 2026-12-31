@@ -88,11 +88,7 @@ function summarize(history, item) {
     return { observed, range: [earliest, latest] }
 }
 
-function evaluate(events, cutoff) {
-    if (!Number.isSafeInteger(cutoff)) throw Error('Evaluation cutoff required')
-    const groups = new Map()
-    const observations = new Map()
-    const conflicts = new Set()
+function periods(events) {
     for (const row of events) {
         const { observedAt, receivedAt, reset, remaining, minutes, pool } = row
         if (
@@ -110,19 +106,44 @@ function evaluate(events, cutoff) {
             (row.intervalMs !== undefined && ![120000, 180000, 300000].includes(row.intervalMs))
         )
             throw Error('Invalid replay event')
-        const key = [pool, minutes, reset].join('/')
-        // Check the whole period before scoring. A conflicting report can arrive
-        // after the first zero, or put the same observation into another period.
-        const slot = [pool, minutes, observedAt].join('/')
-        const first = observations.get(slot)
-        if (!first) observations.set(slot, { key, remaining })
-        else if (first.key !== key || first.remaining !== remaining) {
-            conflicts.add(first.key)
-            conflicts.add(key)
-        }
-        if (!groups.has(key)) groups.set(key, [])
-        groups.get(key).push(row)
     }
+    // Establish ground truth in observation order. Neither a late zero nor a
+    // different reset between two readings is visible in a per-reset arrival scan.
+    const timeline = [...events].sort(
+        (a, b) => a.pool - b.pool || a.minutes - b.minutes || a.observedAt - b.observedAt,
+    )
+    const groups = new Map()
+    let previous
+    for (const row of timeline) {
+        const key = [row.pool, row.minutes, row.reset].join('/')
+        let group = groups.get(key)
+        if (!group) {
+            group = { rows: [], conflict: false, firstZero: Infinity }
+            groups.set(key, group)
+        } else if (group !== previous) {
+            // A -> B -> A cannot be treated as a single continuous A period.
+            group.conflict = true
+        }
+        const last = previous?.rows.at(-1)
+        if (
+            last &&
+            last.pool === row.pool &&
+            last.minutes === row.minutes &&
+            last.observedAt === row.observedAt &&
+            (last.reset !== row.reset || last.remaining !== row.remaining)
+        ) {
+            previous.conflict = true
+            group.conflict = true
+        }
+        if (row.remaining === 0) group.firstZero = Math.min(group.firstZero, row.observedAt)
+        group.rows.push(row)
+        previous = group
+    }
+    return groups.values()
+}
+
+function evaluate(events, cutoff) {
+    if (!Number.isSafeInteger(cutoff)) throw Error('Evaluation cutoff required')
     const counter = () => ({
         alerts: 0,
         hits: 0,
@@ -137,14 +158,14 @@ function evaluate(events, cutoff) {
         excluded = 0
     const fixed = counter(),
         adaptive = counter()
-    for (const [key, rows] of groups) {
+    for (const { rows, conflict, firstZero } of periods(events)) {
         // Whole periods only. Never leak a crossing in the training period into evaluation.
         if (rows.some((r) => r.receivedAt < cutoff || r.observedAt < cutoff)) continue
         if (rows.some((r) => r.intervention)) {
             interventions++
             continue
         }
-        if (conflicts.has(key)) {
+        if (conflict) {
             excluded++
             continue
         }
@@ -156,6 +177,9 @@ function evaluate(events, cutoff) {
             warning = null,
             bad = false
         for (const r of rows) {
+            // A post-refill reading can arrive before the zero. It cannot be
+            // used to predict that earlier event or turn it into a control.
+            if (r.observedAt > firstZero) continue
             const last = prefix.at(-1)
             if (last && last.observedAt >= r.observedAt) continue
             if (
