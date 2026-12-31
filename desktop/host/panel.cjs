@@ -2,7 +2,10 @@ const { join } = require('node:path')
 const { issue, panels, alertQueue, layout, trayUpdater } = require('./glance.cjs')
 const { fitWorkbench, positionPanel } = require('./work-area.cjs')
 
-function createPanel({ file, tray, main, open, focus, publish, electron = require('electron') }) {
+function createPanel({
+    file, tray, main, open, focus, publish,
+    electron = require('electron'), platform = process.platform,
+}) {
     const { BrowserWindow, screen, powerMonitor, Notification, shell } = electron
     let panel,
         ready = false,
@@ -46,6 +49,44 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
         position()
         publish()
     }
+    // A prewarmed Windows renderer can stay hidden after the native window shows.
+    // Confirm twice, then cycle visibility once. Never disable background throttling.
+    let visibilityTimer
+    function cancelVisibilityCheck() {
+        clearTimeout(visibilityTimer)
+        visibilityTimer = undefined
+    }
+    function checkVisibility(win, confirming = false) {
+        // The timer also identifies this presentation while the renderer replies.
+        const eligible = () =>
+            visibilityTimer === handle && panel === win && ready && mode !== 'hidden' &&
+            !locked && onTop && !win.isDestroyed() && win.isVisible() &&
+            !win.isMinimized() && !win.isFocused()
+
+        const handle = setTimeout(async () => {
+            if (!eligible()) return
+            let hidden
+            try {
+                hidden = await win.webContents.executeJavaScript('document.hidden')
+            } catch {
+                // Navigation or shutdown can invalidate the renderer during a probe.
+                return
+            }
+            if (hidden !== true || !eligible()) return
+            if (!confirming) return checkVisibility(win, true)
+            cancelVisibilityCheck()
+            win.hide()
+            if (panel === win && !win.isDestroyed() && !locked && mode !== 'hidden')
+                win.showInactive()
+        }, 350)
+        visibilityTimer = handle
+    }
+    function present() {
+        cancelVisibilityCheck()
+        const win = panel
+        win.showInactive()
+        if (platform === 'win32' && onTop) checkVisibility(win)
+    }
     // Prepare one hidden renderer without opening a collector or revealing any cards.
     function prepare() {
         if (panel || locked) return
@@ -70,7 +111,11 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
         })
         panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
         panel.webContents.on('will-navigate', (e) => e.preventDefault())
+        panel.on('hide', cancelVisibilityCheck)
+        panel.on('focus', cancelVisibilityCheck)
+        panel.on('minimize', cancelVisibilityCheck)
         panel.on('closed', () => {
+            cancelVisibilityCheck()
             ready = false
             panel = undefined
             mode = 'hidden'
@@ -82,7 +127,7 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
         panel.once('ready-to-show', () => {
             ready = true
             if (!locked && mode !== 'hidden') {
-                panel?.showInactive()
+                present()
                 publish()
             }
         })
@@ -110,7 +155,7 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
         }
         panel.setAlwaysOnTop(onTop)
         position()
-        if (ready) panel.showInactive()
+        if (ready) present()
         publish()
     }
     function toggle(input, fromPanel) {
@@ -126,6 +171,7 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
             return
         }
         if (name === 'top') {
+            cancelVisibilityCheck()
             onTop = !onTop
             panel?.setAlwaysOnTop(onTop)
         } else if (name === 'pin' && fromPanel) {
@@ -229,7 +275,7 @@ function createPanel({ file, tray, main, open, focus, publish, electron = requir
         locked = false
         recover()
         if (panel && ready && mode !== 'hidden') {
-            panel.showInactive()
+            present()
             publish()
         }
     }
