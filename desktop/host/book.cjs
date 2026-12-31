@@ -141,6 +141,22 @@ function createBook(storage, now = Date.now, elapsed = () => performance.now()) 
         instances.delete(id)
         if (current === id) current = instances.keys().next().value
     }
+    function disconnectAll() {
+        // One durable revision. Do not close unrelated bindings from a prior session.
+        const bound = new Set()
+        for (const slot of instances.values())
+            if (slot.pool) bound.add(slot.instance)
+        if (bound.size) {
+            const until = now()
+            update((copy) => {
+                for (const b of copy.bindings)
+                    if (b.until == null && bound.has(b.instance)) b.until = until
+            })
+        }
+        instances.clear()
+        identities.clear()
+        current = undefined
+    }
     function view(id = current) {
         const slot = instances.get(id)
         if (!slot) return { status: 'idle', instances: [] }
@@ -181,6 +197,6 @@ function createBook(storage, now = Date.now, elapsed = () => performance.now()) 
     function rows() {
         return Array.from(instances.keys(), view)
     }
-    return { key, add, focus, observe, bind, note, remove, view, rows }
+    return { key, add, focus, observe, bind, note, remove, disconnectAll, view, rows }
 }
 module.exports = { empty, archive, createBook }
