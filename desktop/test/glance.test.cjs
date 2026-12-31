@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { issue, panels, alertQueue, layout, clamp, tooltip } = require('../host/glance.cjs')
+const { issue, panels, alertQueue, layout, clamp, tooltip, trayUpdater } = require('../host/glance.cjs')
 const t = 1_800_000_000_000
 const r = {
     minutes: 10080,
@@ -86,4 +86,73 @@ test('reclaim windows from removed display and clamp small work areas in device 
                     rect.y + rect.height <= area.y + area.height,
             )
         }
+})
+
+const clock = (time) => new Date(time).toTimeString().slice(0, 8)
+const dual = (pool) => ({
+    pool,
+    windows: [
+        { ...r, minutes: 300, remaining: 80 },
+        { ...r, remaining: 8 },
+        { ...r, minutes: 0, remaining: 1234.56, reset: null },
+    ],
+})
+
+test('tray keeps whole readings and shares a timestamp only for simultaneous observations', () => {
+    const cards = [dual(1), dual(2)]
+    const line = '5h 80% / 周 8% / 点 1234.56 @' + clock(t)
+    assert.equal(tooltip(cards, t + 5, false), 'MADK\n池 1 · ' + line + '\n池 2 · ' + line)
+    cards[0].windows[1].observedAt -= 60000
+    const text = tooltip(cards, t + 5, false)
+    assert.ok(text.includes('周 8% @' + clock(t - 60000)))
+    assert.ok(text.includes('点 1234.56 @' + clock(t)))
+    assert.ok(text.length <= 124)
+    assert.equal(tooltip(cards, t + 5, true), 'MADK · 本机工作台')
+})
+
+test('tray overflow ranks individual risks without truncating a value or suggesting a 5h window', () => {
+    const cards = Array.from({ length: 25 }, (_, i) => ({
+        pool: i + 1,
+        windows: [{ ...r, remaining: 90 }],
+    }))
+    cards[0].windows[0] = { ...r, remaining: 0, state: 'conflict' }
+    cards[1].windows[0] = { ...r, remaining: 0, freshUntil: t + 5 }
+    cards[2].windows[0] = { ...r, minutes: 0, remaining: 0, reset: null }
+    cards[23].windows[0].remaining = 4
+    cards[24].windows[0].remaining = 0
+    const text = tooltip(cards, t + 5, false)
+    assert.ok(text.length <= 124)
+    const rows = text.split('\n')
+    assert.equal(rows[1], '池 25 · 周 0% @' + clock(t))
+    assert.equal(rows[2], '池 24 · 周 4% @' + clock(t))
+    assert.equal(rows.at(-1), '… 另有 ' + (cards.length - rows.length + 2) + ' 项')
+    for (const row of rows.slice(1, -1)) assert.match(row, /^池 \d+ · 周 \d+% @\d\d:\d\d:\d\d$/)
+})
+
+test('tray rechecks independent cutoffs and cancels superseded and private refreshes', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: t + 1 })
+    const written = []
+    const update = trayUpdater((text) => written.push(text))
+    const cards = [dual(1)]
+    cards[0].windows[0].freshUntil = t + 201
+    cards[0].windows[1].freshUntil = t + 501
+    update([dual(2)], false)
+    update(cards, false)
+    ctx.mock.timers.tick(199)
+    assert.equal(written.length, 2)
+    ctx.mock.timers.tick(1)
+    assert.match(written.at(-1), /5h — \/ 周 8%/)
+    ctx.mock.timers.tick(300)
+    assert.match(written.at(-1), /5h — \/ 周 — \/ 点 1234.56/)
+    ctx.mock.timers.tick(15000)
+    assert.equal(written.length, 5)
+    update(cards, true)
+    ctx.mock.timers.tick(30000)
+    assert.equal(written.at(-1), 'MADK · 本机工作台')
+    assert.equal(written.length, 6)
+    update(cards, false)
+    update([], false)
+    ctx.mock.timers.tick(30000)
+    assert.equal(written.length, 8)
+    assert.equal(written.at(-1), 'MADK · 本机工作台')
 })

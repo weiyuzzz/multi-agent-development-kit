@@ -80,33 +80,71 @@ function layout(area, mode, expanded, count, previous) {
     const y = edge ? area.y + Math.round((area.height - height) / 2) : (previous?.y ?? area.y + 32)
     return clamp({ x, y, width, height }, area)
 }
+const tipLimit = 124
+function tipReading(r, now) {
+    const label =
+        r.minutes === 10080 ? '周' : r.minutes === 300 ? '5h' : r.minutes ? r.minutes + 'm' : '点'
+    if (!current(r, now)) return { text: label + ' —', level: -2 }
+    return {
+        text: label + ' ' + r.remaining + (r.minutes ? '%' : ''),
+        level: r.minutes ? severity(r, now) : -1,
+    }
+}
 function tooltip(cards, now, privateMode) {
     if (privateMode || !cards.length) return 'MADK · 本机工作台'
-    const lines = cards.map(
-        (c) =>
-            '池 ' +
-            c.pool +
-            ' · ' +
-            (c.windows
-                .map((r) => {
-                    const label =
-                        r.minutes === 10080
-                            ? '周'
-                            : r.minutes === 300
-                              ? '5h'
-                              : r.minutes
-                                ? r.minutes + 'm'
-                                : '点'
-                    return (
-                        label +
-                        ' ' +
-                        (current(r, now) ? r.remaining + (r.minutes ? '%' : '') : '—') +
-                        ' @' +
-                        new Date(r.observedAt).toTimeString().slice(0, 8)
-                    )
-                })
-                .join(' / ') || '待核对'),
-    )
-    return ['MADK', ...lines].join('\n').slice(0, 124)
+    const lines = ['MADK']
+    const items = []
+    for (const { pool, windows } of cards) {
+        const prefix = '池 ' + pool + ' · '
+        if (!windows.length) {
+            lines.push(prefix + '待核对')
+            items.push({ text: prefix + '待核对', level: -2 })
+            continue
+        }
+        const groups = new Map()
+        for (const r of windows) {
+            if (!groups.has(r.observedAt)) groups.set(r.observedAt, [])
+            groups.get(r.observedAt).push(tipReading(r, now))
+        }
+        for (const [time, readings] of groups) {
+            const stamp = ' @' + new Date(time).toTimeString().slice(0, 8)
+            const values = readings.map((r) => r.text).join(' / ')
+            lines.push(prefix + values + stamp)
+            for (const { text, level } of readings)
+                items.push({ text: prefix + text + stamp, level })
+        }
+    }
+    const full = lines.join('\n')
+    if (full.length <= tipLimit) return full
+
+    // A clipped percentage or timestamp can look like a different reading.
+    items.sort((a, b) => b.level - a.level)
+    let brief = 'MADK'
+    for (const [i, item] of items.entries()) {
+        const next = brief + '\n' + item.text
+        const more = '\n… 另有 ' + (items.length - i) + ' 项'
+        if (next.length + more.length > tipLimit) return brief + more
+        brief = next
+    }
+    return brief
 }
-module.exports = { issue, panels, alertQueue, clamp, layout, tooltip }
+function trayUpdater(write) {
+    let timer
+    return function update(cards, privateMode) {
+        clearTimeout(timer)
+        const now = Date.now()
+        write(tooltip(cards, now, privateMode))
+        if (privateMode) return
+        let next = Infinity
+        for (const card of cards)
+            for (const r of card.windows)
+                if (r.state === 'current' && r.freshUntil > now)
+                    next = Math.min(next, r.freshUntil)
+        if (next !== Infinity) {
+            const delay = Math.max(1, Math.min(15000, next - Date.now()))
+            timer = setTimeout(() => update(cards, false), delay)
+            timer.unref()
+        }
+    }
+}
+module.exports = { issue, panels, alertQueue, clamp, layout, tooltip, trayUpdater }
