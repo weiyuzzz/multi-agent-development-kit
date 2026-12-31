@@ -76,8 +76,11 @@ function canUseGlass() {
 }
 function state() {
     legacy = legacyView(legacy)
+    const { refreshAt, ...view } = snapshot
+    const refreshInMs = Math.max(0, (refreshAt || 0) - performance.now())
     return {
-        ...snapshot,
+        ...view,
+        refreshInMs,
         transferIssue: transferIssue(),
         legacy,
         hub: hubState,

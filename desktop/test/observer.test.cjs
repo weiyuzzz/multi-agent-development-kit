@@ -270,6 +270,7 @@ test('single flight, rate limit, changed identity and no directory in snapshots'
             return { status: 'ready', fingerprint: String(n), workspace: 'Studio' }
         },
         () => clock,
+        () => clock,
     )
     await monitor.poll()
     assert.equal(n, 0)

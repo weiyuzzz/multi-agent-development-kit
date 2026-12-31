@@ -68,7 +68,7 @@ export type Snapshot = GlanceState & {
     quota?: Reading[]
     observedAt?: number
     bindUntil?: number
-    next?: number
+    refreshInMs?: number
     scheduled?: number
     glass: boolean
     canUseGlass: boolean
@@ -245,7 +245,7 @@ function LegacyReading({ item, now }: { item: NonNullable<Snapshot['legacy']>; n
 }
 
 function App() {
-    const [s, set] = useState<Snapshot>()
+    const [s, set] = useState<Snapshot & { refreshAt: number }>()
     const [now, tick] = useState(Date.now)
     const [notice, notify] = useState('')
     const [choosing, setChoosing] = useState(false)
@@ -255,13 +255,16 @@ function App() {
     const remote = source === 'hub'
     useEffect(() => {
         let received = false
+        function receive(next: Snapshot) {
+            tick(Date.now())
+            set({ ...next, refreshAt: performance.now() + (next.refreshInMs || 0) })
+        }
         const off = api.subscribe((next) => {
             received = true
-            tick(Date.now())
-            set(next)
+            receive(next)
         })
         api.status().then((next) => {
-            if (!received) set(next)
+            if (!received) receive(next)
         })
         const keyboard = (e: KeyboardEvent) => {
             if (e.ctrlKey && e.key.toLowerCase() === 'm') {
@@ -299,7 +302,7 @@ function App() {
     const pools = new Set(s.instances?.map((i) => i.pool).filter(Boolean))
     const readings = s.balance ? [...(s.quota || []), s.balance] : s.quota
     const expired = !s.bindUntil || now >= s.bindUntil
-    const cooldown = Math.max(0, Math.ceil(((s.next || 0) - now) / 1000))
+    const cooldown = Math.max(0, Math.ceil((s.refreshAt - performance.now()) / 1000))
     return (
         <div className={s.glass ? 'surface glass' : 'surface'}>
             <header>

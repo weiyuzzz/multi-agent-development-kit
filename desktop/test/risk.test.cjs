@@ -93,6 +93,7 @@ test('provider wait outranks manual request and adaptive clock', async () => {
             return { status: 'unavailable', retryAfterMs: 10 * min }
         },
         () => now,
+        () => now,
     )
     await monitor.select({ generation: 1, adaptive: true })
     assert.equal(emitted.at(-1).scheduled, t + 10 * min)
