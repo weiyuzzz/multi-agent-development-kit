@@ -253,3 +253,144 @@ def test_transfer_stops_if_control_moves_during_report_read(stopped, monkeypatch
     with pytest.raises(PolicyViolation, match="project changed during transfer"):
         transfer(adapter, LEADER, args)
     assert adapter.read_events() == before
+
+
+@pytest.mark.parametrize("change", ["offline", "quota", "gsd"])
+def test_transfer_previews_use_evidence_at_end_of_remote_read(stopped, monkeypatch, change):
+    adapter, args, _ = stopped
+    approve(stopped)
+    args.apply = False
+    head = host._head
+    initial = head(adapter)
+    reads = 0
+
+    def update_during_read(client):
+        nonlocal reads
+        reads += 1
+        revision = head(client)
+        if reads == 4:
+            if change == "offline":
+                monkeypatch.setattr(host, "observation", lambda *a: None)
+            elif change == "quota":
+                monkeypatch.setattr(host, "_attach_quota_snapshot", lambda *a: None)
+            else:
+                path = args.planning / "REQUIREMENTS.md"
+                path.write_text(path.read_text().replace("[ ] **AC-0**", "[x] **AC-0**"))
+        return revision
+
+    monkeypatch.setattr(host, "_head", update_during_read)
+    with pytest.raises(PolicyViolation, match="capacity|GSD"):
+        transfer(adapter, LEADER, args)
+    assert reads == 4 and head(adapter) == initial
+
+
+@pytest.mark.parametrize("change", ["offline", "quota", "gsd", "expiry"])
+@pytest.mark.parametrize("stage", ["event", "packet", "comment"])
+def test_transfer_stops_at_write_boundary_and_repairs(stopped, monkeypatch, stage, change):
+    from types import SimpleNamespace
+
+    from madk_core import leader_transfer
+
+    adapter, args, _ = stopped
+    preview = approve(stopped)
+    key = preview["assignment_id"]
+    path = ".madk/assignments/" + key + ".json"
+    initial = adapter.read_events()
+    comments = len(adapter.client.comments)
+    requirements = args.planning / "REQUIREMENTS.md"
+    original_text = requirements.read_bytes()
+    triggered = False
+
+    def change_inputs():
+        nonlocal triggered
+        triggered = True
+        if change == "offline":
+            patch.setattr(host, "observation", lambda *a: None)
+        elif change == "quota":
+
+            def lower(rows, agents, directory):
+                for row in rows:
+                    row["quota"] = {"state": "known", "remaining_percent": 70}
+
+            patch.setattr(host, "_attach_quota_snapshot", lower)
+        elif change == "gsd":
+            requirements.write_bytes(original_text.replace(b"[ ] **AC-0**", b"[x] **AC-0**"))
+        else:
+            patch.setattr(leader_transfer, "time", SimpleNamespace(time=lambda: args.expires))
+
+    def at_boundary(*a, **kw):
+        if stage == "packet":
+            get = adapter.client.get_contents
+
+            def read(repo, name, **kwargs):
+                try:
+                    return get(repo, name, **kwargs)
+                finally:
+                    if name == path and not triggered:
+                        change_inputs()
+
+            patch.setattr(adapter.client, "get_contents", read)
+        else:
+            authenticate = adapter._authenticate_actor
+
+            def identity(*args, **kwargs):
+                result = authenticate(*args, **kwargs)
+                if not triggered:
+                    change_inputs()
+                return result
+
+            patch.setattr(adapter, "_authenticate_actor", identity)
+        return original(*a, **kw)
+
+    method = {
+        "event": "_append_event",
+        "packet": "_write_immutable_json",
+        "comment": "_ensure_issue_comment",
+    }[stage]
+    original = getattr(adapter, method)
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, method, at_boundary)
+        with pytest.raises(PolicyViolation, match="capacity|GSD|expired|evidence|transfer changed"):
+            transfer(adapter, LEADER, args)
+    assert triggered
+    assert len(adapter.read_events()) == len(initial) + (stage != "event")
+    assert ((adapter.project_repository, path) in adapter.client.files) == (stage == "comment")
+    assert len(adapter.client.comments) == comments
+    if change == "gsd":
+        assert requirements.read_bytes() != original_text
+        requirements.write_bytes(original_text)
+    args.apply = False
+    resumed = transfer(adapter, LEADER, args)
+    assert resumed["status"] == ("preview" if stage == "event" else "repair")
+    assert resumed["assignment_id"] == key and not resumed["published"]
+    args.apply = True
+    args.approve_transfer = resumed["approval"]
+    published = transfer(adapter, LEADER, args)
+    assert published["published"] and published["assignment_id"] == key
+    assert len(adapter.read_events()) == len(initial) + 1
+    assert len(adapter.client.comments) == comments + 1
+
+
+def test_packet_conflict_retry_rechecks_capacity(stopped, monkeypatch):
+    from madk_core.github_client import GitHubConflictError
+
+    adapter, args, _ = stopped
+    preview = approve(stopped)
+    path = ".madk/assignments/" + preview["assignment_id"] + ".json"
+    put = adapter.client.put_contents
+    attempts = 0
+
+    def conflict(repo, name, *a, **kwargs):
+        nonlocal attempts
+        if name == path:
+            attempts += 1
+            if attempts == 1:
+                monkeypatch.setattr(host, "observation", lambda *a: None)
+                raise GitHubConflictError("retry", status_code=409, path=name)
+        return put(repo, name, *a, **kwargs)
+
+    monkeypatch.setattr(adapter.client, "put_contents", conflict)
+    with pytest.raises(PolicyViolation, match="capacity"):
+        transfer(adapter, LEADER, args)
+    assert attempts == 1
+    assert (adapter.project_repository, path) not in adapter.client.files
