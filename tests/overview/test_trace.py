@@ -217,3 +217,52 @@ def test_no_double_root_or_duplicate_binding(tmp_path):
     data, doc = sample()
     doc["links"].append(doc["links"][0])
     assert project(tmp_path / "f", data, doc)["evidence"] == "rejected"
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "20261130T235959Z",
+        "2026-11-30T23:59:59+00:60",
+        "2026-11-30T23:59:59.0+00",
+        "2026-11-30T23:59:59+00:00:01",
+        "2026-11-30T23:59:59,123Z",
+        "2026-11-30T23:59:59+24:00",
+        "2026-11-31T23:59:59Z",
+        "2026-11-30T23:59:59",
+    ],
+)
+def test_bad_link_time_keeps_workbench_readable_and_recovers(tmp_path, stamp):
+    data, doc = sample()
+    original = copy.deepcopy(data)
+    path = tmp_path / "links"
+    good = project(path, data, doc)
+    last = doc["links"][-1]
+    saved = last["observed_at"]
+    last["observed_at"] = stamp
+    result = project(path, data, doc)
+    assert result["evidence"] == "rejected"
+    assert (result["attempts"], result["sessions"], result["threads"]) == (2, 2, 0)
+    assert all(row["observed_at"] is None and row["device_id"] is None for row in result["rows"])
+    last["observed_at"] = saved
+    assert project(path, data, doc) == good
+    assert data == original
+
+
+@pytest.mark.parametrize(
+    "stamp,expected",
+    [
+        ("2026-11-30t23:55:00z", "disconnected"),
+        ("2026-12-01t05:25:00.001+05:30", "running"),
+        ("2026-11-30T19:55:00.123456-04:00", "running"),
+        ("2026-12-01T00:00:00Z", "running"),
+    ],
+)
+def test_link_clock_uses_the_instant_and_exposes_web_time(tmp_path, stamp, expected):
+    data, doc = sample()
+    doc["links"][-1]["observed_at"] = stamp
+    result = project(tmp_path / "links", data, doc)
+    assert result["evidence"] == "verified"
+    row = next(r for r in result["rows"] if r["session_id"] == "s4")
+    assert row["activity"] == expected
+    assert row["observed_at"] == stamp.upper()
