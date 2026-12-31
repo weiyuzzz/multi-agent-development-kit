@@ -300,3 +300,90 @@ test(
         }
     },
 )
+
+const preview = (activeDays, activeDaysComplete = true) => ({
+    summary: { activeDays, activeDaysComplete },
+    daily: [{ date: 'private-date' }],
+})
+
+test('only a complete current Hub summary can supply active days, including zero', () => {
+    const project = projection()
+    for (const [value, expected] of [
+        [preview(0), 0],
+        [preview(365), 365],
+        [preview(4, false), null],
+        [preview(4, 'true'), null],
+        [preview(1.5), null],
+        [preview(-1), null],
+        [preview('4'), null],
+        [null, null],
+        [{}, null],
+    ]) {
+        const last = project({ ...sample(), historyPreview: value }, preview(9), t)
+        assert.equal(last.historyDays, expected)
+        assert.doesNotMatch(JSON.stringify(last), /private-date|activeDaysComplete/)
+    }
+})
+
+async function historyStream(stats, events) {
+    const paths = [], states = []
+    const hub = createHub({
+        origin: 'https://hub.example.invalid',
+        now: () => t + 60,
+        send: (state) => states.push(state),
+        request: async (url, options) => {
+            assert.equal(options.method, 'GET')
+            const route = url.split('/api/')[1]
+            paths.push(route)
+            if (route === 'health') return Response.json({ ok: true, role: 'hub', version: 1 })
+            if (route === 'stats') return Response.json(stats)
+            if (route === 'devices?sessions=0') return Response.json({ devices: [] })
+            if (route === 'history') return Response.json(preview(7))
+            if (route === 'stats/stream')
+                return new Response(events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''))
+            throw Error('Unexpected route')
+        },
+    })
+    await hub.start()
+    hub.stop()
+    assert.equal(states.at(-2).status, 'offline')
+    assert.equal(states.at(-1).status, 'disabled')
+    assert.deepEqual(states.at(-1).last, states.at(-2).last)
+    assert.doesNotMatch(JSON.stringify(states), /private-date|historyPreview|historyRevision/)
+    const days = states.filter((s) => s.status === 'ready').map((s) => s.last.historyDays)
+    assert.equal(states.at(-1).last.historyDays, days.at(-1))
+    return { paths, days }
+}
+
+test('Hub uses same-frame active days through snapshots, deltas and freshness without full history', async () => {
+    const stats = { ...sample(), historyRevision: 'one', historyPreview: preview(3) }
+    const { paths, days } = await historyStream(stats, [
+        { ...base(), stats: { ...stats, historyPreview: preview(4), historyRevision: 'two' } },
+        delta([
+            { op: 'replace', path: '/historyRevision', value: 'three' },
+            { op: 'replace', path: '/historyPreview', value: preview(5, false) },
+        ]),
+        {
+            type: 'delta', baseRevision: 4, revision: 5,
+            patch: [
+                { op: 'replace', path: '/historyRevision', value: 'four' },
+                { op: 'replace', path: '/historyPreview', value: preview(6) },
+            ],
+        },
+        { type: 'freshness', baseRevision: 5, revision: 6, stats: { devices: stats.devices } },
+    ])
+    assert.deepEqual(days, [3, 4, null, 6, 6])
+    assert.deepEqual(paths, ['health', 'stats', 'devices?sessions=0', 'stats/stream'])
+})
+
+test('legacy history fallback is limited to the original revision and yields to inline evidence', async () => {
+    const stats = { ...sample(), historyRevision: 'one' }
+    const { paths, days } = await historyStream(stats, [
+        { ...base(), stats },
+        delta([{ op: 'replace', path: '/historyRevision', value: 'two' }]),
+        { type: 'stats', revision: 5, stats: { ...stats, historyPreview: preview(0) } },
+        { type: 'stats', revision: 6, stats },
+    ])
+    assert.deepEqual(days, [7, 7, null, 0, null])
+    assert.equal(paths.filter((p) => p === 'history').length, 1)
+})
