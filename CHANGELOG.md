@@ -1,13 +1,16 @@
 # Changelog
 
-## Unreleased — supervised V1
+## v1.0.0-rc.1 — supervised V1 (unreleased)
+
+- Prepared Python `madk-core` and `madk --version` at `1.0.0rc1` and Desktop at `1.0.0-rc.1`. Core protocol `2.0-draft` and persisted formats are unchanged.
+- Added `madk init --default-branch` and `--smoke-command` for a reviewed business repository health check. Existing projects can use `madk validate-project PATH --require-smoke` before dispatch. Neither command executes the check.
 
 - Added `madk init --json` for new enrollment projects with PyYAML. Init now refuses an existing `.madk` directory to protect project state.
 - Documented separate [GSD and Codex Goal automation](docs/AUTO-DELIVERY.zh-CN.md), V2 [Registry pulls](docs/registry-sync/README.md) and [V3 desktop observations](docs/v3-desktop/D02.zh-CN.md). Each has its own authorization and acceptance requirements.
 - Added supervised claim, launch confirmation, delivery review and explicit lease reconciliation.
 - Retired the standalone Web product, browser pairing and dedicated services. Use Desktop or the CLI. Existing project state and lease history remain authoritative.
 - Added manual quota registration and synchronization with advisory pause hints.
-- See [release limits](docs/RELEASE-PREP.md) and [pending device acceptance](docs/V1-DEVICE-ACCEPTANCE.md).
+- See [release limits](docs/RELEASE-PREP.md) and [pending device acceptance](docs/V1-DEVICE-ACCEPTANCE.md). No release or tag has been approved.
 
 ## 0.2.0 — GitHub Adapter MVP (implemented; live validation pending)
 

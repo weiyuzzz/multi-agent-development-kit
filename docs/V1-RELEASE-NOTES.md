@@ -1,7 +1,12 @@
-# MADK V1 发布说明草稿
+# MADK v1.0.0-rc.1 发布说明草稿
 
-**未发布，暂缓放行。** 本草稿在范围调整前的 [主线核查基线 cc6d1bc](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6)上更新，尚未冻结候选提交。
-版本号、发布日期和最终提交待所有者确认。请先查看[合并后回读](V1-EVIDENCE-02.md)、[原始验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
+**未发布，暂缓放行。** Python 包和 CLI 版本为 `1.0.0rc1`，桌面端为 `1.0.0-rc.1`。
+核心协议保持 `2.0-draft`，持久化格式不变。候选提交尚未冻结，发布日期未定。
+请查看[验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
+
+新项目可在 `madk init` 时通过 `--default-branch` 和 `--smoke-command` 指定业务仓默认分支和可信启动检查。
+已有项目请保留原配置，按[安装指南](INSTALL-GUIDE.md)补齐仓库条目并运行 `madk validate-project PATH --require-smoke`。
+该命令只核对本地配置。Worker 仍须在真实默认分支的干净副本上通过冒烟检查。
 
 ## 适用场景
 
@@ -11,7 +16,7 @@
 
 ## 当前可用能力
 
-- **跨设备交接**：按[双设备操作手册](WORKER-QUICKSTART.md)核对身份、派单、分支及完整提交。交接前推送检查点，确认 Issue 和项目记录一致后再接续。
+- **受监督交接**　按[操作手册](WORKER-QUICKSTART.md)核对身份、派单、分支及完整提交。交接前推送检查点，确认 Issue 和项目记录一致后再接续。V1 不声明双机验收通过。
 - **交付复核**：Leader 可验证持久化报告和对应 PR。推荐先验证、确认原会话停工、显式释放并回读，再按审批合并。PR 创建或会话失联均不能代替释放。
 - **权限与同步试点**：[服务端 Broker](token-broker/README.md)已有离线测试，[本地同步](registry-sync/README.md)可重放导出事件。两者均未在本轮作为托管服务验收。
 - **原生子议题**：适配器可读取关系。[写入演示](SUB-ISSUE-LIVE-VALIDATION.md)由协作者直接调用 GraphQL，在同一个可丢弃仓库中完成。
@@ -33,7 +38,10 @@
 4. 升级前保存原版本、配置和事件版本。需要回退时先暂停新增派单，核对在途会话和未释放租约。仅在旧版兼容当前事件格式时恢复旧应用与配置，从权威事件重建缓存并比对最后事件及租约；不兼容时保持暂停并交由维护者处理。不得回滚或删除已发布的事件。
 5. 手动 CLI 使用用户绑定的权限。遵守[安全基线](SECURITY.md)，不要把凭证写入仓库、日志或交接报告。并发发布后应对账，重复评论不能视作新的派单。
 
-## 尚未承诺的能力
+## 已知限制与尚未承诺的能力
+
+Windows 桌面主进程曾出现退出等待超过 15 秒的情况，详见 [#471](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471)。
+安装升级、长时间运行与双机稳定性仍待桌面专项验收。
 
 所有者将 [App 安装令牌验证与迁移](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682315924)及[第二产品 Skills 验证](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682254524)移至 V2。当前 PAT 与协作者方案限所有者试用。跨仓子议题写入、在线全局暂停、Windows 真实远端恢复仍需证据或范围裁决。全局管理操作归 V2。第二种 Agent 产品待选定。
 

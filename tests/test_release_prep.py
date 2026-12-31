@@ -1,7 +1,14 @@
 """Release-prep document stays aligned with the V1 release gate."""
 
+import json
 import re
+import tomllib
 from pathlib import Path
+
+import pytest
+
+from madk_core import __version__
+from madk_core.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "RELEASE-PREP.md"
@@ -16,11 +23,29 @@ def test_release_prep_covers_required_sections() -> None:
     for heading in (
         "## 完整版功能清单（已合并）",
         "## 已知限制",
-        "## 版本号建议",
+        "## 候选版本对照",
         "## 发版前检查项",
         "## 与 V2/V3 的边界",
     ):
         assert heading in text
+
+
+def test_candidate_versions_match_distributions_and_docs(capsys):
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    desktop = json.loads((ROOT / "desktop/package.json").read_bytes())
+    lock = json.loads((ROOT / "desktop/package-lock.json").read_bytes())
+    version = desktop["version"]
+    assert lock["version"] == lock["packages"][""]["version"] == version
+    assert project["version"] == __version__ == version.replace("-rc.", "rc")
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == f"madk {__version__}"
+    for name in (
+        "README.md", "CHANGELOG.md", "docs/ROADMAP.md", "docs/INSTALL-GUIDE.md",
+        "docs/RELEASE-PREP.md", "docs/V1-RELEASE-NOTES.md", "docs/V1-RELEASE-CHECKLIST.md",
+    ):
+        assert f"v{version}" in (ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_release_prep_does_not_claim_release() -> None:

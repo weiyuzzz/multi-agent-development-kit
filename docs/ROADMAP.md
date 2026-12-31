@@ -1,5 +1,9 @@
 # MADK Roadmap
 
+The current target is **v1.0.0-rc.1 (unreleased)**. Prepare the installation
+flow and [release notes](V1-RELEASE-NOTES.md) first. Record the frozen
+commit in #30 only after review and merge. Keep #265 evidence on that same commit.
+
 Use #19 for the active roadmap. Supervised V1 (#30, #265) requires a frozen candidate, [full CI](CI.zh-CN.md), manual dual-repository evidence, interruption recovery and independent sign-off. [Two-device checks](V1-DEVICE-ACCEPTANCE.md) moved to #288. V1 makes no two-device claim.
 
 ## Scope decision · 2026-12-31

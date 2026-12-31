@@ -429,6 +429,7 @@
           "role": { "enum": ["primary", "frontend", "backend", "mobile", "admin", "other"] },
           "default_branch": { "type": "string", "minLength": 1 },
           "smoke_command": {
+            "description": "Trusted argument array for the default branch check. Required before Worker start. Omit for setup-only projects.",
             "type": "array", "minItems": 1,
             "items": { "type": "string", "pattern": "\\S", "not": { "pattern": "[\\u0000\\r\\n]" } }
           }

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .config import load_document, validate_project_config
 from .doctor import add_doctor, doctor
 from .e2e_acceptance import add_e2e_commands, run_e2e_command
@@ -26,19 +27,22 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
 
 def init_project(
     path: Path, *, project_id: str, name: str, leader_agent_id: str, repository: str,
-    json_only: bool = False,
+    json_only: bool = False, default_branch: str = "main", smoke_command: list[str] | None = None,
 ) -> None:
     madk = path / ".madk"
-    try:
-        madk.mkdir(parents=True, exist_ok=False)
-    except FileExistsError as exc:
-        raise ValueError(f"{madk} already exists. Initialize only a new project.") from exc
+    if not default_branch.strip():
+        raise ValueError("default_branch must be nonempty")
+    target: dict[str, Any] = {
+        "full_name": repository, "role": "primary", "default_branch": default_branch,
+    }
+    if smoke_command is not None:
+        target["smoke_command"] = smoke_command
     config = {
         "schema_version": "1.0",
         "project_id": project_id,
         "name": name,
         "leader": {"agent_id": leader_agent_id, "mode": "manager_only"},
-        "repositories": [{"full_name": repository, "role": "primary", "default_branch": "main"}],
+        "repositories": [target],
         "policies": {
             "dispatch": {"version": "1.0", "paused": True, "outcomes": {}},
             "max_active_per_worker": 1,
@@ -50,6 +54,13 @@ def init_project(
             "unknown_session_releases_lease": False,
         },
     }
+    errors = validate_project_config(config)
+    if errors:
+        raise ValueError("; ".join(errors))
+    try:
+        madk.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError(f"{madk} already exists. Initialize only a new project.") from exc
     agents_data = {"schema_version": "1.0", "agents": []}
     yaml = None
     if not json_only:
@@ -71,10 +82,17 @@ def init_project(
     (madk / "assignments").mkdir(parents=True, exist_ok=True)
     (madk / "handoffs").mkdir(parents=True, exist_ok=True)
     print(f"Initialized MADK project metadata at {madk} (config: {project_config_path.name})")
+    if smoke_command is None:
+        print(
+            "Before Worker start, set repositories[0].smoke_command to a trusted argv array "
+            f'and run madk validate-project "{project_config_path}" --require-smoke.',
+            file=sys.stderr,
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="madk", description="Multi-Agent Development Kit tools")
+    parser.add_argument("--version", action="version", version=f"madk {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     preview = sub.add_parser("check-dispatch", help="Offline plan check, grants no execution rights")
@@ -92,9 +110,18 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--name", required=True)
     init.add_argument("--leader-agent-id", required=True)
     init.add_argument("--repository", required=True, help="owner/repository")
+    init.add_argument("--default-branch", default="main", help="Business repository default branch")
+    init.add_argument(
+        "--smoke-command", metavar="JSON",
+        help="Trusted startup check as a JSON argument array. Stored without executing it.",
+    )
 
     validate = sub.add_parser("validate-project", help="Validate a project.yml or project.json")
     validate.add_argument("path", type=Path)
+    validate.add_argument(
+        "--require-smoke", action="store_true",
+        help="Require default_branch and smoke_command for every repository (offline only)",
+    )
 
     events = sub.add_parser("validate-events", help="Validate the basic shape of an event JSONL file")
     events.add_argument("path", type=Path)
@@ -151,6 +178,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "self-check":
             return self_check(args)
         if args.command == "init":
+            command = None
+            if args.smoke_command is not None:
+                try:
+                    command = json.loads(args.smoke_command)
+                except json.JSONDecodeError:
+                    raise ValueError("--smoke-command expects a JSON argument array") from None
+                if not isinstance(command, list):
+                    raise ValueError("--smoke-command expects a JSON argument array")
             init_project(
                 args.path,
                 project_id=args.project_id,
@@ -158,11 +193,13 @@ def main(argv: list[str] | None = None) -> int:
                 leader_agent_id=args.leader_agent_id,
                 repository=args.repository,
                 json_only=args.json,
+                default_branch=args.default_branch,
+                smoke_command=command,
             )
             return 0
         if args.command == "validate-project":
             data = load_document(args.path)
-            errors = validate_project_config(data)
+            errors = validate_project_config(data, require_smoke=args.require_smoke)
             if errors:
                 print("Project configuration is invalid:")
                 for error in errors:
