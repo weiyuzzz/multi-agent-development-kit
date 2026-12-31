@@ -7,6 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _ISSUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[1-9][0-9]*")
+# fromisoformat also accepts compact dates and normalizes invalid offset minutes.
+# Every verified timestamp is consumed by Date.parse in the workbench.
+_OBSERVED_AT = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
+    re.ASCII | re.IGNORECASE,
+)
 _FIELDS = {
     "agent_id",
     "assignment_id",
@@ -53,12 +59,9 @@ def _load(path, data, repository):
 
 
 def _time(value):
-    if type(value) is not str or "T" not in value:
+    if type(value) is not str or not _OBSERVED_AT.fullmatch(value):
         raise ValueError
-    stamp = datetime.fromisoformat(value)
-    if stamp.tzinfo is None:
-        raise ValueError
-    return stamp.astimezone(UTC)
+    return datetime.fromisoformat(value.upper()).astimezone(UTC)
 
 
 def _links(records, tasks, sessions, now):
@@ -173,7 +176,7 @@ def trace(data, repository, path=None, *, now=None):
                     "shared": bool(native and uses[native] > 1),
                     "relation": item["relation"] if item else "root",
                     "previous_session_id": item["previous_session_id"] if item else None,
-                    "observed_at": item["observed_at"] if item else None,
+                    "observed_at": item["observed_at"].upper() if item else None,
                 }
             )
     return {
