@@ -82,10 +82,23 @@ def test_workflow_reads_main_only():
         ),
         Loader=yaml.BaseLoader,
     )
-    assert workflow["on"] == {"pull_request_target": {"types": ["closed"]}}
-    assert workflow["permissions"] == {"contents": "read"}
+    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
+    assert workflow["on"]["pull_request"] == {"types": ["closed"]}
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["pr"]["required"] == "true"
+    assert workflow["permissions"] == {"contents": "read", "pull-requests": "read"}
     job = workflow["jobs"]["verify"]
-    assert job["if"] == "github.event.pull_request.merged == true"
-    checkout, check = job["steps"]
+    assert job["if"] == (
+        "github.event.pull_request.merged == true || "
+        "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
+    )
+    checkout, manual, check = job["steps"]
     assert checkout["with"] == {"ref": "main", "fetch-depth": "0", "persist-credentials": "false"}
-    assert check["run"].startswith('python3 scripts/verify_main.py "$GITHUB_EVENT_PATH"')
+    assert manual["if"] == "github.event_name == 'workflow_dispatch'"
+    assert '[[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1' in manual["run"]
+    assert 'gh api "repos/$GITHUB_REPOSITORY/pulls/$PR"' in manual["run"]
+    assert 'payload="$GITHUB_EVENT_PATH"' in check["run"]
+    assert 'payload="$RUNNER_TEMP/pr.json"' in check["run"]
+    assert (
+        'python3 scripts/verify_main.py "$payload" --repository "$GITHUB_REPOSITORY"'
+        in check["run"]
+    )
