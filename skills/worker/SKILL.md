@@ -88,14 +88,14 @@ the execution slot occupied. Do not begin Reserved work until safe release.
 Before quota exhaustion or interruption:
 
 1. Commit and push a checkpoint (clearly mark WIP if incomplete).
-2. Record branch and checkpoint Commit SHA.
+2. Record the branch and full lowercase checkpoint SHA from `git rev-parse HEAD`. Verify the exact pushed commit. Never abbreviate it.
 3. List completed work and remaining work.
 4. List changed files.
 5. List tests run and actual results.
 6. List blockers and relevant decisions.
 7. Include latest quota observation if available, with source and timestamp.
 8. Publish the report to the Issue and Project MADK Repository history.
-9. Release the lease only after the pushed checkpoint and report are persisted.
+9. Stop work and report the exact Session and checkpoint. Only the Leader may confirm stoppage and release the lease.
 
 If the GitHub Adapter is installed, prepare a Handoff Report JSON file and run madk github publish-handoff with the Project MADK Repository. The adapter derives your Agent identity from the authenticated GitHub user or App installation plus your private MADK credential, verifies that you are the Worker assigned to this Assignment, checks that from_session_id belongs to your registered Session, verifies the checkpoint commit and branch ancestry, persists the report, and posts it to the Issue. Do not pass another Agent's credential or edit the project Agent Registry. Confirm success before claiming the handoff is complete.
 

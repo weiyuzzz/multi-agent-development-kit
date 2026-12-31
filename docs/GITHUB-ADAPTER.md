@@ -349,8 +349,8 @@ Sequential retries are idempotent. Two truly simultaneous publishers can still r
 A Handoff Report is rejected unless:
 
 - checkpoint_pushed is exactly true;
-- the checkpoint value looks like a Git commit SHA;
-- GitHub can retrieve that commit from the Business Repository (this remains the early validation step);
+- the checkpoint is a full lowercase Git commit ID (40 or 64 hexadecimal characters);
+- the commit returned by the delivery repository matches the report exactly;
 - the referenced Assignment Packet exists in the Project MADK Repository;
 - the Assignment Packet project, Issue, and branch match the Handoff Report;
 - GitHub can retrieve the exact assigned branch and its head commit;
@@ -363,6 +363,15 @@ The adapter verifies ancestry with two bounded REST reads after the existing com
 2. Compare `branch_head...checkpoint_commit` with GitHub's compare endpoint.
 
 Only `identical` (same commit) and `behind` (checkpoint is an ancestor of the branch head) are accepted. `ahead` and `diverged` are rejected because the checkpoint is not contained in the assigned branch. A missing/inaccessible branch, malformed response, oversized comparison, unknown status, or GitHub API error fails closed; none is treated as successful verification.
+
+Use `git rev-parse HEAD` in the verified checkout and confirm that exact
+commit was pushed. An abbreviation can resolve on GitHub but cannot serve as
+the immutable value for explicit release. If the new checkpoint check fails
+before any publication, correct the input and retry with the same handoff ID.
+If a previous attempt might have written anything, reconcile the project
+event, report and Issue comment first. Older 1.0 reports with abbreviations
+remain readable. Keep the lease held and escalate for Leader review. Never
+rewrite a stored report or substitute a new grant to bypass a failed release.
 
 The comparison is intentionally oriented with the assigned branch head as the base and the checkpoint as the head. Reversing those arguments would invert the meaning of `ahead` and `behind`.
 
