@@ -302,3 +302,16 @@ def test_zero_and_missing_receipts_have_different_coverage():
     rows = [{"tokens": None}, {"tokens": 0}]
     assert receipts._rollup(rows) == {"attempts": 2, "measured": 1, "reported_tokens": 0}
     assert receipts._rollup(rows[:1]) == {"attempts": 1, "measured": 0, "reported_tokens": None}
+
+
+def test_legacy_unicode_note_matches_partition_review(managed):
+    adapter, args = managed
+    host.cycle(adapter, LEADER, args)
+    expected = review(adapter)
+    events = adapter.read_events()
+    events[0]["payload"]["note"] = "第一行\u2028第二行"
+    text = "\n".join(json.dumps(event, ensure_ascii=False) for event in events)
+    files = adapter.client.files
+    del files[PROJECT, ".madk/events/manifest.json"]
+    files[PROJECT, ".madk/events/events.jsonl"] = GitHubFile(text, "legacy")
+    assert review(adapter) == expected

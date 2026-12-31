@@ -8,16 +8,57 @@ this local file lock only serializes writers in one working copy.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from .errors import ConflictError
 
 _LOCAL_LOCKS: dict[str, threading.Lock] = {}
 _LOCAL_LOCKS_GUARD = threading.Lock()
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate event field")
+    return obj
+
+
+def _finite_number(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite event number")
+    return value
+
+
+def load_event_json(text: str) -> Any:
+    """Decode an event, manifest or partition without silently selecting a conflicting value."""
+    return json.loads(
+        text,
+        object_pairs_hook=_unique_fields,
+        parse_constant=_finite_number,
+        parse_float=_finite_number,
+    )
+
+
+def read_event_lines(lines: Iterable[str]) -> list[dict[str, Any]]:
+    events = []
+    for number, line in enumerate(lines, start=1):
+        if not line.strip(" \t\r\n"):
+            continue
+        try:
+            event = load_event_json(line)
+        except ValueError as exc:
+            raise ValueError(f"Invalid JSONL at line {number}") from exc
+        if not isinstance(event, dict):
+            raise ValueError(f"Event at line {number} must be a JSON object")
+        events.append(event)
+    return events
 
 
 @contextmanager
@@ -58,19 +99,8 @@ class JsonlEventStore:
     def read_all(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
-        events: list[dict[str, Any]] = []
         with self.path.open("r", encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, start=1):
-                if not line.strip():
-                    continue
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"Invalid JSONL at line {line_number}: {exc}") from exc
-                if not isinstance(event, dict):
-                    raise ValueError(f"Event at line {line_number} must be a JSON object")
-                events.append(event)
-        return events
+            return read_event_lines(handle)
 
     @property
     def revision(self) -> int:
@@ -94,8 +124,16 @@ class JsonlEventStore:
                 raise ConflictError(
                     f"Expected event revision {expected_revision}, current revision is {current_revision}"
                 )
-            with self.path.open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
+            record = json.dumps(event, ensure_ascii=False, sort_keys=True, allow_nan=False)
+            data = (record + "\n").encode("utf-8")
+            with self.path.open("a+b") as handle:
+                # A complete final JSON value need not have a terminating newline.
+                # Check under the same writer lock and never rewrite the old bytes.
+                if handle.seek(0, os.SEEK_END):
+                    handle.seek(-1, os.SEEK_END)
+                    if handle.read(1) != b"\n":
+                        data = b"\n" + data
+                handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
             return current_revision + 1

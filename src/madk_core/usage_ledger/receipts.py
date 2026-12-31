@@ -115,11 +115,8 @@ class _Pinned:
         blob = self.client.get_contents(repository, path, ref=ref)
         if path.endswith((".yml", ".yaml")):
             _check_yaml(blob.content)
-        elif path.endswith(".jsonl"):
-            for line in blob.content.splitlines():
-                if line.strip():
-                    json.loads(line, object_pairs_hook=_unique)
-        else:
+        elif not path.startswith(".madk/events/"):
+            # The adapter strictly decodes the history, including legacy JSONL, at this ref.
             doc = json.loads(blob.content, object_pairs_hook=_unique)
             if path.startswith((".madk/deliveries/", ".madk/handoffs/")):
                 self.reports[path] = doc

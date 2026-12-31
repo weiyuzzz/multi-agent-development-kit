@@ -6,12 +6,14 @@ import hashlib
 import json
 import re
 from datetime import datetime
+from io import StringIO
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from . import delivery, decisions
+from . import decisions, delivery
 from .config import validate_project_config
 from .errors import AssignmentPacketMissing, ConflictError, NotFoundError, PolicyViolation
+from .event_store import load_event_json, read_event_lines
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError
 from .identity import resolve_authenticated_agent, validate_agents_registry
 from .issue_ref import validate_issue_ref
@@ -1578,6 +1580,8 @@ class GitHubProjectAdapter:
         if missing:
             raise ValueError(f"Ownership Event is missing: {', '.join(sorted(missing))}")
 
+        # Refuse non-JSON numbers before migration or rollover can write anything.
+        json.dumps(event, allow_nan=False)
         self.migrate_event_log()
         semantic_fields = (
             "event_type",
@@ -1871,8 +1875,8 @@ def _event_partition_path(partition_id: str) -> str:
 
 def _parse_event_manifest(content: str) -> dict[str, Any]:
     try:
-        manifest = json.loads(content)
-    except json.JSONDecodeError as exc:
+        manifest = load_event_json(content)
+    except ValueError as exc:
         raise PolicyViolation("Event manifest is invalid JSON") from exc
     if not isinstance(manifest, dict):
         raise PolicyViolation("Event manifest must be a JSON object")
@@ -1912,8 +1916,8 @@ def _parse_event_manifest(content: str) -> dict[str, Any]:
 
 def _parse_event_partition(content: str) -> dict[str, Any]:
     try:
-        partition = json.loads(content)
-    except json.JSONDecodeError as exc:
+        partition = load_event_json(content)
+    except ValueError as exc:
         raise PolicyViolation("Event partition is invalid JSON") from exc
     if not isinstance(partition, dict):
         raise PolicyViolation("Event partition must be a JSON object")
@@ -2003,18 +2007,11 @@ def _build_legacy_event_partitions(
 
 
 def _parse_jsonl(content: str) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = []
-    for line_number, line in enumerate(content.splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise PolicyViolation(f"Invalid project event JSONL at line {line_number}") from exc
-        if not isinstance(value, dict):
-            raise PolicyViolation(f"Project event at line {line_number} must be an object")
-        events.append(value)
-    return events
+    # Match text-file iteration. str.splitlines() breaks legal JSON strings at U+2028 etc.
+    try:
+        return read_event_lines(StringIO(content, newline=None))
+    except ValueError as exc:
+        raise PolicyViolation(f"Invalid project event history: {exc}") from exc
 
 
 def _validate_assignment_packet(packet: dict[str, Any]) -> None:
