@@ -72,6 +72,54 @@ def pending():
     )
 
 
+@pytest.mark.parametrize(
+    ("supplied", "remote"),
+    [
+        ("a" * 7, "a" * 40),
+        ("a" * 39, "a" * 40),
+        ("a" * 40, "a" * 64),
+        ("a" * 63, "a" * 64),
+        ("A" * 40, "A" * 40),
+    ],
+)
+def test_rejected_checkpoint_allows_same_handoff_to_be_corrected(supplied, remote):
+    cfg, _ = setup()
+    adapter = adapter_for(cfg)
+    packet = assignment_packet()
+    adapter.publish_assignment(packet, **LEADER)
+    report = handoff_report() | {
+        "acceptance_checklist": acceptance_checklist(packet),
+        "checkpoint_commit": supplied,
+    }
+    session = report["from_session_id"]
+    adapter.register_session(session, actor_credential=WORKER_CREDENTIAL)
+    client = adapter.client
+    client.commit_sha = client.branch_head_sha = remote
+    before = deepcopy((client.files, client.comments, client.put_count))
+    with pytest.raises(PolicyViolation, match="checkpoint"):
+        adapter.publish_handoff(report, actor_credential=WORKER_CREDENTIAL)
+    assert (client.files, client.comments, client.put_count) == before
+    assert not client.compare_calls
+    assert occupied(cfg, adapter.read_events(), agent_registry())
+
+    checkpoint = remote.lower()
+    client.commit_sha = client.branch_head_sha = checkpoint
+    report["checkpoint_commit"] = checkpoint
+    for _ in range(2):
+        result = adapter.publish_handoff(report, actor_credential=WORKER_CREDENTIAL)
+        assert result["checkpoint_verified"]
+        assert adapter.get_handoff_report(report["handoff_id"]) == report
+    assert occupied(cfg, adapter.read_events(), agent_registry())
+    for _ in range(2):
+        assert adapter.release_handoff(
+            report["handoff_id"], stopped_session=session, checkpoint=checkpoint, **LEADER
+        )["lease_released"]
+    assert len(client.comments) == 2
+    assert [event["event_type"] for event in adapter.read_events()] == [
+        "assignment.created", "session.registered", "assignment.handed_off", "lease.released",
+    ]
+
+
 def test_handoff_requires_explicit_release_and_replay(pending):
     cfg, adapter, args = pending
 

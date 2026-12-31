@@ -1172,6 +1172,11 @@ class GitHubProjectAdapter:
         actor_id: str | None = None,
     ) -> dict[str, Any]:
         _validate_handoff_report(report)
+        # Historical reports remain readable. New immutable records must carry
+        # the exact value a Leader can later confirm during release.
+        checkpoint_sha = report["checkpoint_commit"]
+        if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", checkpoint_sha):
+            raise PolicyViolation("Handoff requires a full lowercase checkpoint SHA")
         config = self.load_project_config()
         actor, registry = self._authenticate_actor(actor_credential, actor_id)
         if report["project_id"] != config["project_id"]:
@@ -1215,7 +1220,6 @@ class GitHubProjectAdapter:
         )
 
         repository = self.delivery_repository(assignment_packet, config)
-        checkpoint_sha = report["checkpoint_commit"]
         commit = self.client.get_json(
             f"/repos/{_quote_repo(repository)}/commits/{quote(checkpoint_sha, safe='')}"
         )
@@ -1223,7 +1227,7 @@ class GitHubProjectAdapter:
             raise PolicyViolation(
                 f"Checkpoint commit {checkpoint_sha} could not be verified in {repository}"
             )
-        if not commit["sha"].lower().startswith(checkpoint_sha.lower()):
+        if commit["sha"] != checkpoint_sha:
             raise PolicyViolation(
                 f"GitHub returned a different commit for checkpoint {checkpoint_sha}"
             )

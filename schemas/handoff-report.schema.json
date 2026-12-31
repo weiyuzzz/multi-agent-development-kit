@@ -25,7 +25,11 @@
     "issue_ref": { "type": "string", "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$" },
     "from_session_id": { "type": "string", "minLength": 1 },
     "branch": { "type": "string", "minLength": 1 },
-    "checkpoint_commit": { "type": "string", "minLength": 7 },
+    "checkpoint_commit": {
+      "description": "Historical 1.0 reports may contain abbreviations. GitHub publication requires the full lowercase commit ID returned by the delivery repository.",
+      "type": "string",
+      "minLength": 7
+    },
     "checkpoint_pushed": { "const": true },
     "completed": { "type": "array", "items": { "type": "string" } },
     "next_steps": { "type": "array", "items": { "type": "string", "pattern": "\\S" } },
