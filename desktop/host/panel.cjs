@@ -1,9 +1,9 @@
-const { BrowserWindow, screen, powerMonitor, Notification, shell } = require('electron')
 const { join } = require('node:path')
 const { issue, panels, alertQueue, layout, trayUpdater } = require('./glance.cjs')
 const { fitWorkbench, positionPanel } = require('./work-area.cjs')
 
-function createPanel({ file, tray, main, open, focus, publish }) {
+function createPanel({ file, tray, main, open, focus, publish, electron = require('electron') }) {
+    const { BrowserWindow, screen, powerMonitor, Notification, shell } = electron
     let panel,
         ready = false,
         mode = 'hidden',
@@ -187,27 +187,37 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         if (panel && !panel.isDestroyed() && ready)
             panel.webContents.send('snapshot', state(true))
         const muted = quiet || protectedView()
-        if (muted && toast) {
-            toast.close()
-            toast = undefined
-        }
+        if (muted || !rows.length) dismiss()
         const raised = notify(cards, Date.now(), muted)
-        if (raised.length && Notification.isSupported()) {
+        if (!raised.length) return
+        dismiss()
+        try {
+            if (!Notification.isSupported()) return
             // No task/instance names or account information in OS notification history.
-            try {
-                toast?.close()
-                toast = new Notification({
-                    title: 'MADK · 额度提醒',
-                    body: '有额度窗口需要核对，请查看本机工作台。',
-                    silent: true,
-                })
-                toast.on('click', () => {
-                    if (!locked) open()
-                })
-                toast.show()
-            } catch {
-                /* Inline alerts remain available in the workbench. */
-            }
+            const current = new Notification({
+                title: 'MADK · 额度提醒',
+                body: '有额度窗口需要核对，请查看本机工作台。',
+                silent: true,
+            })
+            toast = current
+            current.on('click', () => {
+                if (toast === current && !quiet && !protectedView()) open()
+            })
+            current.show()
+        } catch {
+            dismiss()
+            // Inline alerts remain available in the workbench.
+        }
+    }
+    function dismiss() {
+        if (!toast) return
+        // Invalidate even synchronous clicks from close() and delayed OS callbacks.
+        const previous = toast
+        toast = undefined
+        try {
+            previous.close()
+        } catch {
+            // A platform failure must not prevent disconnect or further alerts.
         }
     }
     function lock() {
