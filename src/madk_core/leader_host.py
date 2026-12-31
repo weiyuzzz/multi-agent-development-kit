@@ -299,6 +299,21 @@ def cycle(adapter, credential, args):
         if not (e["aggregate_id"] == key and e["event_type"] == "assignment.created")
     ]
 
+    def check_local():
+        # Only the verified history minus this attempt counts against its capacity.
+        projection = sync(args.planning, policies)
+        require(
+            not projection["disagreement"] and projection["phases"] == mapping["phases"],
+            "GSD changed",
+        )
+        rows = _workers(config, registry, original, args)
+        ready = suggest_schedule(
+            rows,
+            accounts={a["agent_id"]: a["account_id"] for a in registry["agents"]},
+            keep_aliases=True,
+        )
+        require(any(w["worker"] == name for w in ready["available"]), "capacity changed")
+
     def check(expected=None):
         require(expected is None or expected == config, "dispatch baseline changed")
         cfg, agents, history, _ = _snapshot(adapter, credential, args)
@@ -311,24 +326,13 @@ def cycle(adapter, credential, args):
             cfg == config and agents == registry and remaining == original,
             "new project evidence; replan",
         )
-        projection = sync(args.planning, policies)
-        require(
-            not projection["disagreement"] and projection["phases"] == mapping["phases"],
-            "GSD changed",
-        )
-        rows = _workers(cfg, agents, remaining, args)
-        ready = suggest_schedule(
-            rows,
-            accounts={a["agent_id"]: a["account_id"] for a in agents["agents"]},
-            keep_aliases=True,
-        )
-        require(any(w["worker"] == name for w in ready["available"]), "capacity changed")
         current = adapter.get_issue(issue, allow_closed=False)
         require(
             not any(label.get("name") == "stage:blocked" for label in current.get("labels", [])),
             "Issue blocked",
         )
         decisions.gate(cfg, packet, history, agents)
+        check_local()
 
     check()
     worker._smoke_command(adapter, repo, base)
@@ -351,7 +355,11 @@ def cycle(adapter, credential, args):
     check()
     _branch(adapter, packet, check)
     published = adapter.publish_assignment(
-        packet, actor_credential=credential, actor_id=args.device, dispatch_check=check
+        packet,
+        actor_credential=credential,
+        actor_id=args.device,
+        dispatch_check=check,
+        before_write=check_local,
     )
     require(
         published["comment_status"] != "duplicate"
