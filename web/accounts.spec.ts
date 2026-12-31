@@ -227,7 +227,12 @@ test("窄屏取消后键盘焦点回到登记入口或对应账号的设备按�
     await page.setViewportSize({ width: 320, height: 800 });
     let writes = 0;
     await page.route("**/api/usage", (route) => route.fulfill({ json: {} }));
-    await page.route("**/api/accounts", (route) => {
+    let finishLoading!: () => void;
+    const loading = new Promise<void>((resolve) => {
+        finishLoading = resolve;
+    });
+    await page.route("**/api/accounts", async (route) => {
+        await loading;
         if (route.request().method() !== "GET") writes++;
         return route.fulfill({
             json: {
@@ -241,7 +246,10 @@ test("窄屏取消后键盘焦点回到登记入口或对应账号的设备按�
     const dialog = page.getByRole("dialog");
     const register = page.getByRole("button", { name: "登记账号" });
     const device = page.getByRole("button", { name: "设备与额度" }).nth(1);
+    await expect(register).toBeDisabled();
+    finishLoading();
     for (const trigger of [register, device]) {
+        await expect(trigger).toBeEnabled();
         for (const exit of trigger === register
             ? ["Escape", "关闭", "取消"]
             : ["Escape", "取消"]) {
