@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 
 from ..overview.trace import _unique
-from . import _ID, STAGES, LedgerConflict, _check_projection, _counter_index
+from . import _ID, LedgerConflict, _check_projection, _checked_increments
 
 
 def _check(value):
@@ -104,11 +104,10 @@ def _metrics(row, entries, alias):
                 rework += amount
             groups[(stage, alias("model", model), origin)] += amount
             models.add(model)
-            if parts:
-                components = json.loads(parts)
+            if parts is not None:
                 covered_tokens += amount
-                inputs += sum(components[k] for k in ("input", "cache_read", "cache_write"))
-                hits += components["cache_read"]
+                inputs += sum(parts[k] for k in ("input", "cache_read", "cache_write"))
+                hits += parts["cache_read"]
         attempts.append(
             {
                 "id": alias("attempt", a["id"]),
@@ -173,7 +172,6 @@ def _report(db, doc, detail):
     _check(len(scoped_issues) == len(doc["outcomes"]))
     _check(db.execute("SELECT project,version FROM scope").fetchall() == [(doc["project"], 1)])
     _check(db.execute("SELECT COALESCE(MAX(id),0) FROM increments").fetchone()[0] == doc["through"])
-    _counter_index(db)
     aliases = defaultdict(dict)
 
     def alias(prefix, value):
@@ -182,11 +180,8 @@ def _report(db, doc, detail):
 
     entries = defaultdict(list)
     totals = {"accepted": 0, "pending": 0, "unassigned": 0, "unmapped": 0}
-    for issue, aid, stage, model, amount, parts, origin in db.execute(
-        """SELECT issue,attempt,stage,model,quantity,components,json_extract(sample,'$.origin')
-        FROM increments LEFT JOIN tips USING(stream) ORDER BY increments.id"""
-    ):
-        _check(origin in ("local", "receipt", "hub", "goal") and _amount(amount))
+    for _, issue, aid, stage, model, amount, parts, _, origin in _checked_increments(db):
+        _check(_amount(amount))
         issue = issue_key(issue)
         if not issue:
             totals["unassigned"] += amount
@@ -194,7 +189,7 @@ def _report(db, doc, detail):
             _check(issue not in scoped_issues)
             totals["unmapped"] += amount
         else:
-            _check(binding[aid] == issue and stage in STAGES)
+            _check(binding[aid] == issue)
             entries[aid].append((stage, model, amount, parts, origin))
     groups = defaultdict(list)
     outcomes = []
