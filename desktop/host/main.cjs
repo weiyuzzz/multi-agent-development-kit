@@ -15,7 +15,8 @@ const {
 const { join, isAbsolute } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { release, homedir } = require('node:os')
-const { lstat, writeFile, readFile } = require('node:fs/promises')
+const { lstat, readFile } = require('node:fs/promises')
+const { saveDiagnostics } = require('./diagnostics.cjs')
 const { diagnostics } = require('./monitor.cjs')
 const { parseLegacySummary, legacyView } = require('./legacy.cjs')
 let book, legacy, glance
@@ -298,10 +299,7 @@ async function diagnose() {
     })
     if (result.canceled || !result.filePath) return 'cancel'
     const data = diagnostics(snapshot, app.getVersion(), process.platform, screen.getAllDisplays())
-    await writeFile(result.filePath, JSON.stringify(data, null, 2) + '\n', {
-        flag: 'wx',
-        mode: 0o600,
-    })
+    await saveDiagnostics(result.filePath, data)
     return 'saved'
 }
 async function readLegacy() {
