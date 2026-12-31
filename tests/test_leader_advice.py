@@ -88,7 +88,7 @@ def evidence(managed, monkeypatch):
             )
         )
     rows = host._workers(cfg, agents, events, args)
-    packet, state = host._select(adapter, cfg, agents, events, args, rows=rows)
+    packet, state = host._match(cfg, agents, events, rows, host._latest(events), [])
     return (cfg, agents, events, rev, rows, packet, state, [], data, now)
 
 
@@ -365,3 +365,78 @@ def test_parallel_alias_must_also_be_a_visible_alternative(evidence):
     assert pair[0]["worker"] in {o["worker"] for o in result["alternatives"]}
     assert pair[1]["worker"] == "worker-installation"
     assert result["expires"] == evidence[-1] + 10
+
+
+@pytest.mark.parametrize("change", ["pause", "quota", "offline", "plan", "model", "one_worker"])
+def test_advice_uses_local_inputs_after_remote_reads(managed, evidence, monkeypatch, change):
+    adapter, args = managed
+    head = host._head
+    original = evidence[5]["preferred_worker_agent_id"]
+    reads = 0
+
+    def read_head(client):
+        nonlocal reads
+        reads += 1
+        revision = head(client)
+        if reads == 3:  # Last remote check, after the pinned snapshot.
+            if change in ("pause", "model"):
+                data = read_evidence(args.compare_advice)
+                if change == "model":
+                    data["models"].clear()
+                else:
+                    for pool in data["pools"].values():
+                        pool["scope"] = "paused"
+                args.compare_advice.write_text(json.dumps(data))
+            elif change == "quota":
+                for path in args.quota_snapshot.glob("*.json"):
+                    row = json.loads(path.read_text())
+                    row.update(
+                        remaining_percent=5, observed_at=stamp(evidence[-1] - 4), hint="pause"
+                    )
+                    write_quota_summaries(args.quota_snapshot, [row])
+            elif change in ("offline", "one_worker"):
+                for agent in evidence[1]["agents"]:
+                    if change == "one_worker" and agent["agent_id"] != original:
+                        continue
+                    path = report_path(
+                        args.heartbeat_dir, evidence[0]["project_id"], agent["agent_id"]
+                    )
+                    path.unlink()
+            else:
+                path = args.planning / "REQUIREMENTS.md"
+                path.write_text(path.read_text().replace("- [ ] **AC-0**", "- [x] **AC-0**"))
+        return revision
+
+    monkeypatch.setattr(host, "_head", read_head)
+    result = host.cycle(adapter, LEADER, args)
+    assert reads == 3
+    assert not result["published"] and not result["execution_authorized"]
+    assert head(adapter) == evidence[3] and not args.state_dir.exists()
+    if change == "one_worker":
+        assert result["status"] == "compare"
+        assert len(result["alternatives"]) == 1
+        choice = result["alternatives"][0]
+        assert choice["plan_choice"] and choice["worker"] != original
+        assert not result["independent_outcomes"]
+        return
+    assert result["status"] == "wait"
+    assert not result["alternatives"] and not result["independent_outcomes"]
+    if change == "plan":
+        assert result["reason"] == "reconcile_gsd"
+    else:
+        expected = {
+            "model": "model_unverified",
+            "pause": "account_paused",
+            "quota": "low_quota",
+            "offline": "heartbeat_unverified",
+        }
+        assert result["excluded"]["worker-a"] == expected[change]
+
+
+def test_advice_clock_rollback_invalidates_result(managed, evidence, monkeypatch):
+    adapter, args = managed
+    clock = iter([evidence[-1], evidence[-1] - 60])
+    monkeypatch.setattr(host, "time", SimpleNamespace(time=lambda: next(clock)))
+    result = host.cycle(adapter, LEADER, args)
+    assert result["status"] == "wait" and result["reason"] == "refresh_evidence"
+    assert not result["alternatives"] and not result["independent_outcomes"]

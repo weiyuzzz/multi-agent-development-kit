@@ -114,14 +114,12 @@ def _latest(events):
     return {e["payload"]["issue_ref"]: e for e in events if e["event_type"] == "assignment.created"}
 
 
-def _select(adapter, config, registry, events, args, *, rows=None):
+def _pending(adapter, config, events, args, latest):
     """Recover incomplete writes before selecting new work. No local cursor is authoritative."""
     policies = config["policies"]
     spec = policies["lifecycle"]
-    state = project_state(policies)
     if policies["dispatch"]["paused"] or policies["outcome_control"]["reviewing"]:
-        return None, {"status": "paused_or_reviewing"}
-    latest = _latest(events)
+        return None, {"status": "paused_or_reviewing"}, []
     pending, stopping, transfers = [], [], []
     closed = decisions._closed(events, config["leader"]["agent_id"])
     transitioned = {
@@ -156,13 +154,17 @@ def _select(adapter, config, registry, events, args, *, rows=None):
             )
             if check["equivalent_comment_ids"]:
                 continue
-        return packet, {"status": "repair_publication"}
+        return packet, {"status": "repair_publication"}, []
     if pending:
-        return None, {"status": "awaiting_review", "assignments": pending}
+        return None, {"status": "awaiting_review", "assignments": pending}, []
     if stopping:
-        return None, {"status": "awaiting_stop_confirmation", "assignments": stopping}
-    if rows is None:
-        rows = _workers(config, registry, events, args)
+        return None, {"status": "awaiting_stop_confirmation", "assignments": stopping}, []
+    return None, None, transfers
+
+
+def _match(config, registry, events, rows, latest, transfers):
+    """Match one local capacity snapshot without any remote reads."""
+    spec = config["policies"]["lifecycle"]
     # Unmanaged tasks must not consume matching capacity.
     from copy import deepcopy
 
@@ -180,6 +182,7 @@ def _select(adapter, config, registry, events, args, *, rows=None):
         return packet_for(config, issue, row["worker"], previous), {"status": "dispatch"}
     if transfers:
         return None, {"status": "awaiting_transfer", "assignments": transfers}
+    state = project_state(config["policies"])
     return None, {"status": "idle", "reasons": {k: v["reason"] for k, v in state["items"].items()}}
 
 
@@ -228,23 +231,31 @@ def cycle(adapter, credential, args):
         # Detect unsupported writeback formats before the first live dispatch.
         _config_file(adapter, revision, config)
     mapping = sync(args.planning, policies, write=args.apply)
+    latest = _latest(events)
+    packet, result, transfers = _pending(adapter, config, events, args, latest)
     if advice is not None:
         from .leader_advice import compare, read_evidence
 
-        evidence = read_evidence(advice)
-        rows = _workers(config, registry, events, args)
-        packet, state = _select(adapter, config, registry, events, args, rows=rows)
+        # Remote packet and comment checks can outlast local capacity evidence.
+        # Finish them before sampling the inputs shared by matching and ranking.
         require(_head(adapter) == revision, "project moved during comparison")
+        mapping = sync(args.planning, policies)
+        evidence = read_evidence(advice)
+    if result is None or advice is not None:
+        rows = _workers(config, registry, events, args)
+    if result is None:
+        packet, result = _match(config, registry, events, rows, latest, transfers)
+    if advice is not None:
+        observed = time.time()
         result = compare(
-            config, registry, events, revision, rows, packet, state,
-            mapping["disagreement"], evidence, time.time(),
+            config, registry, events, revision, rows, packet, result,
+            mapping["disagreement"], evidence, observed,
         )
-        if result["status"] == "compare" and time.time() >= result["expires"]:
+        if result["status"] == "compare" and not observed <= time.time() < result["expires"]:
             result.update(
                 status="wait", reason="refresh_evidence", alternatives=[], independent_outcomes=[]
             )
         return result
-    packet, result = _select(adapter, config, registry, events, args)
     result.update(
         revision=revision,
         published=False,
