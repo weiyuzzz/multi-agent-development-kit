@@ -1,3 +1,4 @@
+const { collectorPids } = require('./collector-pids.cjs')
 // Windows only. Launch the real collector with no installed CLI in its private profile.
 const assert = require('node:assert/strict')
 const { mkdir, mkdtemp, readFile, writeFile } = require('node:fs/promises')
@@ -93,8 +94,7 @@ async function exerciseProfile(launchArgs, checkDisplay, placeholder) {
         try {
             const page = await client.firstWindow()
             page.setDefaultTimeout(25000)
-            const collectors = () => client.evaluate(({ app }) =>
-                app.getAppMetrics().filter(m => m.name === 'MADK Observer').map(m => m.pid))
+            const collectors = () => collectorPids(client)
             await page.getByText('连接本机 Codex').waitFor()
             assert.deepEqual(await collectors(), [])
             assert.equal(await page.evaluate(async () => (await window.madk.status()).status), 'idle')

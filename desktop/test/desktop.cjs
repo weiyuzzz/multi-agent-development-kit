@@ -1,3 +1,4 @@
+const { collectorPids } = require('./collector-pids.cjs')
 // Default test never selects an account. The opt-in live path uses the caller's CODEX_HOME only.
 const assert = require('node:assert/strict')
 const { mkdtemp, readFile, writeFile } = require('node:fs/promises')
@@ -189,7 +190,7 @@ async function run() {
                 kib: memory.workingSetSize,
             })),
         )
-    const collectors = async () => (await metrics()).filter((m) => m.name === 'MADK Observer')
+    const collectors = () => collectorPids(client)
     try {
         let page = await client.firstWindow()
         if (env.MADK_DESKTOP_NO_TRAY === '1') {
@@ -285,7 +286,7 @@ async function run() {
             await page.getByText('已读取').waitFor()
             const active = await collectors()
             assert.equal(active.length, 1)
-            previous = active[0].pid
+            previous = active[0]
         }
         const before = await page.evaluate(async () => {
             const s = await window.madk.status()
@@ -470,7 +471,7 @@ async function run() {
         if (live) {
             const active = await collectors()
             assert.equal(active.length, 1)
-            assert.equal(active[0].pid, previous)
+            assert.equal(active[0], previous)
             await page.getByText('断开', { exact: true }).click()
             await page.getByText('连接本机 Codex').waitFor()
             for (let i = 0; i < 50 && (await collectors()).length; i++)

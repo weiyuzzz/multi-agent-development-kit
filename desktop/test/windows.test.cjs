@@ -297,3 +297,47 @@ test('legacy summary tests the actual instant, including offsets and fractional 
     assert.equal(view(item, t + 60_000).remaining, null)
     assert.equal(view(view(item, t + 60_000), t).remaining, null)
 })
+test('disconnect all closes only this session in a single atomic save', () => {
+    const storage = memory()
+    let now = t + 10
+    const old = createBook(storage, () => t)
+    const oldId = old.add('prior').id
+    old.observe(oldId, sample())
+    assert.ok(old.bind(oldId, 0, t))
+    const b = createBook(storage, () => now)
+    for (const home of ['one', 'two', 'three']) {
+        const id = b.add(home).id
+        b.observe(id, sample())
+        assert.ok(b.bind(id, 0, t))
+    }
+    b.add('unbound')
+    const saved = storage.save
+    let writes = 0
+    storage.save = function(next) { writes++; saved.call(this, next) }
+    now += 2000
+    b.disconnectAll()
+    assert.equal(writes, 1)
+    assert.deepEqual(storage.value.bindings.map(v => v.until), [null, now, now, now])
+    assert.deepEqual(b.view(), { status: 'idle', instances: [] })
+    b.disconnectAll()
+    b.add('other')
+    b.disconnectAll()
+    assert.equal(writes, 1)
+})
+
+test('failed disconnect save never commits a subset of bindings', () => {
+    const storage = memory()
+    const b = createBook(storage, () => t + 100)
+    for (const home of ['a','b']) {
+        const id = b.add(home).id
+        b.observe(id, sample())
+        assert.ok(b.bind(id, 0, t))
+    }
+    const save = storage.save
+    storage.save = () => { throw Error('disk full') }
+    assert.throws(() => b.disconnectAll(), /disk full/)
+    assert.deepEqual(storage.value.bindings.map(v => v.until), [null, null])
+    storage.save = save
+    b.disconnectAll()
+    assert.deepEqual(storage.value.bindings.map(v => v.until), [t + 100, t + 100])
+})

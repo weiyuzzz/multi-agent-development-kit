@@ -1,3 +1,4 @@
+const { collectorPids } = require('./collector-pids.cjs')
 // Opt-in Windows test. Position hidden windows once, then let the app handle every resize.
 const assert = require('node:assert/strict')
 const { mkdtemp, readFile } = require('node:fs/promises')
@@ -67,7 +68,6 @@ async function check(scale, noTray) {
                 return {
                     area: side.workArea, scale: side.scaleFactor,
                     bounds: windows.map(win => win.getBounds()),
-                    collecting: app.getAppMetrics().some(m => m.name === 'MADK Observer'),
                 }
             })
             let result = await read()
@@ -76,7 +76,7 @@ async function check(scale, noTray) {
                 result = await read()
             }
             assert.equal(result.scale, scale)
-            assert.equal(result.collecting, false)
+            assert.deepEqual(await collectorPids(client), [])
             assert.equal(result.bounds.length, count)
             for (const rect of result.bounds)
                 assert.ok(inside(rect, result.area), JSON.stringify({ mode, result }))

@@ -10,7 +10,6 @@ const {
     nativeTheme,
     screen,
     session,
-    utilityProcess,
 } = require('electron')
 const { join, isAbsolute } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -18,6 +17,7 @@ const { release, homedir } = require('node:os')
 const { lstat, readFile } = require('node:fs/promises')
 const { saveDiagnostics } = require('./diagnostics.cjs')
 const { diagnostics } = require('./monitor.cjs')
+const { startCollector, stopCollector } = require('./collector.cjs')
 const { parseLegacySummary, legacyView } = require('./legacy.cjs')
 let book, legacy, glance
 const { createPanel } = require('./panel.cjs')
@@ -177,20 +177,13 @@ function stop() {
     const previous = book
     book = undefined
     legacy = undefined
-    if (previous) {
-        try {
-            for (const item of previous.view().instances) previous.remove(item.id)
-        } catch {
-            /* An archive failure must never prevent shutdown. */
-        }
-    }
-    if (service) {
-        const old = service
-        service = undefined
-        old.postMessage({ action: 'stop' })
-        const timer = setTimeout(() => old.kill(), 1500)
-        timer.unref()
-        old.once('exit', () => clearTimeout(timer))
+    const old = service
+    service = undefined
+    if (old) stopCollector(old)
+    try {
+        previous?.disconnectAll()
+    } catch {
+        // Retain the previous complete revision if storage fails during disconnect.
     }
     publish({ status: 'idle' })
 }
@@ -226,11 +219,7 @@ async function start(home, canceled) {
         ]) {
             if (process.env[k]) processEnv[k] = process.env[k]
         }
-        const child = utilityProcess.fork(join(__dirname, 'service.cjs'), [], {
-            env: processEnv,
-            serviceName: 'MADK Observer',
-            stdio: 'ignore',
-        })
+        const child = startCollector(processEnv)
         service = child
         child.on('message', ({ generation: id, ...result }) => {
             if (child !== service) return
@@ -242,12 +231,14 @@ async function start(home, canceled) {
                 publish({ status: 'storage' })
             }
         })
-        child.once('exit', () => {
+        function disconnected(exited) {
             if (child !== service) return
-            service = undefined
+            if (exited) service = undefined
             stop()
             publish({ status: 'disconnected' })
-        })
+        }
+        child.on('error', () => disconnected(false))
+        child.once('exit', () => disconnected(true))
     }
     const selection = book.add(home.toLowerCase())
     if (selection.retired) service.postMessage({ action: 'remove', id: selection.retired })
