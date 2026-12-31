@@ -57,6 +57,25 @@ def test_release_prep_does_not_claim_release() -> None:
     assert "开放 PR、本地分支和计划中的扩展" in text
 
 
+def test_release_documents_share_the_freeze_record() -> None:
+    # Match the named record even if other #30 comments precede it.
+    record = re.compile(
+        r"\[#30 冻结记录\]\(https://github\.com/weiyuzzz/"
+        r"multi-agent-development-kit/issues/30#issuecomment-(\d+)\)"
+    )
+    prep = _text()
+    sha = re.search(r"\[`([0-9a-f]{40})`\]\(https://github\.com/[^)]+/commit/\1\)", prep)
+    assert sha is not None
+    reference = record.search(prep)
+    assert reference is not None
+    for name in ("RELEASE-PREP.md", "V1-RELEASE-CHECKLIST.md", "V1-RELEASE-NOTES.md"):
+        text = (DOC.parent / name).read_text(encoding="utf-8")
+        assert "尚未冻结" not in text, name
+        assert record.findall(text) == [reference[1]], name
+        if name == "V1-RELEASE-CHECKLIST.md":
+            assert sha[1] in text
+
+
 def test_release_prep_names_key_limitations() -> None:
     text = _text()
     for phrase in (

@@ -1,7 +1,8 @@
 # MADK 发版准备清单与已知限制
 
 **未发布，不打标签。** 正在准备 `v1.0.0-rc.1`。起点为 [#480 合并后的主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/185929c596b3f86bf5b25e831199c70bb4704441)。
-评审合入后在 [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30) 单独记录冻结的完整 SHA。当前尚未冻结。
+[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)将 [`60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a`](https://github.com/weiyuzzz/multi-agent-development-kit/commit/60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a) 指定为 #265 与 #30 的共同验收基线。
+[完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560) 与[现场证据](V1-RELEASE-CHECKLIST.md#当前复核范围)只适用于该提交。后续合并即使只改文档，也不能沿用原 SHA 的放行结论。
 本文不构成发版批准。正式发布仍须所有者对候选提交明确确认。历史证据基线见
 [V1 合并后证据回读](V1-EVIDENCE-02.md)，原始验收口径见
 [V1 发版验收清单](V1-RELEASE-CHECKLIST.md)，对外措辞草稿见
@@ -99,8 +100,8 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 7. **Broker 与 Registry 未作托管服务验收。** 离线签名与重放测试通过
    不等于生产授权；真实多项目连续同步、过期告警、全项目暂停审计
    仍缺证据。
-8. **Windows 真实远端恢复未验。** 现有为合成数据重建与本机测试；
-   真实断网期间事件区间、重启前后游标、重复数与最终报告对照待补。
+8. **Windows 真实远端恢复未验收完毕。** [进程级断网复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)已核对已有事件的补读和重启去重。
+   仍须对照真实断网期间新增的事件区间、重启前后游标、重复数与最终报告。
 9. **跨仓/跨组织 Sub-issue 写入无证明。** 仅同仓协作者写入实测。
 10. **并发恰好一次不保证。** GitHub 写入跨资源非原子；并发评论与
     部分写入后须先对账再重试，不补写历史、不凭合并状态释放租约。

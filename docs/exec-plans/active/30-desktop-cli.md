@@ -23,3 +23,9 @@
 - 核对安装指南、拒绝非法参数且不留下半成品、旧项目兼容性、Worker 的原有启动检查。
 - 统一 Python、桌面应用、锁文件和发布材料。核对源码包、wheel、空环境安装和桌面构建。
 - 评审和合入后由 #30 记录冻结 SHA。#265 人工演练、完整发布矩阵、安全签核及发布均留待后续。
+
+## RC1 冻结后的证据核对
+
+- [#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)和同版完整 CI 已回读。三份发布文档引用同一记录，保持暂缓发布。
+- [#265 停工核验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263512869)已完成，原租约仍在。显式释放、常驻核验、新设备登记、安全签核和范围裁决单独跟踪。
+- 本次文档提交不改变冻结版本。若要并入后续候选，按新 SHA 重跑放行检查。
