@@ -17,7 +17,7 @@
 | 24 Broker | [签发及拒绝测试](../tests/token_broker/test_server.py) · [信任边界](decisions/ADR-0010-token-broker.md) · [未决事项](https://github.com/weiyuzzz/multi-agent-development-kit/issues/24#issuecomment-7681566350) | 本机含签名共 55 项通过。无授权安装，不能确认真实缩权响应。清单可信来源、轮换、跨进程撤销与持久审计待安全评审。 |
 | 25 登记同步 | [#164](https://github.com/weiyuzzz/multi-agent-development-kit/pull/164) 已纳入本基线。[本地登记](../tests/test_global_registry.py) · [组合复验](#replay) | 登记、同步、引擎各有证据。仍缺真实多项目源到全局登记的持续同步、超时告警及暂停操作审计。 |
 | 26 Windows | [Windows 回执](https://github.com/weiyuzzz/multi-agent-development-kit/issues/26#issuecomment-7680991283) 显示删除第 0 代后重建第 1 代，游标 3，报告一致。[本地进程测试](../tests/sync_host/test_process.py#L119-L163) | [#156](https://github.com/weiyuzzz/multi-agent-development-kit/pull/156) 在基线外。此机为 Linux，缺候选 Windows 宿主断网期间真实增量、重启追赶与去重回读。 |
-| 27 Web | [访问隔离与撤权](../tests/web_access/test_web_access_policy.py) · [#165 回执](https://github.com/weiyuzzz/multi-agent-development-kit/issues/27#issuecomment-7681763376) | 基线外的 #165 也仅为回环只读。缺独立登录、管理员专属成员和 Leader 变更及可追溯撤权。 |
+| 27 Web | [访问隔离与撤权](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/tests/web_access/test_web_access_policy.py) · [#165 回执](https://github.com/weiyuzzz/multi-agent-development-kit/issues/27#issuecomment-7681763376) | 基线外的 #165 也仅为回环只读。缺独立登录、管理员专属成员和 Leader 变更及可追溯撤权。 |
 | 28 总览 | [#166 三档截图与 HTTP 实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/28#issuecomment-7681747100) · [视图测试](https://github.com/weiyuzzz/multi-agent-development-kit/blob/555f4356a06cfad8c2e899d2496f7e5fbf57625f/tests/overview/test_browser.py) | 基线外。合成快照只证明界面行为，需接入 #27 真实授权并回读管理操作。 |
 | 29 Skills | [Mac 与云端记录](SKILL-PLATFORM-VALIDATION.md) · [Leader 裁决](https://github.com/weiyuzzz/multi-agent-development-kit/issues/29#issuecomment-7681518125) | 两种环境均为 Codex。需所有者接受环境口径或第二产品用相同候选版本复测。 |
 | 30 放行 | [构建与复验](#checks) · [发布说明草稿](https://github.com/weiyuzzz/multi-agent-development-kit/blob/f2034db08239b8f45d5cc24e43b6f493b6beba16/docs/V1-RELEASE-NOTES.md) | 缺同版端到端与安全签核、最终文档及所有者批准。保留 V2 自动化和 V3 调度边界，不打标签。 |
@@ -62,7 +62,7 @@ PR 的 head 与报告 checkpoint 均为
 | 12 | [返工不抢占](../tests/test_protocol_engine.py#L335-L349) | 服务端返工前后队列、派单和租约不变证据 |
 | 13 | [实跑命令和结果](#checks) | 候选版真实演练的测试报告 |
 | 14 | [来源和隔离](../tests/registry_sync/test_sync.py#L67-L107) · [零值和未知](../tests/registry_sync/test_sync.py#L134-L151) | 真实观测的来源、单位、置信度、观测及接收时间 |
-| 15 | [跨项目拒绝](../tests/web_access/test_web_access_policy.py#L74-L130) | 真实双项目越权读写拒绝、日志脱敏和管理员审计 |
+| 15 | [跨项目拒绝](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/tests/web_access/test_web_access_policy.py#L74-L130) | 真实双项目越权读写拒绝、日志脱敏和管理员审计 |
 
 ## Checks
 

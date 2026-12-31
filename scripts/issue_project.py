@@ -19,7 +19,7 @@ STAGES = dict(
 VIEWS = {
     "总览": ("BOARD", ""),
     "V1 发布": ("TABLE", 'milestone:"V1.0 — Supervised Release"'),
-    "Web 工作台": ("BOARD", 'label:"area:web"'),
+    "桌面工作台": ("BOARD", 'label:"area:desktop"'),
     "Worker 运维": ("TABLE", 'label:"type:ops"'),
     "等待处理": (
         "TABLE",

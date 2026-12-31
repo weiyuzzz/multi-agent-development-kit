@@ -86,8 +86,6 @@ jobs:
       - name: Check archive recovery on a full temporary filesystem
         if: matrix.headless && runner.os == 'Linux'
         run: bash desktop/test/archive-full.sh
-      - if: matrix.suite == 'browser'
-        uses: ./.github/actions/workbench
       - if: matrix.suite == 'desktop'
         uses: ./.github/actions/desktop
 

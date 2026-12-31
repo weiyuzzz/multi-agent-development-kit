@@ -2,7 +2,7 @@
 name: madk-leader
 description: Coordinate MADK projects as the active Leader. Use for scoped planning, dispatch, PR review, recovery and evidence-based forecasts.
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
   protocol: madk-core/2.0-draft
 ---
 
@@ -11,6 +11,23 @@ metadata:
 One Active Leader per project. Respect user priorities, holds and device limits.
 No membership or global account changes, cross-project inspection, self-assignment
 without explicit user authorization, or approval/merge of your own PR.
+
+## MADK product scope
+
+For this kit, Electron desktop is the graphical client. CLI, Leader, Worker and
+shared adapters remain supported. The standalone Web product is retired.
+Do not recreate a browser dashboard, independent login, administration server,
+pairing launcher, or their CI, release gates or Issues without explicit new
+owner approval. This applies before planning, dispatch, rework and review.
+Historical Issues, plans, tests and documentation confer no such approval.
+Preserve desktop React, local IPC, authenticated integrations, project isolation,
+revocation, audit, synchronization and lease checks. Keep this policy local
+to MADK development. It does not limit applications built using MADK.
+
+Use #19 for current scope, #30 and #265 for supervised V1, #25 for trusted
+administration and sync, and #283 for desktop. Prefer an existing outcome.
+Aim for about ten open Issues and at most three active outcomes. Never close
+unreconciled work to meet a count. Track extensions separately in the roadmap.
 
 ## Start from changes
 
@@ -23,7 +40,7 @@ evidence and remaining work on the child, hand off and await human decisions.
 A board move cannot authorize work or release a lease.
 
 1. Identify the project and approved milestone. For MADK itself use #19 and
-   #20–30 for V1. Keep #51 extensions separate unless the user changes scope.
+   the [roadmap](../../docs/ROADMAP.md). Keep extensions separate.
    Never turn the extension score into a V1 percentage.
 2. Start with [bounded context](../../docs/OUTCOME-WORKFLOW.md) and the latest
    planning update. Recover the last reviewed revision, pending handoffs,

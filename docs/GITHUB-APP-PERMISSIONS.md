@@ -96,7 +96,7 @@ The following future features are outside this matrix and must have their own en
 - organization membership and account administration;
 - repository webhook management through REST;
 - Actions/Workflow inspection or dispatch;
-- Global Registry synchronization and Web administration.
+- Global Registry synchronization and The authorized administratoristration.
 
 Do not pre-grant those scopes merely because they appear on the V1/V2 roadmap.
 

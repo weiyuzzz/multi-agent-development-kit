@@ -18,7 +18,7 @@ The adapter currently supports:
 - verifying that a reported handoff checkpoint commit exists in the assigned delivery repository and is equal to or an ancestor of the Assignment Packet's branch head;
 - publishing Handoff Reports to the corresponding Issue conversation.
 
-It does not implement native Sub-issue relationship writes, a hosted GitHub App installation flow or token broker, OAuth, webhooks, a Web dashboard, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up. Live disposable-repository validation of the current permission matrix and multi-Agent workflow is still pending.
+It does not implement native Sub-issue relationship writes, a hosted GitHub App installation flow or token broker, OAuth, webhooks, global account synchronization, quota collection, PR review/merge decisions, or remote Session wake-up. Live disposable-repository validation of the current permission matrix and multi-Agent workflow is still pending.
 
 ## 2. Repository setup
 
@@ -39,7 +39,7 @@ Write operations require two independent credentials:
 1. **GitHub token** in `GITHUB_TOKEN`. The manual CLI calls `GET /user` and binds a user-bound token to the immutable numeric GitHub user ID. The manual CLI supports user-bound tokens (for example, fine-grained PATs and OAuth/user-to-server tokens). It does not try `GET /installation`: GitHub's authenticated-App installation lookup endpoints require an App JWT and cannot identify an installation from an installation access token.
 2. **Per-Agent MADK credential** in `MADK_AGENT_CREDENTIAL`. This random secret distinguishes MADK Agents even when multiple Codex/other platform accounts use the same GitHub user. Only its SHA-256 digest is stored in the project registry.
 
-The project-scoped membership/identity registry lives at `.madk/agents.yml` (or `.yaml` / `.json`). It is Web/admin-owned membership state; Leaders and Workers must not edit membership or credential digests themselves.
+The project-scoped membership/identity registry lives at `.madk/agents.yml` (or `.yaml` / `.json`). It is administrator-owned membership state; Leaders and Workers must not edit membership or credential digests themselves.
 
 Example structure (use real values supplied by your administrator):
 
@@ -66,7 +66,7 @@ Generate a one-time Agent secret:
 madk github generate-agent-credential --agent-id codex-worker-a
 ~~~
 
-The command prints `credential` and `credential_sha256`. Give the raw `credential` only to that Agent through its local secret/environment manager. Give the digest to the Web administrator to put in `.madk/agents.yml`. Never commit, comment, log, or share the raw credential. If it is exposed, rotate it by generating a new secret and replacing the digest.
+The command prints `credential` and `credential_sha256`. Give the raw `credential` only to that Agent through its local secret/environment manager. Give the digest to the authorized administrator to put in `.madk/agents.yml`. Never commit, comment, log, or share the raw credential. If it is exposed, rotate it by generating a new secret and replacing the digest.
 
 Set credentials in the Agent's private environment (PowerShell):
 

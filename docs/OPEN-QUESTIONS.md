@@ -16,7 +16,6 @@ Use the [release checklist](RELEASE-PREP.md) for supervised V1 and the [roadmap]
 | Topic | Available evidence | Open decision or validation |
 | --- | --- | --- |
 | GitHub App | The [broker](token-broker/README.md) has offline tests. | Verify the [permission matrix](GITHUB-APP-PERMISSIONS.md), repository narrowing and rejection of identity overrides on approved disposable repositories. Check installation-token authorization and cross-owner add, remove and reparent behavior separately. |
-| Web authentication | [OIDC pilot](web-access/ADR-001-independent-login.md) behind private HTTPS | Obtain owner approval for the production issuer, MFA, recovery and deployment. Verify role isolation and revocation with real organization roles. |
 | Global usage index | [Registry Sync](registry-sync/README.md) supports backfill, foreground polling and freshness checks against the highest observed revision. Project repositories own lease history. | Decide how to schedule hosted reconciliation. Verify stale-index alerts, recovery and suspension across all participating projects. |
 | Windows deployment | The [local synchronization host](sync-host/README.md) can run as a local process. | Decide how to run and upgrade a hosted instance. Compare a Windows service, a scheduled task and local packaging. |
 

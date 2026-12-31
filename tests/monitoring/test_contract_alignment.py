@@ -1,5 +1,4 @@
-"""Contract alignment between monitoring v1 (#56), web read API (#27)
-and the real-data dashboard snapshot (#176).
+"""Contract alignment for monitoring, read access and overview projections.
 
 These tests pin the shared surface so the three layers cannot drift:
 resource names, response envelope, error codes and ID field names.
@@ -66,7 +65,7 @@ def test_empty_project_returns_zero_counts_and_empty_lists():
         assert result["data"] == []
 
 
-def test_id_field_names_match_web_layers():
+def test_id_field_names_match_read_layers():
     workers = _query("workers")["data"]
     assert workers and all("agent_id" in row for row in workers)
     assignments = _query("assignments")["data"]

@@ -51,5 +51,5 @@ python "$env:TEMP\triage-$PID.py"
 和退出码 2，不触碰已有缓存。
 
 ```powershell
-python -m pytest -q tests/worker_triage tests/local_launcher/test_windows_review_r11.py
+python -m pytest -q tests/worker_triage
 ```

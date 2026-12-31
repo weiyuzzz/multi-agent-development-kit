@@ -6,7 +6,7 @@ import jsonschema
 import pytest
 
 from madk_core.review_inbox import matrix
-from madk_core.web_read_api.reviews import _validate_row
+from madk_core.review_watch.reviews import _validate_row
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,24 +19,24 @@ ROOT = Path(__file__).resolve().parents[2]
         (["CONTRIBUTING.md"], "docs"),
         (["CHANGELOG.md", "tests/test_install_guide.py"], "dev-python"),
         (["CONTRIBUTING.md", "tests/test_events.py"], "dev-python"),
-        (["CHANGELOG.md", "web/ReviewView.tsx"], "web"),
+        (["CHANGELOG.md", "web/ReviewView.tsx"], "dev-desktop"),
         (["CONTRIBUTING.md", "desktop/host/panel.cjs"], "dev-desktop"),
-        (["CHANGELOG.md", "other/CHANGELOG.md"], "dev-all"),
-        (["CONTRIBUTING.md", "unknown.md"], "dev-all"),
-        (["CHANGELOG.md", "src/madk_core/review_inbox/matrix.py"], "dev-all"),
-        (["docs/intake-bridge/demo.py"], "dev-all"),
+        (["CHANGELOG.md", "other/CHANGELOG.md"], "dev-desktop"),
+        (["CONTRIBUTING.md", "unknown.md"], "dev-desktop"),
+        (["CHANGELOG.md", "src/madk_core/review_inbox/matrix.py"], "dev-desktop"),
+        (["docs/intake-bridge/demo.py"], "dev-desktop"),
         (["scripts/demo.ps1"], "dev-python"),
-        (["README.md", "web/ReviewView.tsx"], "web"),
+        (["README.md", "web/ReviewView.tsx"], "dev-desktop"),
         (["tests/test_events.py"], "dev-python"),
-        (["src/madk_core/web_access/control.py"], "dev-python-web"),
+        (["src/madk_core/read_access/control.py"], "dev-python"),
         (["src/madk_core/worker_host/process.py"], "dev-python"),
         (["desktop/host/panel.cjs"], "dev-desktop"),
-        (["tests/test_paths.py", "web/login/src/index.ts"], "dev-python-web"),
-        (["schemas/desktop-observations.schema.json"], "dev-all"),
-        ([".github/actions/desktop/action.yml"], "dev-all"),
-        (["pyproject.toml"], "dev-all"),
-        (["unclassified"], "dev-all"),
-        ([], "dev-all"),
+        (["tests/test_paths.py", "web/login/src/index.ts"], "dev-desktop"),
+        (["schemas/desktop-observations.schema.json"], "dev-desktop"),
+        ([".github/actions/desktop/action.yml"], "dev-desktop"),
+        (["pyproject.toml"], "dev-desktop"),
+        (["unclassified"], "dev-desktop"),
+        ([], "dev-desktop"),
     ],
 )
 def test_scope(paths, choice, monkeypatch):
@@ -45,14 +45,15 @@ def test_scope(paths, choice, monkeypatch):
     assert actual == choice
     jobs = matrix.jobs_for(actual)
     python = [j["name"] for j in jobs if j["suite"] == "python"]
-    assert python == ([] if choice in {"docs", "web"} else ["test (ubuntu-latest, 3.12)"])
+    assert python == ([] if choice == "docs" else ["test (ubuntu-latest, 3.12)"])
 
 
 SHA = "a" * 40
 
 
 def test_full():
-    assert matrix.select("workflow_dispatch", suite="full", sha=SHA, expected_sha=SHA) == "full"
+    assert matrix.select("workflow_dispatch", suite="full", sha=SHA, expected_sha=SHA) == "release"
+    assert matrix.PROFILES["release"] == (*matrix.LEGACY, "desktop")
     assert matrix.PROFILES["full"] == (*matrix.LEGACY, "browser", "desktop")
     assert len(matrix.PROFILES["full"]) == 8
     assert [name for name in matrix.PROFILES["full"] if "macos" in name] == [
@@ -67,7 +68,7 @@ def test_rename_deletion_and_spaces(monkeypatch):
         return b"docs/one two.md\0desktop/old.cjs\0web/new.ts\0"
 
     monkeypatch.setattr(subprocess, "check_output", diff)
-    assert matrix.profile(matrix.changed_files()) == "dev-all"
+    assert matrix.profile(matrix.changed_files()) == "dev-desktop"
 
 
 @pytest.mark.parametrize("choice", matrix.PROFILES)
@@ -136,7 +137,9 @@ def test_workflow_contract():
     assert disk["if"] == "matrix.headless && runner.os == 'Linux'"
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["fetch-depth"] == "${{ " + disk["if"] + " && 2 || 1 }}"
-    for name in ("desktop", "workbench"):
+    assert not (directory / "actions/workbench").exists()
+    assert "browser" not in str(steps)
+    for name in ("desktop",):
         assert not (directory / f"workflows/{name}.yml").exists()
         action = yaml.load(
             (directory / f"actions/{name}/action.yml").read_text(encoding="utf8"),

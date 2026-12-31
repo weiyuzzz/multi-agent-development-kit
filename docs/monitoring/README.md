@@ -143,19 +143,16 @@ An observation before its heartbeat cannot establish liveness.
 
 The nested Host fields describe the last collection. A cached
 `execution_state=running` can coexist with current `availability=unknown`.
-A fresh poll only affects Web readers once the collector replaces their
+A fresh poll only affects readers once the collector replaces their
 snapshot. Host timing never changes the separate non-Host five-minute rule.
 
 Run from the repository root with development dependencies installed.
 
 ~~~sh
 python examples/worker-host/demo.py --heartbeat-samples | python docs/monitoring/check_host_demo.py
-python -m pytest -q tests/test_worker_host.py tests/monitoring tests/web_read_api tests/intake_bridge
+python -m pytest -q tests/test_worker_host.py tests/monitoring tests/read_access tests/intake_bridge
 ~~~
 
 The checker validates the six #52 samples and cached ages 10, 11, 299
 and 300 seconds. Tests also pass the samples through authorized ReadAPI
-queries and the #56 response schema. Loopback HTTP tests supply a synthetic
-Host row to both `/v1/projects/alpha/workers` and its `agents` alias. They use
-a controlled clock, including a 2.5-second custom deadline. No live Worker,
-collector, deployment or lease update is involved.
+queries and the #56 response schema.

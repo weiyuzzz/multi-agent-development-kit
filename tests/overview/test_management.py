@@ -1,8 +1,7 @@
 import base64
 import json
-from contextlib import closing, nullcontext
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +12,6 @@ from madk_core.codex_session.control import TurnControl, endpoint
 from madk_core.global_registry import GlobalRegistry
 from madk_core.overview import management
 from madk_core.session_control import Target
-from madk_core.web_read_api import serve
 
 REV = "a" * 40
 NEXT = "b" * 40
@@ -200,40 +198,6 @@ def test_quota_visible_without_account_identity(ops, registered):
     assert result["workers"][0]["quota"]["hint"] == "pause"
     assert result["workers"][0]["quota_remaining_percent"] == 0
     assert not ops.client.writes
-
-
-def test_proposal_loopback_requires_workbench_and_origin(ops, monkeypatch, tmp_path):
-    monkeypatch.setattr("madk_core.web_read_api.load_build", lambda _: {"/": ("text/html", b"")})
-    source = SimpleNamespace(management=ops, previous=SNAP, failed=False)
-    with serve(
-        cache_dir=tmp_path, web_dist=tmp_path, browser_session=True, project_source=source
-    ) as demo:
-
-        def submit(key, site="same-origin"):
-            with closing(HTTPConnection("127.0.0.1", demo.port, timeout=5)) as conn:
-                conn.request(
-                    "POST",
-                    "/v1/workbench/proposals",
-                    json.dumps(PAUSE),
-                    {
-                        "Origin": f"http://127.0.0.1:{demo.port}",
-                        "Sec-Fetch-Site": site,
-                        "X-MADK-Session": key,
-                        "Content-Type": "application/json",
-                    },
-                )
-                return conn.getresponse().status
-
-        for scope in ({}, {"reviews": True}, {"workbench": True}):
-            assert demo.pairing.begin()
-            req = demo.pairing.request()
-            assert demo.pairing.confirm(req["code"], **scope)
-            key = req["handle"]
-            assert submit(key, "cross-site") == 400
-            assert submit(key) == (202 if scope.get("workbench") else 403)
-        demo.pairing.revoke()
-        assert not ops.apply(lambda _: True)
-        assert not ops.client.writes
 
 
 class LiveTurn:

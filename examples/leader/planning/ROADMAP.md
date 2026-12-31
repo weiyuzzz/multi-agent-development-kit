@@ -8,7 +8,7 @@
 **Success Criteria**:
 1. No overlapping recommendations, new work fails closed on missing authority.
 2. Evidence changes recompute status, drift and resume action.
-3. GSD, Goals and Web reflect the same facts without granting permission.
+3. GSD, Goals and CLI reflect the same facts without granting permission.
 
 **Plans**: 1 plan
 - [x] 01-01-PLAN.md — end-to-end supervised leader decisions

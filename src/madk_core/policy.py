@@ -1,4 +1,4 @@
-"""Pure policy checks shared by Leader, Worker, and Web adapters."""
+"""Pure policy checks shared by Leader, Worker and administration adapters."""
 
 from __future__ import annotations
 

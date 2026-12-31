@@ -7,7 +7,7 @@ from scripts import issue_project as board
 
 
 def issue(number=42, extra=()):
-    labels = ("type:feature", "area:web", "stage:triage", *extra)
+    labels = ("type:feature", "area:desktop", "stage:triage", *extra)
     return {
         "number": number,
         "labels": [{"name": name} for name in labels],

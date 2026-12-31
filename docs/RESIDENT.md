@@ -62,7 +62,7 @@ launchctl print "gui/$(id -u)/org.madk.leader"
 
 使用可信、仅两台设备可读写的独立同步子目录。消息有签名，**没有加密**。仅用于已获授权共享的示例仓库。同步内容包括目标、测试、文件名、进程状态和待审新增 Python 源码。禁止用于含凭据、敏感代码或不可信测试的项目。模型生成的代码和任务文字一律作为数据阅读。DELIVER 后测试在宿主运行，签名前须读完文件。此功能不接受远程命令、恢复、释放或合并请求。
 
-两端安装同一固定版本的 `.[device,web-login]`，使用 python 3.11+ 和已登记身份。Windows 保留原有仅认领的 resident 服务。两端在各自私有目录执行一次以下命令。Windows STATE 必须为原 Worker 状态目录，Mac STATE 使用独立私有目录。STATE 和它的上级私有存储不得同步，Windows 需预先核验当前用户专用 ACL。仅通过可信独立渠道核对并固定对端输出的 64 位十六进制公钥。
+两端安装同一固定版本的 `.[device,broker]`，使用 python 3.11+ 和已登记身份。Windows 保留原有仅认领的 resident 服务。两端在各自私有目录执行一次以下命令。Windows STATE 必须为原 Worker 状态目录，Mac STATE 使用独立私有目录。STATE 和它的上级私有存储不得同步，Windows 需预先核验当前用户专用 ACL。仅通过可信独立渠道核对并固定对端输出的 64 位十六进制公钥。
 
 ```sh
 python -I -m madk_core.worker_host.paired key --state-dir STATE

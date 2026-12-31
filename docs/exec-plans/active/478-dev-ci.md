@@ -1,5 +1,7 @@
 # [#478](https://github.com/weiyuzzz/multi-agent-development-kit/issues/478) 日常验证与发布核验
 
+历史交付已关闭。下列范围由 [#30 桌面与 CLI 计划](30-desktop-cli.md) 和[当前 CI](../../CI.zh-CN.md)取代，不再作为派单依据。
+
 父项 #51。按所有者选择的 B 方案调整本仓，保留 #475 的串行重测、计时、小批评审和合入核对。其他功能暂停，不改项目授权或租约。
 
 - 日常在本机跑改动相关专项，保留 Packet 明定命令。PR 用 Ubuntu 3.12、浏览器和 Windows 桌面的必要组合。新旧报告按独立名称校验。

@@ -1,6 +1,6 @@
 # MADK Architecture
 
-For the current local React workbench and its data flows, see the [illustrated guide in Chinese](ARCHITECTURE.zh-CN.md). The deployment design below includes longer-term goals.
+For the desktop and CLI and its data flows, see the [illustrated guide in Chinese](ARCHITECTURE.zh-CN.md). The deployment design below includes longer-term goals.
 
 ## 1. System boundaries
 
@@ -10,7 +10,7 @@ MADK consists of five cooperating parts:
 2. **Global Registry repository** — private, account-level identity, lifecycle, quota observations, and audit history.
 3. **Project MADK Repository** — one per project; stores project configuration, memberships, assignments, execution leases, ownership events, handoffs, and project-level quota snapshots.
 4. **Business repositories** — one or more per project; continue to own native GitHub Issues, Sub-issues, branches, commits, and pull requests.
-5. **Windows Web service** — future global administrator interface, read model/cache, synchronization worker, and account management UI. Remote access is through the user's Tailscale network plus a separate Web login.
+5. **Desktop and CLI** — local Electron observation, authorized project reads and supervised execution. Shared adapters enforce scope and produce rebuildable projections.
 
 ## 2. Authority map
 
@@ -18,16 +18,16 @@ MADK consists of five cooperating parts:
 |---|---|
 | Global account identity and lifecycle | Global Registry repository |
 | Latest accepted quota observation and history | Global Registry repository |
-| Project membership and Leader configuration | Project MADK Repository, changed through Web-admin workflow |
+| Project membership and Leader configuration | Project MADK Repository, changed through administrator workflow |
 | Assignment and execution ownership | Project MADK Repository |
 | Cross-project active account usage index | Global Registry, derived from project lease events; not an independent authority |
 | Ownership event history | Project MADK Repository, append-only |
 | Handoff history | Project MADK Repository; readable summary also posted to business Issue |
 | Issue, Sub-issue, labels, priority source, and issue state | Business repository |
 | PR, branch, commit, merge state, and CI | Business repository |
-| Dashboard cache | Future Windows SQLite cache; rebuildable and non-authoritative |
+| Monitoring cache | Future Windows SQLite cache; rebuildable and non-authoritative |
 
-GitHub is the durable source of truth, but each class of data has one designated repository. Do not copy the full Global Registry into a project repository. The Web service may publish a **project-scoped quota snapshot** containing only accounts that are members of that project.
+GitHub is the durable source of truth, but each class of data has one designated repository. Do not copy the full Global Registry into a project repository. The authorized synchronizer may publish a **project-scoped quota snapshot** containing only accounts that are members of that project.
 
 For project knowledge, execution plans and read-only layout checks, see the
 [business repository guide](BUSINESS-REPO.zh-CN.md).
@@ -40,7 +40,7 @@ The Global Registry is the cross-project control plane for account identity, lif
 - The same account may have concurrent Active execution leases in different projects.
 - An account may have multiple configured Agent identities in a project (for example, Leader and Worker roles), but it may not hold two Active Assignments in that same project.
 - Each Project MADK Repository remains authoritative for its own assignments and execution leases.
-- The Global Registry aggregates one usage record for every held project lease so the Web administrator can see all current usage and coordinate suspension/removal.
+- The Global Registry aggregates one usage record for every held project lease so the authorized administrator can see all current usage and coordinate suspension/removal.
 - A project Leader sees only that project's own agents, sessions, assignments, leases, and a project-scoped quota snapshot.
 - Leader-confirmed delivery or a valid handoff releases that project's execution lease. Other projects' leases are unaffected.
 - Reserved is a project-local preauthorization and does not appear in active account usage until it starts.
@@ -62,7 +62,7 @@ GitHub REST Adapter
    ├── appends Ownership Events with blob-SHA concurrency checks
    └── publishes Assignment Packets and Handoff Reports
 
-Future Windows MADK Web synchronizer
+Registry synchronizer
    ├── updates local SQLite read model
    ├── updates Global Registry quota observations
    └── publishes project-scoped quota snapshots
@@ -125,8 +125,8 @@ The first GitHub Adapter is a manual REST client in the MADK Toolkit. It reads P
 
 The [permission matrix](GITHUB-APP-PERMISSIONS.md) distinguishes the manual CLI, which uses one user token with combined permissions, from the [in-process broker](token-broker/README.md). The broker narrows separate project and business tokens by repository ID and operation. The trusted server retains signing keys and installation tokens. Live installation validation and deployment remain pending.
 
-The manual CLI uses a user-bound GitHub token and a per-Agent secret. Installation identity requires the trusted broker client and the per-Agent secret. The adapter rejects standalone installation IDs. The raw Agent secret is never stored in GitHub; only its SHA-256 digest is kept in the Web/admin-owned Agent Registry (`.madk/agents.yml`, `.madk/agents.yaml` or `.madk/agents.json`). A shared GitHub user can map to multiple Agent records because each Agent has a distinct secret. `--actor-id` is only a checked assertion, not an identity source. For user-bound tokens it binds the Agent to the immutable GitHub user ID; for installation tokens it binds to the App installation ID. The adapter does not manage token installation/rotation, webhook delivery, Web authentication, or repository provisioning. MADK role checks apply through the adapter; direct GitHub API writes by a holder of a broad write token remain outside this client-side authorization boundary. Handoff checkpoint existence and branch ancestry are verified before accepting a report.
+The manual CLI uses a user-bound GitHub token and a per-Agent secret. Installation identity requires the trusted broker client and the per-Agent secret. The adapter rejects standalone installation IDs. The raw Agent secret is never stored in GitHub; only its SHA-256 digest is kept in the administrator-owned Agent Registry (`.madk/agents.yml`, `.madk/agents.yaml` or `.madk/agents.json`). A shared GitHub user can map to multiple Agent records because each Agent has a distinct secret. `--actor-id` is only a checked assertion, not an identity source. For user-bound tokens it binds the Agent to the immutable GitHub user ID; for installation tokens it binds to the App installation ID. The adapter does not manage token installation/rotation, webhook delivery, or repository provisioning. MADK role checks apply through the adapter; direct GitHub API writes by a holder of a broad write token remain outside this client-side authorization boundary. Handoff checkpoint existence and branch ancestry are verified before accepting a report.
 
 Each Agent Registry `account_id` must refer to a Global Registry account. The GitHub adapter checks the Agent's status in the current project. Until a synchronizer propagates global suspensions, an administrator must disable the affected Agents in each project's registry. Project Leaders must never receive another project's private management data.
 
-[Registry Sync](registry-sync/README.md) supports local replay and administrator-authorized foreground synchronization. The [paired Web workbench](overview/README.md) displays project evidence. [V2](ROADMAP.md) tracks hosted synchronization and live validation of independent login and administration.
+[Registry Sync](registry-sync/README.md) supports local replay and administrator-authorized foreground synchronization. [V2](ROADMAP.md) tracks hosted synchronization, isolation and revocation.

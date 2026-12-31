@@ -1,6 +1,6 @@
 # Install and enable MADK, end to end
 
-One page from zero to a running Leader + Worker + Dashboard. Replace
+One page from zero to a running Leader + Worker. Replace
 `OWNER/PROJECT` (private Project MADK repository holding `.madk/`),
 `OWNER/BUSINESS` (business repository), and the example Agent IDs with your
 own. Never paste credential or token values into prompts, chat, or Git; only
@@ -26,7 +26,7 @@ madk doctor
 ```
 
 `madk self-check` is offline: it verifies Python, every command this guide
-uses, the Dashboard module, and optional extras/tools. Required failures exit
+uses, the project overview module, and optional extras/tools. Required failures exit
 2; missing optional pieces are warnings with the fix. `madk doctor` then
 checks Git/gh connectivity and proxy sources without printing secrets
 (see [DOCTOR.md](DOCTOR.md)).
@@ -145,23 +145,12 @@ extension needs separate authorization, a local manifest, `auto_delivery`
 and an explicit `madk automate` invocation. Follow its own final merge
 and release procedure. The commands above do not enable it.
 
-## 7. Dashboard
+## 7. Desktop and CLI
 
-Return to the toolkit root. Use Node.js 22.12+ for the React build. For
-private project reads, inject a read-only `GITHUB_TOKEN` through the host's
-secret manager. An existing `MADK_LEADER_PAT` takes precedence. Verify its
-project scope. The launcher requires one of these even with gh logged in.
-
-```sh
-(cd web && npm ci && npm run build)
-python -m madk_core.local_launcher --state-dir ~/.madk-state --project-repository OWNER/PROJECT --open
-```
-
-Check the repository in the private terminal and enter `pair`. Request pairing
-in the browser, then enter `confirm-workbench` and the displayed code in the
-terminal within 60 seconds. Read the project and check its identity. Use
-`revoke` to disconnect and `quit` to stop the server. See
-[workbench pairing and permissions](overview/README.md).
+Check the project from an enrolled Leader with the read-only
+`madk github leader-status` command described in the [Leader guide](LEADER-OUTCOMES.zh-CN.md).
+For the separate Electron application, follow the [desktop setup](v3-desktop/D01.zh-CN.md).
+Only select authorized instances. A visible heartbeat does not release a lease.
 
 ## Troubleshooting
 

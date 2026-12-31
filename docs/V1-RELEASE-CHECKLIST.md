@@ -1,20 +1,20 @@
 # MADK V1 发版验收清单
 
-**暂缓发布。** 当前放行条件见[发版准备清单](RELEASE-PREP.md)和[两机验收记录表](V1-DEVICE-ACCEPTANCE.md)。历史结论见 [#175 合并后回读](V1-EVIDENCE-02.md)，涵盖 #22 释放回执、六项 CI、Windows 与 Web 证据，以及所有者的 V2 裁定。完整版功能清单、已知限制与发版前检查见[发版准备清单](RELEASE-PREP.md)。
+**暂缓发布。** 当前放行条件见[发版准备清单](RELEASE-PREP.md)。双机另见[验收记录表](V1-DEVICE-ACCEPTANCE.md)。历史结论见 [#175 合并后回读](V1-EVIDENCE-02.md)，涵盖 #22 释放回执、六项 CI、Windows 与 Web 证据，以及所有者的 V2 裁定。完整版功能清单、已知限制与发版前检查见[发版准备清单](RELEASE-PREP.md)。
 
 ## 当前复核范围
 
 以 [#342 主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6) 为核查起点，候选尚未冻结。以下证据只适用于各自提交。
 
-- [#265 同机实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)在 #334 合并版验证私有双仓交接、推送前恢复、交付及释放。#246 两机暂缓，保留真实断网与设备隔离检查。
-- [#357 安装复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/357)分开记录本地初始化、构建和联网步骤。真实登记、认领预演、配对与管理员权限仍需候选版复验。
-- [完整 CI](CI.zh-CN.md)需同一候选提交的六项 Python、Web 浏览器、Windows 桌面及选择、汇总作业。下方旧版六项记录只作存档。
+- [#265 同机实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)在 #334 合并版验证私有双仓交接、推送前恢复、交付及释放。原 #246 双机转 #288，不作为 V1 放行项，保留真实断网与设备隔离检查。
+- [#357 安装复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/357)分开记录本地初始化、构建和联网步骤。真实登记、认领预演与 CLI 身份仍需候选版复验。
+- [完整 CI](CI.zh-CN.md)需同一候选提交的六项 Python、Windows 桌面及选择、汇总作业。下方旧版六项记录只作存档。
 - 下列协议 15 条继续按组核对。候选版证据、安全签核、范围裁决、版本和所有者批准未齐，保持暂缓。
 
 ## 原始核验快照
 
 2026-12-13 对照 [#19 的交付顺序][19] 核对 [main 快照 a962e5b][base]。
-11 项中 2 项完成，1 项达到所有者缩减后的范围，8 项仍需证据或裁决。
+以下为历史 11 项对照。当前放行以 #30 及发版准备清单为准。撤销和迁移均不计为完成。
 本次 [#30 派单][packet] 只准备文档和[发布说明草稿](V1-RELEASE-NOTES.md)。
 后续 PR 的结果须在新的候选提交上复核。下表中的开放 PR 不计入此快照。
 
@@ -29,9 +29,9 @@
 | 5 · [#24 Token Broker][24] | 部分完成 | [已合并实现][162]、[边界说明](token-broker/README.md)及[未决事项][broker]。需审查可信安装清单、权限分离、轮换、进程间撤销及持久审计。离线签名成功不能证明生产授权。 |
 | 6 · [#25 全局登记与同步][25] | 部分完成 | [离线投影](registry-sync/README.md)已支持导出事件，[登记 PR][164] 另待评审。需验证跨项目重放、离线补录、过期索引告警和全项目租约释放后才完成暂停。 |
 | 7 · [#26 Windows 宿主][26] | 部分完成 | 基线为[本地进程](sync-host/README.md)。[Windows 报告][win]在 [PR #156][156] 上以合成数据重建 SQLite。候选版仍需真实离线、重启和断点追赶，核对游标、重复数和恢复前后内容。 |
-| 8 · [#27 Web 身份与管理 API][27] | 阻塞 | [回环演示](web-read-api/README.md)及[只读派单][api]（[PR #165][165]）未覆盖独立登录和管理写入。需实证管理员独占成员与 Leader 变更、拒绝越项目读取及可审计撤权。 |
-| 9 · [#28 管理面板][28] | 阻塞 | [原型](../web/README.md)使用虚构数据。[总览派单][ui]不能证明管理闭环。需用真实受限 API 对照管理员和项目 Leader 可见范围并验证操作回读。 |
-| 10 · [#29 两平台 Skills][29] | 待裁决 | [实地报告](SKILL-PLATFORM-VALIDATION.md)覆盖 Mac 和云端 Codex。[Leader 记录][skills]保留双产品问题。请所有者明确是否接受两种环境，否则补第二产品同版本实测。 |
+| 8 · [#27 浏览器身份][27] | 取消 | 核心角色隔离与撤权转 #25。 |
+| 9 · [#28 管理面板][28] | 取消 | 独立界面退出。原 #246 双机验收转 #288。 |
+| 10 · [#29 两平台 Skills][29] | 延期 | 等所有者选定第二产品后按[实地报告](SKILL-PLATFORM-VALIDATION.md)复查。 |
 | 11 · [#30 整体验收][30] | 阻塞 | 下表仍有缺口。须由负责人汇总同一候选 SHA 的端到端演练、安全评审、CI 和最终文档，取得所有者明确批准。 |
 
 ## 协议逐条复核
@@ -46,11 +46,11 @@
 | 7 Reserved、8 Unknown、12 返工队列 | [核心协议](CORE-PROTOCOL.md) | 预留未自动唤醒，未知会话未释放，返工未抢占现有任务的事件前后对照。 |
 | 9 推送检查点、10 双处交接、11 显式释放、13 测试回报 | [真实协作][live]、[交付测试](../tests/test_delivery.py) | 对照远端 SHA、Issue 报告和项目事件，保留实际测试结果。建 PR 后仍持有租约，确认准确会话停工后由 Leader 释放并回读。 |
 | 14 额度来源与未知值 | [额度测试](../tests/test_quota.py) | 核对来源、单位、置信度、观测与接收时间。缺测显示未知，不凭空估算。 |
-| 15 项目隔离 | [本地访问模型](web-access/README.md)、[安全基线](SECURITY.md) | 以两个项目实证越界读写均被拒，日志不含凭证，管理员操作可追溯。 |
+| 15 项目隔离 | [本地访问模型](monitoring/CONTRACT-ALIGNMENT.md)、[安全基线](SECURITY.md) | 以两个项目实证越界读写均被拒，日志不含凭证，管理员操作可追溯。 |
 
 ## #30 放行前复查（原始快照）
 
-- **安全评审**：按[权限矩阵](GITHUB-APP-PERMISSIONS.md)核对 Broker、项目隔离、Web 身份与审计边界。#30 原文仍要求真实 App 证据。#23 的延期决定需在最终验收中注明，不能把协作者权限外推到安装令牌。
+- **安全评审**：按[权限矩阵](GITHUB-APP-PERMISSIONS.md)核对 Broker、项目隔离、角色与撤权与审计边界。#30 原文仍要求真实 App 证据。#23 的延期决定需在最终验收中注明，不能把协作者权限外推到安装令牌。
 - **恢复与并发**：记录 Windows 离线期间产生的事件范围、恢复游标及重复导入结果。并发评论无法保证恰好一次，先对账再重试。按第 6–9 项演示账号暂停、交接与管理员权限。
 - **构建与测试**：在候选 SHA 上复核[工作流](../.github/workflows/ci.yml)的 Ubuntu、Windows、macOS × Python 3.11、3.12 六项结果。[基线 CI][ci] 仅适用于 a962e5b。取证时 Ubuntu 与 macOS 共 4 项成功，Windows 两项尚在运行，以链接中的最终结果为准。Linux 本地 Python 3.12 执行 `python -m compileall -q src tests` 通过，`python -m pytest -q -m 'not live'` 为 1307 通过、25 子测试通过、2 跳过、1 未选中。跳过项为 Windows 入口与缺少可选 cryptography 的签名测试。临时安装该依赖后单跑 `python -m pytest -q -rs tests/token_broker`，55 通过。未运行写入型 live 测试。
 - **最终确认**：核对 [README](../README.md)、[路线图](ROADMAP.md)、[变更记录](../CHANGELOG.md)、协议清单、安全文档与运行手册。记录候选 SHA、各项证据、剩余例外和所有者批准链接。缺任一项则保持暂缓。V2/V3 边界见发布说明。本清单不授权打标签或发布。

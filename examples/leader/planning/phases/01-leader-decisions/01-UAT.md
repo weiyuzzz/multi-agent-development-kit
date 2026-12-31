@@ -10,7 +10,6 @@ source: [01-01-SUMMARY.md]
 - Acceptance weights, revocation, stale SHA, simulation and device restrictions verified in tests/test_leader_outcomes.py.
 - Occupied accounts, duplicate suggestions, path and resource conflicts, startup pause and new baseline rejection verified offline.
 - Recovery after failure, append-only proposals, GSD mapping and Goal templates verified with the CLI.
-- Workbench exercised in Chromium at 1440, 390 and 320 CSS pixels using mocked paired data.
 
 ## Pending human approval
 

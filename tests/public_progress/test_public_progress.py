@@ -236,7 +236,7 @@ def test_truncated_pr_pages_or_invalid_head_preserve_prior(tmp_path, monkeypatch
         assert failed["observed_at"] == old["observed_at"]
 
 
-def test_web_fixture_and_cache_read_without_network(tmp_path, monkeypatch):
+def test_progress_fixture_and_cache_read_without_network(tmp_path, monkeypatch):
     example = json.loads((ROOT / "docs/public-progress/example.json").read_text(encoding="utf-8"))
     VALIDATOR.validate(example)
     assert example["stale"] and not example["complete"]

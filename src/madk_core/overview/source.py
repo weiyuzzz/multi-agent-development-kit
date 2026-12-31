@@ -1,4 +1,4 @@
-"""One fixed private repository per launcher. No browser-supplied paths or tokens."""
+"""One fixed private repository per source. No caller-supplied paths or tokens."""
 
 from datetime import UTC, datetime
 from threading import Lock

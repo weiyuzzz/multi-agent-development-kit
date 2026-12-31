@@ -1,4 +1,4 @@
-"""Terminal-confirmed project administration. Browser proposals have no write authority."""
+"""Terminal-confirmed project administration. Unconfirmed proposals have no write authority."""
 
 import base64
 import json

@@ -180,7 +180,7 @@ python -m madk_core.worker_host --state-dir ../madk-host-state --project pilot -
 
 `AssignmentSource` 和 `Executor` 是轮询服务的适配器边界。Codex App Server 接入需要为稳定执行 ID 提供可核对的启动、查询、继续和停止能力，并处理外部调用结果不明的情况。本地事务覆盖模拟源和执行器。真实分配需由远程权威来源处理授权、并发和恢复。
 
-`HostControl` 提供可供 Web API 包装的状态和控制操作。接入 API 时需单独处理身份验证、项目权限及本机路径的披露。真实 GitHub 领取、租约、交付及发布由相应协议和后续工作负责。
+`HostControl` 仅提供宿主状态和控制操作。调用方须独立核实身份、项目权限及本机路径的披露范围。执行权仍由项目协议决定。
 
 ## 验证命令
 

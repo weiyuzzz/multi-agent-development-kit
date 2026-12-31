@@ -6,7 +6,7 @@
 
 用 `python scripts/issue_project.py report --public` 只读查看开放任务、分类与视图预期。请从[六类表单](https://github.com/weiyuzzz/multi-agent-development-kit/issues/new/choose)提交独立成果，按[交付流程](docs/OUTCOME-WORKFLOW.md)核对授权与验收。
 
-[中文架构图解](docs/ARCHITECTURE.zh-CN.md) · [React 工作台操作指南](docs/overview/README.md)
+[中文架构图解](docs/ARCHITECTURE.zh-CN.md) · [桌面端与 CLI 安装](docs/INSTALL-GUIDE.md)
 
 [V3 本机工作台](docs/v3-desktop/D01.zh-CN.md) · [多实例额度核对](docs/v3-desktop/D02.zh-CN.md)
 · [小窗、贴边与提醒](docs/v3-desktop/D03.zh-CN.md)
@@ -33,8 +33,8 @@ The reference engine now holds execution until confirmed delivery. See the
 
 ## Current status
 
-**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The
-[two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is still outstanding.
+**Supervised V1 is under [release review](docs/RELEASE-PREP.md).** The graphical client is [MADK Desktop](docs/v3-desktop/D01.zh-CN.md). CLI and Worker workflows run independently.
+[Two-device acceptance](docs/V1-DEVICE-ACCEPTANCE.md) is tracked separately under #288.
 Supervised Workers confirm execution and delivery. The separately authorized
 [#51 extension](docs/AUTO-DELIVERY.zh-CN.md) supports GSD dispatch, Codex Goal
 execution, delivery and rework on one machine. Final merge requires approval
@@ -58,7 +58,7 @@ The repository currently contains the following components.
 - JSON Schemas, example project data, Leader and Worker Skills, and [scoped PR checks](docs/CI.zh-CN.md) with the full Ubuntu/Windows/macOS and Python 3.11/3.12 matrix for explicitly selected release candidates.
 
 V2 tracks live acceptance of GitHub App installation tokens, hosted services
-and a second Agent product. The [Registry](docs/registry-sync/README.md)
+and authorization boundaries. A second Agent product is deferred. The [Registry](docs/registry-sync/README.md)
 supports local replay and authorized one-time pulls.
 
 ## Design principles
@@ -73,12 +73,13 @@ supports local replay and authorized one-time pulls.
 8. PR delivery requires a report. In the supervised adapter the Leader confirms stoppage and releases execution separately from PR review.
 9. Handoffs require a pushed checkpoint Commit and a structured report.
 10. Project state is persisted in its Project MADK Repository; business Issues and PRs remain in their business repositories.
-11. The paired React workbench displays project evidence. V2 tracks live validation of administration and access controls. Only the Leader authorizes assignments.
+11. Desktop observations and CLI reports are evidence. Only the Leader authorizes assignments.
 
 ## Repository layout
 
 ~~~text
 .
+├── desktop/              # Electron client, local monitoring and host integration
 ├── docs/                 # Protocols, architecture, adapter guide, decisions
 ├── examples/project/     # Example Project MADK Repository structure
 ├── schemas/              # Versioned JSON Schemas
@@ -102,7 +103,7 @@ goal or record. These commands produce reports or local proposals only. A missin
 dispatch plan blocks new assignments and Worker starts.
 
 New here? Follow the one-page [install and enable guide](docs/INSTALL-GUIDE.md)
-(install → Leader init → Worker enroll → auto-claim → Dashboard), and run
+(install → Leader init → Worker enroll → auto-claim → CLI status), and run
 `madk self-check` after installing. Use [madk doctor](docs/DOCTOR.md) to
 diagnose Git, proxy and device setup.
 
@@ -146,7 +147,7 @@ with `madk github whoami --project-repository owner/project-madk --actor-id work
 
 Manual CLI authenticated writes use a user-bound GitHub token plus a unique per-Agent MADK credential. A future trusted service integration may use an installation token with broker-verified identity metadata. The project Agent Registry stores only credential SHA-256 digests; raw credentials stay in each Agent's private environment.
 
-Generate a one-time credential and register its digest with the Web administrator:
+Generate a one-time credential and register its digest with the authorized administrator:
 
 ~~~bash
 madk github generate-agent-credential --agent-id codex-worker-a

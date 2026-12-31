@@ -62,12 +62,12 @@ writer.db 只用于进程间互斥。两个数据库都可重建；需要重建�
 last_attempt_at 是本机开始最近一次同步的时间，updated_at 是 GitHub 返回的条目更新时间。
 正常的空集合为 0 和 []，不能用它代替 unknown。
 
-## 后续 Web 对接
+## 本地快照读取
 
 [响应 Schema](../../schemas/public-progress/snapshot.schema.json) · [合成的限流回退样例](example.json)
 
 从本地进程读取 JSON，先验证 Schema，按 status 决定是否展示历史数据。标题作为不可信
-纯文本渲染。不要用仓库开放状态推断谁在工作，也不要在页面加载时自动同步。
+纯文本渲染。不要用仓库开放状态推断谁在工作，也不要在打开快照时自动同步。
 
 ~~~js
 function progressSummary(view) {

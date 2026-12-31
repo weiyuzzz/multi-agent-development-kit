@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..public_progress import progress
-from ..web_read_api.progress import read_snapshot
+from ..public_progress.snapshot import read_snapshot
 
 MIN_INTERVAL = 120
 ERRORS = frozenset(

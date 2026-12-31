@@ -144,7 +144,7 @@ def test_recovery_and_isolation():
 def test_worker_host_demo_samples_through_read_api(tmp_path):
     from runpy import run_path
 
-    from madk_core.web_access import Authority, Grant, ReadAPI
+    from madk_core.read_access import Authority, Grant, ReadAPI
 
     demo = run_path(str(SCHEMA.parents[2] / "examples/worker-host/demo.py"))
     samples = demo["heartbeat_samples"](tmp_path)

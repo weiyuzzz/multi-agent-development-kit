@@ -1,6 +1,6 @@
 # Phase 01 review · Refs #51
 
-Reviewed the policy projection, account matching, admission gates, Worker handoff, CLI bridges and paired overview against MADK-01 through MADK-07. GSD supplied phase scope. Review and testing were local, without a second model.
+Reviewed the policy projection, account matching, admission gates, Worker handoff, CLI bridges and project overview against MADK-01 through MADK-07. GSD supplied phase scope. Review and testing were local, without a second model.
 
 | Finding | Resolution and regression |
 | --- | --- |
