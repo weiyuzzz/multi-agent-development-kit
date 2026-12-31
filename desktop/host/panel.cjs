@@ -1,6 +1,6 @@
 const { BrowserWindow, screen, powerMonitor, Notification, shell } = require('electron')
 const { join } = require('node:path')
-const { issue, panels, alertQueue, layout, tooltip } = require('./glance.cjs')
+const { issue, panels, alertQueue, layout, trayUpdater } = require('./glance.cjs')
 const { fitWorkbench, positionPanel } = require('./work-area.cjs')
 
 function createPanel({ file, tray, main, open, focus, publish }) {
@@ -174,9 +174,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         else return 'badIssue'
         publish()
     }
-    function refreshTip() {
-        tray?.setToolTip(tooltip(cards, Date.now(), protectedView()))
-    }
+    const refreshTip = tray && trayUpdater((text) => tray.setToolTip(text))
     function render(nextRows) {
         rows = nextRows
         for (const id of links.keys())
@@ -185,7 +183,7 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         cards = panels(rows, links)
         if (!rows.length) notify = alertQueue()
         if (oldSize !== cards.length) position()
-        refreshTip()
+        refreshTip?.(cards, protectedView())
         if (panel && !panel.isDestroyed() && ready)
             panel.webContents.send('snapshot', state(true))
         const muted = quiet || protectedView()
@@ -231,7 +229,6 @@ function createPanel({ file, tray, main, open, focus, publish }) {
         powerMonitor.on('lock-screen', lock)
         powerMonitor.on('unlock-screen', unlock)
         powerMonitor.on('resume', recover)
-        setInterval(refreshTip, 15000).unref()
     }
     return { state, isPanel, task, toggle, show, prepare, start, render }
 }
