@@ -14,6 +14,7 @@ from uuid import uuid4
 from .enums import AccountStatus
 from .errors import ConflictError
 from .models import Account, QuotaObservation
+from .quota_sync import parse_registry_json
 from .registry_sync.projection import nonempty, quota_observation, quota_view, utc_time
 
 
@@ -106,7 +107,8 @@ class GlobalRegistry:
                 continue
             if path.is_symlink():
                 raise ValueError("Registry files cannot be symlinks")
-            key, row = _validate(kind, json.loads(path.read_text(encoding="utf-8")))
+            record = parse_registry_json(path.read_text(encoding="utf-8"))
+            key, row = _validate(kind, record)
             if key in records:
                 raise ConflictError("Duplicate registration ID")
             if kind == "account":
@@ -223,14 +225,14 @@ def main(argv=None):
         local.add_argument("--" + name, required=True)
     local.add_argument("--record", action="store_true", help="Append to the private registry")
     export = commands.add_parser(
-        "export-quota", help="Sync quota summaries into a .madk/quota directory"
+        "export-quota", help="Export active accounts using the adjacent agents registry"
     )
     export.add_argument("directory", type=Path, help="Target .madk/quota directory")
     args = parser.parse_args(argv)
     registry = GlobalRegistry(args.root)
     try:
         if args.action == "register":
-            record = json.loads(args.file.read_text(encoding="utf-8"))
+            record = parse_registry_json(args.file.read_text(encoding="utf-8"))
             result = {"created": registry.register(args.kind, record)}
         elif args.action == "estimate-usage":
             from .local_usage import estimate
@@ -249,18 +251,21 @@ def main(argv=None):
                 )
             }
         elif args.action == "export-quota":
-            from .quota_sync import build_quota_summaries, write_quota_summaries
+            from .quota_sync import export_project_quota
 
-            summaries = build_quota_summaries(
-                registry.read("quota").values(), registry.read("account")
-            )
-            written, unchanged = write_quota_summaries(args.directory, summaries)
+            written, unchanged = export_project_quota(registry, args.directory)
             result = {"written": written, "unchanged": unchanged}
         elif args.action == "list":
             result = list(registry.read(args.kind).values())
         else:
             result = registry.latest(args.account_id)
-    except (OSError, ValueError, TypeError, OverflowError, ConflictError):
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, ConflictError):
+        if args.action == "export-quota":
+            parser.error(
+                "Export stopped. Check the adjacent agents.json, agents.yml or agents.yaml "
+                "(YAML requires the yaml extra), account records and existing quota files. "
+                "Review leftover .tmp files and staged changes before retrying or sharing."
+            )
         parser.error(
             "Registry operation failed. Check fields, account references, IDs and writer lock."
         )
