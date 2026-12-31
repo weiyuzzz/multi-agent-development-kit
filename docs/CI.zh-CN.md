@@ -1,43 +1,41 @@
-# 代码检查和里程碑核验
+# 日常开发与发布核验
 
-[任务 #321](https://github.com/weiyuzzz/multi-agent-development-kit/issues/321) · [工作流](../.github/workflows/ci.yml) · [选择规则](../src/madk_core/review_inbox/matrix.py)
+[任务 #478](https://github.com/weiyuzzz/multi-agent-development-kit/issues/478) · [工作流](../.github/workflows/ci.yml) · [选择规则](../src/madk_core/review_inbox/matrix.py)
 
-## 日常提交
+## DEV 日常交付
 
-普通分支推送只保存检查点。开 PR 后由 CI 统一判断本次影响。更新同一个 PR 时取消旧版本的未完运行。对于已通过 PR 验证的代码，合并到 main 后不重复启动相同矩阵。直接推送 main 不产生 PR 证据，仍应遵守分支和审批流程。
+本机只跑受影响的专项和 Packet 明定命令。纯文档核对内容及链接。普通提交和推送保存检查点。开 PR 或更新 PR 后按预合并提交相对第一父提交的净差异选测，重命名按删除和新增处理。新版本取消同一 PR 未完成的旧检查。合入 main 后独立核对合并内容，不重跑矩阵。
 
-| 变更 | 选中的测试 |
-|---|---|
-| 仅说明文档或模板 | 快速编译 Python 源码与测试 |
-| 仅 Web 前端 | Ubuntu 构建、检查演示内容及 Chromium 测试 |
-| Python 普通变更 | Ubuntu、Windows，Python 3.12 全量测试 |
-| 平台适配、设备、路径、进程等敏感变更 | 在上述 Python 测试基础上增加 Intel macOS 的 Python 3.12 |
-| 桌面端 | 三平台 Python 3.12，加 Windows 桌面测试与未签名构建 |
-| Web 接口、审核数据或共享 Schema | 同步检查 Python 与 Web，涉及桌面契约再包含桌面及 macOS |
-| CI 自身、公共依赖、不确定的范围 | 三平台 Python 3.12、浏览器和 Windows 桌面 |
+| 变更 | PR 检查范围 | 并行作业 |
+|---|---|---|
+| 仅允许的文档或模板 | docs | 快速编译 |
+| 仅 Web 前端 | web | Ubuntu 构建及 Chromium 测试 |
+| Python、脚本或平台适配 | dev-python | Ubuntu Python 3.12 全量 |
+| Web 接口、审核数据、共享 Schema 或 Python 与 Web 混合 | dev-python-web | Ubuntu Python 和浏览器 |
+| 桌面 | dev-desktop | Ubuntu Python 和 Windows 桌面测试、未签名构建 |
+| 桌面与 Web 混合、桌面契约、CI、公共依赖或未知范围 | dev-all | Ubuntu Python、浏览器、Windows 桌面 |
 
-按 PR 预合并提交对第一父提交的净差异取并集。Git 按删除和新增分别列出重命名。根目录的 `CHANGELOG.md`、`CONTRIBUTING.md` 与 `README.md` 同属说明文档。仅变更这些文件时快速编译，混合提交时按其余路径选择套件。文档目录里的脚本、未知根文件和未知目录继续保守处理。普通 Python 文件的增删行出现进程、路径、系统等常见平台接口时也加测 macOS。比较失败时不放行。新引入的跨平台行为应同步补充路径规则和测试。
+Ubuntu Python 包含编译、pytest、发行包与已安装 CLI 检查。涉及桌面时同时验证无界面入口，Windows 通过桌面套件验证。Ubuntu 在归档读写、相关测试、桌面依赖、观测契约或工作流变化时还验证临时卷写满恢复。完整发布核验始终包含该恢复检查。
 
-## macOS 架构与桌面无界面检查
+Leader 在 CI 期间看差异，不重复跑相同检查。授权、并发、迁移和恢复改动仍需专项验证。涉及特定系统的进程、路径、权限或安装行为时，补受影响平台的证据，缺证据不得宣称已通过。需要远端单平台 Python 3.12 回归时，在下方手动入口选 `windows` 或 `macos`。这两种运行不能代替 PR 检查、完整发布或真实设备验收。
 
-日常敏感 PR 只选一个 [GitHub 标准 Intel 运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories) `macos-26-intel`，Python 3.12。对应范围名为 `platform-intel`、`platform-web-intel`、`desktop-intel` 或 `all-intel`。里程碑、候选、标签与手动完整核验继续使用 `macos-latest` ARM，Python 3.11 和 3.12。任务名保留实际运行器，不能拿旧 ARM 作业抵扣 Intel，也不能用日常结果替代完整核验。
+本规则只用于 MADK 仓库。受监督的 Worker Host 仅识别白名单内的测试命令。需要单模块测试时走已授权的人工流程，已有 Packet 明确要求全量时仍须执行。不得将专项结果登记为全量通过。
 
-矩阵包含桌面套件时，Windows 在原桌面测试中检查无界面入口。Ubuntu、macOS 的 Python 3.12 作业各执行一次 Node 24 测试，无界面步骤本身不下载桌面依赖。只检查无界面进程与离线输入，详见 [D10 验收边界](v3-desktop/D10.zh-CN.md)。
+## RELEASE 发布核验
 
-同一 Ubuntu 作业另做 [D12 写满恢复](v3-desktop/D12.zh-CN.md#独立临时卷写满)。仅完整矩阵、归档读写和校验模块、相应测试、桌面依赖、两份观测契约或 CI 工作流变更时运行。按锁文件安装桌面测试依赖，禁用安装脚本。复用运行器 Node 与系统库，不拉取基础镜像。此步骤不增加作业或 macOS 运行次数。
+1. 冻结候选提交，核对完整 SHA。先查该 SHA 的既有运行和失败记录。已有有效的完整成功证据就引用原链接。标签、里程碑关闭、分支前缀和定时任务均不自动启动全量。候选 PR 仍执行 DEV。
+2. 缺少证据时，在 Actions → CI → Run workflow 选择候选分支、`full` 和预期完整 SHA，或运行下列命令。工作流核对事件实际 SHA，版本不符则停止。不要为验证创建标签。
 
-## 完整核验
+   ```sh
+   gh workflow run ci.yml --ref BRANCH -f suite=full -f sha=FULL_SHA
+   ```
 
-- 关闭 GitHub 里程碑时检查默认分支的当次版本。关闭动作本身不构成放行，提前签核请先手动复验。
-- 候选使用以 `release/`、`rc/` 或 `milestone/` 开头的来源或目标分支发起 PR。推送 `v*`、`rc-*`、`milestone-*` 标签也会运行全套检查。未经批准不要创建标签。
-- 在 Actions 的 CI 页面选择 Run workflow 和要复验的分支，或执行 `gh workflow run ci.yml --ref BRANCH`。手动运行前核对引用，运行后回读实际 SHA。
-- 全套包含 Ubuntu、Windows、macOS 各 Python 3.11 和 3.12，Web 浏览器与 Windows 桌面共八项。另有选择与汇总两个作业。检查不签名、不安装到用户设备、不发布。候选仍需逐项现场证据和所有者批准。
-- Issue classification 仅核对管理数据，保留周计划与手动入口，未接入代码检查。
+3. 回读该次运行的 SHA、`scope`、八个作业及 `required (full)`。八项为 Ubuntu、Windows、macOS 各 Python 3.11 和 3.12，另加浏览器和 Windows 桌面。Ubuntu 和 macOS 的 3.12 作业也跑无界面检查。候选改变后重新验证，按[发布清单](RELEASE-PREP.md)单独完成离线和现场验收。CI 不签名、不发布、不授予批准。
 
 ## 读结果和恢复
 
 `scope` 产生本轮矩阵。`required (范围)` 仅在选择与全部测试成功后通过。审核清单按相同运行和提交核对预定作业，不能用另一 PR、旧提交或里程碑的结果填补缺项。仅重跑失败作业时，沿用 GitHub 最新列表中同次运行已通过的其他作业，汇总须来自最新一次尝试。缺失、重复、未知、取消、超时和失败均不通过。
 
-老报告保留六项固定 Python 检查与原有尝试校验。新报告的 `ci` 映射按 [Schema](../schemas/review-inbox/report.json) 中对应范围列出精确键集，未选择的任务不记录为成功。缓存仍只有原六项 missing。升级读取器后重取实时报告，旧读取器不应消费新映射。旧游标按内容变化更新，无需改写历史。
+历史六项、ARM 和 Intel 组合按原有名称与要求核验。旧组合缺少 Windows 或 macOS 时不能按新的 dev 范围判绿。新报告的 `ci` 映射按 [Schema](../schemas/review-inbox/report.json) 中对应范围列出精确键集，未选择的任务不记录为成功。缓存仍只有原六项 missing。升级读取器后重取实时报告，旧读取器不应消费新映射。旧游标按内容变化更新，无需改写历史。
 
 如果平台运行器因容量取消，先查看具体失败原因，再在同一 SHA 上只重试失败项。失败或取消不构成豁免。若要回退，工作流、组合动作和读取器一起回退，并保留既有报告。

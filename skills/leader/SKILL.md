@@ -130,7 +130,12 @@ A planning pause never releases leases or silently cancels existing work.
 ## Kit repository delivery
 
 Use the [foreground GSD timer and delivery checks](../../docs/OUTCOME-WORKFLOW.md)
-when working on this kit. Send one to three ready PRs promptly with
+when working on this kit. For [DEV](../../docs/CI.zh-CN.md), specify focused
+Packet checks. Review the diff while CI runs and reuse matching evidence.
+Check CI on the latest head before merge. Request a platform check for
+unresolved platform risks. Keep full release evidence separate. Link one
+concise outcome summary on the child instead of duplicating logs.
+Send one to three ready PRs promptly with
 `python -m madk_core.batch_review --live --next`. Recheck dependencies, explicit
 approval of each SHA and the current merge tree. Require post-merge evidence
 on main before closing each child or moving to the next merge.

@@ -176,6 +176,30 @@ for (const width of [1440, 320]) {
     );
 }
 
+test("日常桌面报告保留 Ubuntu 和桌面检查，不能替代旧矩阵", async ({ page }) => {
+    await enter(page);
+    const ci = {
+        scope: "success",
+        "test (ubuntu-latest, 3.12)": "success",
+        desktop: "success",
+        "required (dev-desktop)": "success",
+    };
+    const good = {
+        ...sample,
+        observed_at: new Date().toISOString(),
+        items: [{ ...row, ci, draft: false, green: true, reasons: [] }],
+    };
+    await load(page, good);
+    await expect(page.locator("article td")).toHaveCount(4);
+    const { "required (dev-desktop)": status, ...jobs } = ci;
+    const old = { ...jobs, "required (desktop)": status };
+    await load(page, {
+        ...good,
+        items: [{ ...good.items[0], ci: old }],
+    });
+    await expect(page.getByRole("alert")).toBeVisible();
+});
+
 test("Intel 和旧版 ARM 记录按各自的运行器校验", async ({ page }) => {
     await enter(page);
     const intel = "test (macos-26-intel, 3.12)";

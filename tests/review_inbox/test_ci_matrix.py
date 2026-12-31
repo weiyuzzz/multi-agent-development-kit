@@ -17,59 +17,43 @@ ROOT = Path(__file__).resolve().parents[2]
         (["docs/guide.md"], "docs"),
         (["CHANGELOG.md"], "docs"),
         (["CONTRIBUTING.md"], "docs"),
-        (["CHANGELOG.md", "tests/test_install_guide.py"], "platform"),
-        (["CONTRIBUTING.md", "tests/test_events.py"], "python"),
+        (["CHANGELOG.md", "tests/test_install_guide.py"], "dev-python"),
+        (["CONTRIBUTING.md", "tests/test_events.py"], "dev-python"),
         (["CHANGELOG.md", "web/ReviewView.tsx"], "web"),
-        (["CONTRIBUTING.md", "desktop/host/panel.cjs"], "desktop"),
-        (["CHANGELOG.md", "other/CHANGELOG.md"], "all"),
-        (["CONTRIBUTING.md", "unknown.md"], "all"),
-        (["CHANGELOG.md", "src/madk_core/review_inbox/matrix.py"], "all"),
-        (["docs/intake-bridge/demo.py"], "all"),
-        (["scripts/demo.ps1"], "platform"),
+        (["CONTRIBUTING.md", "desktop/host/panel.cjs"], "dev-desktop"),
+        (["CHANGELOG.md", "other/CHANGELOG.md"], "dev-all"),
+        (["CONTRIBUTING.md", "unknown.md"], "dev-all"),
+        (["CHANGELOG.md", "src/madk_core/review_inbox/matrix.py"], "dev-all"),
+        (["docs/intake-bridge/demo.py"], "dev-all"),
+        (["scripts/demo.ps1"], "dev-python"),
         (["README.md", "web/ReviewView.tsx"], "web"),
-        (["tests/test_events.py"], "python"),
-        (["src/madk_core/web_access/control.py"], "python-web"),
-        (["src/madk_core/worker_host/process.py"], "platform"),
-        (["desktop/host/panel.cjs"], "desktop"),
-        (["tests/test_paths.py", "web/login/src/index.ts"], "platform-web"),
-        (["schemas/desktop-observations.schema.json"], "all"),
-        ([".github/actions/desktop/action.yml"], "all"),
-        (["pyproject.toml"], "all"),
-        (["unclassified"], "all"),
-        ([], "all"),
+        (["tests/test_events.py"], "dev-python"),
+        (["src/madk_core/web_access/control.py"], "dev-python-web"),
+        (["src/madk_core/worker_host/process.py"], "dev-python"),
+        (["desktop/host/panel.cjs"], "dev-desktop"),
+        (["tests/test_paths.py", "web/login/src/index.ts"], "dev-python-web"),
+        (["schemas/desktop-observations.schema.json"], "dev-all"),
+        ([".github/actions/desktop/action.yml"], "dev-all"),
+        (["pyproject.toml"], "dev-all"),
+        (["unclassified"], "dev-all"),
+        ([], "dev-all"),
     ],
 )
-def test_scope(paths, choice):
-    actual = matrix.select("pull_request", "feat/x", "main", lambda: paths, lambda: False)
-    assert actual.removesuffix("-intel") == choice
-    mac = [name for name in matrix.PROFILES[actual] if "macos" in name]
-    if choice in ("all", "platform", "desktop", "platform-web"):
-        assert mac == ["test (macos-26-intel, 3.12)"]
-    else:
-        assert mac == []
+def test_scope(paths, choice, monkeypatch):
+    monkeypatch.setattr(matrix, "changed_files", lambda: paths)
+    actual = matrix.select("pull_request", suite="full")
+    assert actual == choice
+    jobs = matrix.jobs_for(actual)
+    python = [j["name"] for j in jobs if j["suite"] == "python"]
+    assert python == ([] if choice in {"docs", "web"} else ["test (ubuntu-latest, 3.12)"])
 
 
-@pytest.mark.parametrize(
-    "event, branch",
-    [
-        ("milestone", ""),
-        ("push", ""),
-        ("workflow_dispatch", ""),
-        ("pull_request", "release/1"),
-        ("pull_request", "rc/1"),
-    ],
-)
-def test_full(event, branch):
-    assert (
-        matrix.select(
-            event,
-            branch,
-            "main",
-            lambda: pytest.fail("no diff needed"),
-            lambda: pytest.fail("no scan needed"),
-        )
-        == "full"
-    )
+SHA = "a" * 40
+
+
+def test_full():
+    assert matrix.select("workflow_dispatch", suite="full", sha=SHA, expected_sha=SHA) == "full"
+    assert matrix.PROFILES["full"] == (*matrix.LEGACY, "browser", "desktop")
     assert len(matrix.PROFILES["full"]) == 8
     assert [name for name in matrix.PROFILES["full"] if "macos" in name] == [
         "test (macos-latest, 3.11)",
@@ -83,7 +67,7 @@ def test_rename_deletion_and_spaces(monkeypatch):
         return b"docs/one two.md\0desktop/old.cjs\0web/new.ts\0"
 
     monkeypatch.setattr(subprocess, "check_output", diff)
-    assert matrix.profile(matrix.changed_files()) == "all"
+    assert matrix.profile(matrix.changed_files()) == "dev-all"
 
 
 @pytest.mark.parametrize("choice", matrix.PROFILES)
@@ -128,9 +112,15 @@ def test_workflow_contract():
     yaml = pytest.importorskip("yaml")
     directory = ROOT / ".github"
     workflow = yaml.load((directory / "workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
-    assert set(workflow["on"]) == {"pull_request", "milestone", "push", "workflow_dispatch"}
-    assert set(workflow["on"]["push"]) == {"tags"}
-    assert workflow["on"]["milestone"]["types"] == ["closed"]
+    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["suite"]["options"] == ["full", "windows", "macos"]
+    assert inputs["sha"]["required"] == "true"
+    choose = workflow["jobs"]["scope"]["steps"][-1]
+    assert choose["env"] == {
+        "REQUESTED_SUITE": "${{ inputs.suite }}",
+        "EXPECTED_SHA": "${{ inputs.sha }}",
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"scope", "check", "required"}
     assert workflow["jobs"]["required"]["needs"] == ["scope", "check"]
@@ -158,43 +148,34 @@ def test_workflow_contract():
         assert any("npm test" in s["run"] for s in scripts)
 
 
-def test_sensitive_lines_even_in_ordinary_modules(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    path = Path("src/events.py")
-    path.parent.mkdir()
-    subprocess.run(["git", "init", "-q"], check=True)
+@pytest.mark.parametrize("event", ["milestone", "push", "schedule", "unknown"])
+def test_no_automatic_release(event):
+    with pytest.raises(ValueError):
+        matrix.select(event, suite="full", sha=SHA, expected_sha=SHA)
 
-    def commit(text):
-        path.write_text(text)
-        subprocess.run(["git", "add", "."], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "-c",
-                "commit.gpgSign=false",
-                "commit",
-                "-qm",
-                "test",
-            ],
-            check=True,
-        )
 
-    def choose():
-        return matrix.select(
-            "pull_request", "feat", "main", matrix.changed_files, matrix.changed_platform_code
-        )
+@pytest.mark.parametrize("suite", ["full", "windows", "macos"])
+def test_dispatch_requires_exact_candidate(suite):
+    for expected in ["", SHA[:8], "b" * 40]:
+        with pytest.raises(ValueError):
+            matrix.select("workflow_dispatch", suite=suite, sha=SHA, expected_sha=expected)
+    with pytest.raises(ValueError):
+        matrix.select("workflow_dispatch", suite="unknown", sha=SHA, expected_sha=SHA)
 
-    commit("import os\n")
-    commit("import os\na = os.name\n")
-    assert choose() == "platform-intel"
-    commit("import os\na = os.name\nb = 1\n")
-    assert choose() == "python"
-    commit("b = 1\n")
-    assert choose() == "platform-intel"
+
+@pytest.mark.parametrize("suite", ["windows", "macos"])
+def test_optional_platform_does_not_count_as_pr(suite):
+    choice = matrix.select("workflow_dispatch", suite=suite, sha=SHA, expected_sha=SHA)
+    (job,) = matrix.jobs_for(choice)
+    assert job["runner"] == suite + "-latest"
+    assert job["version"] == "3.12"
+    assert not matrix.expected(["scope", job["name"], f"required ({suite})"])
+
+
+def test_legacy_python_still_needs_windows():
+    cells = dict.fromkeys(matrix.required("dev-python"), "success")
+    cells["required (python)"] = cells.pop("required (dev-python)")
+    assert not matrix.successful(cells)
 
 
 @pytest.mark.parametrize("profile", matrix.PROFILES)
@@ -206,7 +187,8 @@ def test_headless_reuses_one_job_per_non_windows_desktop_platform(profile):
         assert not selected
         return
     mac = "macos-26-intel" if profile.endswith("-intel") else "macos-latest"
-    assert sorted(job["runner"] for job in selected) == [mac, "ubuntu-latest"]
+    runners = ["ubuntu-latest"] if profile.startswith("dev-") else [mac, "ubuntu-latest"]
+    assert sorted(job["runner"] for job in selected) == runners
     assert all(job["suite"] == "python" and job["version"] == "3.12" for job in selected)
 
 

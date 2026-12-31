@@ -2,11 +2,17 @@ name: CI
 
 on:
   pull_request:
-  milestone:
-    types: [closed]
-  push:
-    tags: ["v*", "rc-*", "milestone-*"]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Verification scope
+        type: choice
+        options: [full, windows, macos]
+        required: true
+      sha:
+        description: Expected full commit SHA of the selected ref
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -28,6 +34,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: choose
+        env:
+          REQUESTED_SUITE: ${{ inputs.suite }}
+          EXPECTED_SHA: ${{ inputs.sha }}
         run: python3 src/madk_core/review_inbox/matrix.py
 
   check:

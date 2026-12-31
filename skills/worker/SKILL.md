@@ -119,5 +119,10 @@ Only the operator confirms prior stoppage or authorizes publication. Stop after 
 ## Kit repository delivery
 
 For this kit, follow the [GSD timer and local verification procedure](../../docs/OUTCOME-WORKFLOW.md).
-Record the reason for rework, reuse only valid local results, and stop the
-foreground interval at handoff. Keep the execution and delivery authority above.
+For [DEV](../../docs/CI.zh-CN.md), keep the outcome, tests and docs in one PR.
+Run the affected checks and all Packet requirements. Identify platform risks
+and request the relevant check. Do not routinely repeat the full suite locally.
+Link the PR run once, mark pending CI as pending and report the exact tested SHA.
+Keep the structured report, stop and lease rules above. Background CI never
+grants permission to start another task. Record rework and stop the foreground
+timer at handoff.

@@ -237,6 +237,42 @@
                   "required (all-intel)"
                 ],
                 "maxProperties": 7
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "required (dev-python)"
+                ],
+                "maxProperties": 3
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "browser",
+                  "required (dev-python-web)"
+                ],
+                "maxProperties": 4
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "desktop",
+                  "required (dev-desktop)"
+                ],
+                "maxProperties": 4
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.12)",
+                  "browser",
+                  "desktop",
+                  "required (dev-all)"
+                ],
+                "maxProperties": 5
               }
             ]
           },

@@ -85,18 +85,9 @@ Leader 本机在 `~/.madk/context-v1` 下按项目、身份隔离缓存事件分
 
 ## 测试证据
 
-在已安装的仓库根目录运行。首次命令执行完整 pytest 和 compileall。
-第二条只适用于相同可信环境内的重复本地查询。
+日常按 [DEV](CI.zh-CN.md) 跑相关专项。权限、恢复、并发、异常重现及正式验收仍独立验证。报告中区分实际执行和复用，注明版本及来源。
 
-```sh
-python -m madk_core.verify
-python -m madk_core.verify --reuse
-```
-
-复用有效期一小时。要求工作树干净，代码树、位置、Python、平台、已安装依赖和关键测试开关相同。
-CI、真实验收环境变量或额外 pytest 参数会禁用复用。外部服务、忽略文件或测试环境改变时必须重新运行。
-仅在本地 Git 元数据中记录成功指纹，不能用它证明远程 CI、真实调用或发布验收。
-报告中区分实际执行和复用。权限、恢复、并发、异常重现及正式验收仍独立验证。
+本仓需要本地全量回归时统一使用下方交付入口，遵守同仓互斥。旧版 `madk_core.verify --reuse` 的一小时缓存与交付入口互不通用。任何本地记录都不能证明远程 CI、真实调用或发布验收。
 
 ## Protocol migration
 
@@ -145,8 +136,10 @@ python -m madk_core.gsd_time 475 report
 
 ### 从检查点到主线
 
-1. 改动时先做专项验证。提交后运行 `python scripts/check_delivery.py full`，执行一次完整 pytest 和 compileall。只有干净工作树、相同 Git 文件树、解释器、依赖版本、平台和选定环境变量在 24 小时内才复用本机成功记录。中断或失败不发新记录。强制重测会先清除对应记录。忽略文件、外部服务、同版本依赖内容等未被指纹覆盖的输入有变化或来源不可信时加 `--fresh`。不要跨机器复制记录。独立 CI 按原矩阵执行。
+1. 日常交付由 Worker 运行受影响的专项和 Packet 必需命令。推送后异步收集 PR 检查，Leader 可先看差异，合并前核实当前版本的结果。子任务只汇总一次成果、完整 SHA、已跑与复用的检查、CI 链接和缺口。未结束写待验证，原有结构化报告、停工和释放要求照常执行。无需双方重复全量回归。
+
+   需要本机全量回归时，干净提交上运行 `python scripts/check_delivery.py full`，执行 pytest 和 compileall。只有干净工作树、相同 Git 文件树、解释器、依赖版本、平台和选定环境变量在 24 小时内才复用本机成功记录。中断或失败不发新记录。强制重测会先清除对应记录。忽略文件、外部服务、同版本依赖内容等未被指纹覆盖的输入有变化或来源不可信时加 `--fresh`。不要跨机器复制记录。发布时按 [RELEASE](CI.zh-CN.md) 单独核验。
 2. 同一个 Git 公共目录下用该入口串行运行 full、desktop 和 scales。后两项先在 desktop 安装锁定依赖，使用副屏。锁忙就延后，勿绕过锁直接并发压测。其他仓、外部负载与直接运行的进程不受锁控制。Windows CI 将桌面启动验证已构建的同一份产物交给打包步骤，单独打包仍用 npm run package:win。
-3. [随到随审](batch-review/README.md)，每批 1 到 3 项。先核对依赖，再按完整 SHA 申请明确批准。逐项回读最新 main、PR 头、门禁和合并预览双亲，比较 git merge-tree --write-tree 的完整树。基线变化必须重算，文件树变化须重新验证，提交变更须重新批准。
+3. [随到随审](batch-review/README.md)，每批 1 到 3 项。先核对依赖，再按完整 SHA 申请明确批准。逐项回读最新 main、PR 头、门禁和合并预览双亲，比较 git merge-tree --write-tree 的完整树。基线变化必须重算，文件树变化须重新验证受影响范围，提交变更须重新批准。
 4. 合入后等 [Verify main after merge](../.github/workflows/verify-main.yml) 成功再登记完成。该工作流只读，核对 PR 的目标仓库、main、可达性、父提交与当次合入文件树。即使随后 main 前进仍按该次合入点核对，后续撤销另行追踪。合到其他分支、缺少对象、冲突或无法重建的变基均需人工排查。它不能回滚合并或批准 PR。
 5. 工作流首次启用或事件缺失时，执行 `git fetch origin main`，保存 GitHub REST 返回的该 PR JSON，再运行 `python scripts/verify_main.py PR.json --repository OWNER/REPO --fetch-head`。只在本项目可信副本上执行。失败时保留问题单，不继续下一笔合并。回写核对到的 head、merge 与 tree。
