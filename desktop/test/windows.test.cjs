@@ -222,6 +222,23 @@ function summary(changes = {}) {
         ...changes,
     }
 }
+test('legacy input rejects duplicate decoded fields before interpreting the reading', () => {
+    const { parseLegacySummary } = require('../host/legacy.cjs')
+    const raw = JSON.stringify(summary({ confidence: 'high' }))
+    const fields = [
+        '"remaining_percent":96',
+        '"remaining_\\u0070ercent":96',
+        '"confidence":"unknown"',
+        '"state":"conflict"',
+        '"account_id":"other"',
+    ]
+    for (const field of fields) {
+        for (const text of ['{' + field + ',' + raw.slice(1), raw.slice(0, -1) + ',' + field + '}'])
+            assert.throws(() => parseLegacySummary(text, t), /Duplicate JSON field/)
+    }
+    assert.deepEqual(parseLegacySummary(raw, t), legacySummary(summary(), t))
+})
+
 test('legacy summary remains read only and unwindowed, including old Worker confidence', () => {
     for (const confidence of ['high', 'measured', 'reported', 'estimated']) {
         const legacy = Object.freeze(summary({ confidence }))

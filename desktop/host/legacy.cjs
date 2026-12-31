@@ -6,6 +6,9 @@ function legacyView(entry, now = Date.now()) {
     if (now >= entry.expiresAt) return { ...entry, remaining: null, state: 'expired' }
     return entry
 }
+function parseLegacySummary(text, now) {
+    return legacySummary(require('./unique-json.cjs').parseUniqueJson(text), now)
+}
 function legacySummary(row, now = Date.now()) {
     // Only this original Worker spelling predates the 1.0 confidence enum.
     if (row?.confidence === 'high') row = { ...row, confidence: 'reported' }
@@ -26,4 +29,4 @@ function legacySummary(row, now = Date.now()) {
         observedAt, validFrom, expiresAt, unit: 'legacy-percent', state,
     }, now)
 }
-module.exports = { legacySummary, legacyView }
+module.exports = { parseLegacySummary, legacySummary, legacyView }
