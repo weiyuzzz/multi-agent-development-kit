@@ -48,3 +48,34 @@ test('checks the on-disk file and never repairs or overwrites changed output', t
     assert.throws(() => notices.check(dir, text), /do not match/)
     assert.equal(fs.readFileSync(file, 'utf8'), 'truncated')
 })
+
+function runtimeFiles(separator) {
+    const entries = require('../package-lock.json').packages
+    return Object.entries(entries)
+        .filter(([key, entry]) => key === '' || !entry.dev)
+        .map(([key]) => separator + path.posix.join(key, 'package.json').replaceAll('/', separator))
+}
+
+test('inventory matches root and runtime manifests in either archive path style', () => {
+    for (const sep of ['/', '\\']) {
+        const files = runtimeFiles(sep)
+        notices.inventory([...files.reverse(), sep + 'host', sep + 'test-package.json'])
+        assert.throws(() => notices.inventory(files.slice(1)), /Missing/)
+        assert.throws(() => notices.inventory(files.slice(0, -1)), /Missing/)
+        assert.throws(() => notices.inventory([...files, files[0]]), /Unexpected/)
+    }
+})
+
+test('rejects the fast-uri benchmark and unlisted manifests anywhere in the archive', () => {
+    const files = runtimeFiles('/')
+    for (const entry of [
+        '/node_modules/fast-uri/benchmark/package.json',
+        '\\node_modules\\fast-uri\\benchmark\\equal.mjs',
+        '/node_modules/ajv/node_modules/other/package.json',
+        '/node_modules/@hidden/unlisted/PACKAGE.JSON',
+        '/dist/other/package.json',
+        '/node_modules/fast-uri-copy/package.json',
+    ]) {
+        assert.throws(() => notices.inventory([...files, entry]), /Unexpected/)
+    }
+})

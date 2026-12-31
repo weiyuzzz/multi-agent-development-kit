@@ -40,6 +40,7 @@
     "files": [
       "dist/**",
       "host/**",
+      "!node_modules/fast-uri/benchmark{,/**}",
       {
         "from": "../schemas",
         "to": "schemas",

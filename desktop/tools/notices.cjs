@@ -39,9 +39,28 @@ function renderer(entries) {
     return notices
 }
 
+// Check the archive in both directions. A dependency can ship a nested project
+// that isn't a production package in our lockfile.
+function inventory(files) {
+    const expected = new Set(['package.json'])
+    for (const [key, entry] of Object.entries(lock)) {
+        if (key && !entry.dev) expected.add(key + '/package.json')
+    }
+    for (const file of files) {
+        const name = file.replaceAll('\\', '/').replace(/^\//, '')
+        assert(!/^node_modules\/fast-uri\/benchmark(\/|$)/i.test(name),
+            'Unexpected benchmark content: ' + name)
+        if (/(^|\/)package\.json$/i.test(name)) {
+            assert(expected.delete(name), 'Unexpected or duplicate package manifest: ' + name)
+        }
+    }
+    assert(!expected.size, 'Missing package manifests: ' + [...expected].join(', '))
+}
+
 function collect(folder) {
     const archive = path.join(folder, 'resources', 'app.asar')
     asar.uncache(archive)
+    inventory(asar.listPackage(archive))
     const extract = name => asar.extractFile(archive, path.normalize(name)).toString('utf8').trim()
     const pkg = JSON.parse(extract('package.json'))
     assert(pkg.name === lock[''].name && pkg.version === lock[''].version, 'Unexpected app version')
@@ -94,7 +113,7 @@ function verifyInstaller(folder, installer) {
     }
 }
 
-module.exports = Object.assign(afterPack, { renderer, check, verifyInstaller })
+module.exports = Object.assign(afterPack, { renderer, inventory, check, verifyInstaller })
 if (require.main === module) {
     const pkg = require('../package.json')
     const release = path.join(root, pkg.build.directories.output)
