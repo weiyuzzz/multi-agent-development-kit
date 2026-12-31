@@ -120,16 +120,16 @@ function projection() {
             }
         }
         checkDevices(stats, pools, latest)
+        // A partial preview is authoritative too. Never fill its gaps from another request.
+        const summary = (Object.hasOwn(stats, 'historyPreview') ? stats.historyPreview : history)
+            ?.summary
         return {
             asOf: at(stats.updatedAt),
             receivedAt: now,
             devices: rows,
             windows: Array.from(latest.values(), ({ row }) => row),
             today: tokens(stats.periods?.today?.totalTokens),
-            historyDays:
-                history?.summary?.activeDaysComplete === true
-                    ? tokens(history.summary.activeDays)
-                    : null,
+            historyDays: summary?.activeDaysComplete === true ? tokens(summary.activeDays) : null,
         }
     }
 }
@@ -202,26 +202,32 @@ function createHub({ origin, secret = '', send, request = fetch, now = Date.now,
                 terminal = true
                 throw Error('Unsupported Hub')
             }
-            const [stats, inventory, history] = await Promise.all([
-                get('stats'),
-                get('devices?sessions=0'),
-                get('history'),
-            ])
+            const [stats, inventory] = await Promise.all([get('stats'), get('devices?sessions=0')])
             if (active !== control) return
-            if (!Array.isArray(inventory.devices) || !history || typeof history !== 'object')
-                throw Error('Unsupported Hub')
-            last = { ...project(stats, history, now()), inventory: inventory.devices.length }
+            if (!Array.isArray(inventory.devices)) throw Error('Unsupported Hub')
+            let legacy = null
+            if (!Object.hasOwn(stats, 'historyPreview')) {
+                const history = await get('history')
+                if (active !== control) return
+                if (!history || typeof history !== 'object') throw Error('Unsupported Hub')
+                const { activeDays, activeDaysComplete } = history.summary || {}
+                legacy = { summary: { activeDays, activeDaysComplete } }
+            }
+            last = { ...project(stats, legacy, now()), inventory: inventory.devices.length }
             emit({ status: 'ready', last })
             const stream = await get('stats/stream', true)
             await consume(
                 stream,
                 (snapshot) => {
                     if (control !== active || control.signal.aborted) return
-                    const sameHistory =
-                        !!stats.historyRevision &&
-                        stats.historyRevision === snapshot.historyRevision
+                    if (
+                        !stats.historyRevision ||
+                        stats.historyRevision !== snapshot.historyRevision ||
+                        Object.hasOwn(snapshot, 'historyPreview')
+                    )
+                        legacy = null
                     last = {
-                        ...project(snapshot, sameHistory ? history : null, now()),
+                        ...project(snapshot, legacy, now()),
                         inventory: inventory.devices.length,
                     }
                     emit({ status: 'ready', last })
