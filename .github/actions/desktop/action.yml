@@ -19,7 +19,7 @@ runs:
       shell: pwsh
       working-directory: desktop
     - name: Build the per-user installer without publishing
-      run: npm run package:win
+      run: npm run package:prepared
       shell: pwsh
       working-directory: desktop
       env:

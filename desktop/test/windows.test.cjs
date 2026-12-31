@@ -3,7 +3,8 @@ const assert = require('node:assert/strict')
 const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
-const { legacySummary, balance, record, project, lifetime } = require('../host/windows.cjs')
+const { balance, record, project, lifetime } = require('../host/windows.cjs')
+const { legacySummary, legacyView, parseLegacySummary } = require('../host/legacy.cjs')
 const { empty, archive, createBook } = require('../host/book.cjs')
 const { check } = require('../host/validation.cjs')
 const { account } = require('../host/observer.cjs')
@@ -223,7 +224,6 @@ function summary(changes = {}) {
     }
 }
 test('legacy input rejects duplicate decoded fields before interpreting the reading', () => {
-    const { parseLegacySummary } = require('../host/legacy.cjs')
     const raw = JSON.stringify(summary({ confidence: 'high' }))
     const fields = [
         '"remaining_percent":96',
@@ -291,11 +291,10 @@ test('legacy summary tests the actual instant, including offsets and fractional 
     assert.equal(legacySummary(summary({ generated_at: new Date(t - 1).toISOString() }), t).remaining, null)
     const reversed = { ...row, generated_at: '2026-12-30T04:00:00.0000005Z' }
     assert.equal(legacySummary(reversed, start + 10).state, 'conflict')
-    const view = require('../host/legacy.cjs').legacyView
     const item = legacySummary(summary(), t)
-    assert.equal(view(item, t - 1).remaining, null)
-    assert.equal(view(item, t + 60_000).remaining, null)
-    assert.equal(view(view(item, t + 60_000), t).remaining, null)
+    assert.equal(legacyView(item, t - 1).remaining, null)
+    assert.equal(legacyView(item, t + 60_000).remaining, null)
+    assert.equal(legacyView(legacyView(item, t + 60_000), t).remaining, null)
 })
 test('disconnect all closes only this session in a single atomic save', () => {
     const storage = memory()

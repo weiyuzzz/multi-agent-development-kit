@@ -239,3 +239,39 @@ def classify(report, previous):
             else "status_changed"
         )
     return current
+
+
+def ready_batch(limit=3, page=1):
+    """Inspect a bounded, oldest-first subset. This is never a full observation."""
+    if type(limit) is not int or not 1 <= limit <= 3:
+        raise ValueError("choose 1 to 3 PRs")
+    if type(page) is not int or page < 1:
+        raise ValueError("choose a positive page")
+    rows, more = _get(
+        f"pulls?state=open&base=main&sort=created&direction=asc&per_page=10&page={page}"
+    )
+    if not isinstance(rows, list) or len(rows) > 100:
+        raise Incomplete("invalid_page")
+    selected = []
+    seen = set()
+    inspected = 0
+    blockers = []
+    for pr in rows:
+        if inspected == 10 or len(selected) == limit:
+            more = True
+            break
+        number, _, draft, target, state = _identity(pr)
+        if number in seen or target != "main" or state != "open":
+            raise Incomplete("invalid_page")
+        seen.add(number)
+        if draft:
+            continue
+        inspected += 1
+        row = _inspect(pr)
+        if row["green"]:
+            selected.append({"pr": number, "head": row["head"]})
+        elif set(row["reasons"]) <= {"ci_not_success", "missing_run", "missing_jobs", "stale_run"}:
+            blockers.append(number)
+        else:
+            raise Incomplete("incomplete_observation")
+    return {"candidates": selected, "skipped": blockers, "partial": more}

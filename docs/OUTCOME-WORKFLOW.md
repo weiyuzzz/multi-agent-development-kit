@@ -123,3 +123,30 @@ Keep existing event IDs and v1 payloads intact. Never synthesize a release from 
 完整范围的未启动、设计、离线验证、真实接口、端到端、正式验收依次为 0%、20%、40%、60%、80%、100%。
 按权重乘阶段求和。逐项附证据，回归时降级，未知权重单列且不重分配。
 模拟、CLI 帮助或无关进程不能证明真实 Agent 执行。这一历史指标不改变 #19 的验收范围。
+
+## 交付核对与 GSD 计时
+
+在本仓按 Issue 记录当前前台工作。使用受信任、已存在的本地 GSD 目录，默认是当前目录下的 `.planning`。外置目录在任务号前加 `--planning PATH`。按实际阶段切换，以下为命令示例。
+
+```sh
+python -m madk_core.gsd_time 475 start research
+python -m madk_core.gsd_time 475 switch code
+python -m madk_core.gsd_time 475 switch test
+python -m madk_core.gsd_time 475 switch rework --reason integration
+python -m madk_core.gsd_time 475 switch test
+python -m madk_core.gsd_time 475 switch approval
+python -m madk_core.gsd_time 475 stop
+python -m madk_core.gsd_time 475 report
+```
+
+- 调研、编码、测试、返工、等待审批分别记录。仅在前台确实等批准时切到 approval。并行 CI 的开始、结束和重跑次数从 Actions 单列，不能把重叠时间相加或当作人时。返工按 defect、integration、test、environment、scope 区分产品缺陷、整合、测试问题、环境与范围变动，修正后切回测试。
+- 休息、切任务前 stop，再次开始用 start。每个目录的 madk-timing.sqlite3 同时只允许一个活动区间。中断后先 report，核对 active 后继续。无法确认的当前区间用 discard 作废，时钟回退先校时。相同阶段与原因的重复启动不重计。
+- 交接时把[汇总](../schemas/gsd-time.schema.json)写入本地 GSD 验收记录。elapsed_ms 只累计已结束的有效区间，未测为 null。intervals 给出段数，rework_ms 按原因细分，discarded 是废弃段数。禁止按提交间隔补算工时。不要上传原始库或本机路径。
+
+### 从检查点到主线
+
+1. 改动时先做专项验证。提交后运行 `python scripts/check_delivery.py full`，执行一次完整 pytest 和 compileall。只有干净工作树、相同 Git 文件树、解释器、依赖版本、平台和选定环境变量在 24 小时内才复用本机成功记录。中断或失败不发新记录。强制重测会先清除对应记录。忽略文件、外部服务、同版本依赖内容等未被指纹覆盖的输入有变化或来源不可信时加 `--fresh`。不要跨机器复制记录。独立 CI 按原矩阵执行。
+2. 同一个 Git 公共目录下用该入口串行运行 full、desktop 和 scales。后两项先在 desktop 安装锁定依赖，使用副屏。锁忙就延后，勿绕过锁直接并发压测。其他仓、外部负载与直接运行的进程不受锁控制。Windows CI 将桌面启动验证已构建的同一份产物交给打包步骤，单独打包仍用 npm run package:win。
+3. [随到随审](batch-review/README.md)，每批 1 到 3 项。先核对依赖，再按完整 SHA 申请明确批准。逐项回读最新 main、PR 头、门禁和合并预览双亲，比较 git merge-tree --write-tree 的完整树。基线变化必须重算，文件树变化须重新验证，提交变更须重新批准。
+4. 合入后等 [Verify main after merge](../.github/workflows/verify-main.yml) 成功再登记完成。该工作流只读，核对 PR 的目标仓库、main、可达性、父提交与当次合入文件树。即使随后 main 前进仍按该次合入点核对，后续撤销另行追踪。合到其他分支、缺少对象、冲突或无法重建的变基均需人工排查。它不能回滚合并或批准 PR。
+5. 工作流首次启用或事件缺失时，执行 `git fetch origin main`，保存 GitHub REST 返回的该 PR JSON，再运行 `python scripts/verify_main.py PR.json --repository OWNER/REPO --fetch-head`。只在本项目可信副本上执行。失败时保留问题单，不继续下一笔合并。回写核对到的 head、merge 与 tree。

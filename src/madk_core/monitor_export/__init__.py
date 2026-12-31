@@ -9,23 +9,17 @@ from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from madk_core._json_hooks import unique_keys
 from madk_core.web_read_api import serve
 
 LIMIT = 1 << 20
 _SUBJECT = {"alpha": "alice", "beta": "bob"}
 
 
-def _unique(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate key")
-    return result
-
-
 def _validate(raw: bytes, project: str):
     if len(raw) > LIMIT:
         raise ValueError("oversized snapshot")
-    response = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    response = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
     if type(response) is not dict:
         raise ValueError("expected single response")
     stamp = response.get("as_of")

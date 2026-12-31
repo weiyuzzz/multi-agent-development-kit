@@ -23,3 +23,9 @@ python -m madk_core.batch_review --live --output ../batch-live
 退出码 0 表示完整发布，1 表示观测未知，2 表示参数、目录锁或本地读写错误，130 表示人工中断。工具仅本地导出，不评论、不批准、不合并，也不推断停工。
 
 离线回归可运行 `python -m pytest -q tests/batch_review tests/review_inbox tests/review_watch`。
+
+## 及时送审
+
+`python -m madk_core.batch_review --live --next` 只读列出最早创建、目标为 main、非草稿且 CI 通过的候选及完整提交。默认最多 3 项，可以指定 `--next 1` 或 `--next 2`。准备好一项就送审，不等凑齐。前一批未处理完不继续攒独立 PR，先排查阻塞、重复修复和依赖。
+
+每次最多取一页 10 项。skipped 列出缺少有效 CI 或结果过期的编号，partial 提醒未覆盖全部。前页持续阻塞时可指定 `--page 2` 查看下一页，列表变动后从第一页重新核对。遇到身份变化或接口异常时不输出可用批次。该入口不发布报告、不移动游标，也不检查依赖或授予合并权限。逐项执行[交付核对](../OUTCOME-WORKFLOW.md)。

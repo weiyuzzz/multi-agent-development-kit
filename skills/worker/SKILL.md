@@ -115,3 +115,9 @@ Follow [the quickstart](../../docs/WORKER-QUICKSTART.md) with an enrolled host o
 Use the exact workspace returned by `madk start`. Wait for Leader authorization.
 Show the operator the diff, full commit, and sanitized evidence before publication.
 Only the operator confirms prior stoppage or authorizes publication. Stop after delivery.
+
+## Kit repository delivery
+
+For this kit, follow the [GSD timer and local verification procedure](../../docs/OUTCOME-WORKFLOW.md).
+Record the reason for rework, reuse only valid local results, and stop the
+foreground interval at handoff. Keep the execution and delivery authority above.

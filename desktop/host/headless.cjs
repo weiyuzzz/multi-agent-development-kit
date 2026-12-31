@@ -112,4 +112,4 @@ if (require.main === module) {
         },
     )
 }
-module.exports = { collect, claudeStatus, claudeAuth }
+module.exports = { collect, claudeStatus }

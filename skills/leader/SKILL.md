@@ -126,3 +126,11 @@ Pause routine dispatch on two stagnant batches, three simulation-only batches,
 two comparable forecast increases, over 150% effort, unapproved scope or idle
 capacity without valuable work. Record cause and correction before resuming.
 A planning pause never releases leases or silently cancels existing work.
+
+## Kit repository delivery
+
+Use the [foreground GSD timer and delivery checks](../../docs/OUTCOME-WORKFLOW.md)
+when working on this kit. Send one to three ready PRs promptly with
+`python -m madk_core.batch_review --live --next`. Recheck dependencies, explicit
+approval of each SHA and the current merge tree. Require post-merge evidence
+on main before closing each child or moving to the next merge.

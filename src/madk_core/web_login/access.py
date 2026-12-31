@@ -9,14 +9,8 @@ from pathlib import Path
 
 from flask import abort, jsonify
 
+from .._json_hooks import unique_keys
 from ..errors import MadkError
-
-
-def unique_keys(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate key")
-    return result
 
 
 def identifier(value):

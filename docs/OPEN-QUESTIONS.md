@@ -1,17 +1,25 @@
-# Open Questions Before V1 Freeze
+# Open Questions by Release Scope
 
-These items are intentionally not guessed in the first protocol foundation.
+Use the [release checklist](RELEASE-PREP.md) for supervised V1 and the [roadmap](ROADMAP.md) for later milestones. The questions below separate current operating limits from deployment decisions.
 
-| Item | Why it remains open | Required decision/validation |
-|---|---|---|
-| Unknown Session timeout | Different platforms report status at different cadences | Define per-platform heartbeat expectations and per-project override bounds |
-| GitHub App permissions | The [server broker](token-broker/README.md) has offline tests. Live installation and permission checks remain open. | Verify the [permission matrix](GITHUB-APP-PERMISSIONS.md) on disposable repositories, including repository narrowing, token scope and rejection of identity overrides. |
-| Cross-repository Sub-issues | Read-only native parent/child discovery is implemented; cross-owner write behavior and GraphQL installation-token authorization are not live-verified | Validate GraphQL add/remove/reparent on disposable repositories; use explicit MADK relationship/dependency records only as a documented fallback, and never infer blocked-by from parent-child hierarchy |
-| Quota adapters | Not every coding-agent platform exposes a reliable quota API | Implement only documented/readable sources; otherwise record reported/estimated/unknown |
-| Session wake-up | Generic cross-session messaging is not guaranteed | Keep manual resume in V1; add platform-specific adapters only with supported APIs |
-| Web authentication | [OIDC pilot](web-access/ADR-001-independent-login.md) behind private HTTPS | Owner to approve production issuer, MFA, recovery and deployment |
-| Windows deployment | Service runner and upgrade mechanism are not selected | Compare Windows Service, scheduled task, and local process packaging |
-| Global usage index reconciliation | Project repositories own lease truth; Global Registry is a projection | Define stale-index repair and webhook/reconciliation cadence during adapter implementation |
-| Priority suggestion workflow | User owns official priority; Leader may suggest missing priorities | Define whether suggested priority is only a comment or a dedicated metadata field |
+## Supervised V1
 
-None of these open questions blocks testing the V0.1 state engine and Skills. They must be resolved before claiming a complete production V1.
+| Topic | Current boundary | What to verify |
+| --- | --- | --- |
+| Unknown Session | A stale heartbeat cannot establish that a Worker stopped. | Record heartbeat timing, clock skew and reconnection behavior in the [two-device checks](V1-DEVICE-ACCEPTANCE.md). Keep the lease until the Leader verifies release. |
+| Quota | Dispatch uses registered quota. Estimates are advisory. | Keep missing observations unknown. The [desktop quota view](v3-desktop/D02.zh-CN.md) has separate V3 acceptance criteria. |
+| Session wake-up | V1 supports manual resume. | Keep [opt-in automation](AUTO-DELIVERY.zh-CN.md) separate. Verify platform support before claiming remote wake-up. |
+| Sub-issues | The [collaborator drill](SUB-ISSUE-LIVE-VALIDATION.md) covered same-repository writes. | Document that limit for the candidate. Use explicit dependencies for scheduling, independently of the parent/child hierarchy. |
+
+## V2 deployment and administration
+
+| Topic | Available evidence | Open decision or validation |
+| --- | --- | --- |
+| GitHub App | The [broker](token-broker/README.md) has offline tests. | Verify the [permission matrix](GITHUB-APP-PERMISSIONS.md), repository narrowing and rejection of identity overrides on approved disposable repositories. Check installation-token authorization and cross-owner add, remove and reparent behavior separately. |
+| Web authentication | [OIDC pilot](web-access/ADR-001-independent-login.md) behind private HTTPS | Obtain owner approval for the production issuer, MFA, recovery and deployment. Verify role isolation and revocation with real organization roles. |
+| Global usage index | [Registry Sync](registry-sync/README.md) supports backfill, foreground polling and freshness checks against the highest observed revision. Project repositories own lease history. | Decide how to schedule hosted reconciliation. Verify stale-index alerts, recovery and suspension across all participating projects. |
+| Windows deployment | The [local synchronization host](sync-host/README.md) can run as a local process. | Decide how to run and upgrade a hosted instance. Compare a Windows service, a scheduled task and local packaging. |
+
+## Priority suggestions
+
+The owner sets official priorities. Decide whether to record Leader suggestions in a comment or in separate metadata. Suggestions cannot change the official priority.

@@ -1,0 +1,24 @@
+name: Verify main after merge
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare main ancestry, parents and resulting content
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/verify_main.py "$GITHUB_EVENT_PATH" --repository "$REPOSITORY" --fetch-head

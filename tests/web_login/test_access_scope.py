@@ -80,6 +80,15 @@ def test_grant_change_revokes_session(tmp_path, case):
     assert client.get("/auth/session").status_code == 401
 
 
+def test_policy_rejects_duplicate_decoded_role(tmp_path):
+    _, path, data = setup(tmp_path)
+    raw = json.dumps(data).replace('"role":', r'"r\u006fle":"admin","role":', 1)
+    assert json.loads(raw) == data
+    path.write_text(raw)
+    with pytest.raises(ValueError, match="duplicate key"):
+        Policy(path, Provider.issuer, lambda: 1).resolve("subject")
+
+
 @pytest.mark.parametrize("version", ["1.0", "2.0", None, 1])
 def test_policy_version(tmp_path, version):
     client, path, data = setup(tmp_path)

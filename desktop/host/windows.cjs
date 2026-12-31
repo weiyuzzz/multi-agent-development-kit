@@ -101,7 +101,4 @@ function project(history, now) {
             }
         })
 }
-function legacySummary(row, now) {
-    return require('./legacy.cjs').legacySummary(row, now)
-}
-module.exports = { project, record, balance, legacySummary, lifetime, bindUntil, arrivalOrder }
+module.exports = { project, record, balance, lifetime, bindUntil, arrivalOrder }

@@ -6,7 +6,7 @@ Start with the [Issue workflow](docs/ISSUE-MANAGEMENT.zh-CN.md). Search before f
 
 - [Project goal and prerequisites](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/decisions/)
 - [Core Protocol](docs/CORE-PROTOCOL.md) · [Leader](skills/leader/SKILL.md) · [Worker](skills/worker/SKILL.md)
-- [Active plans](docs/exec-plans/active/) · [Accepted plans](docs/exec-plans/completed/)
+- [Active plans](docs/exec-plans/active/) · [Archived plans](docs/exec-plans/completed/)
 - [Known pitfalls and technical debt](docs/exec-plans/tech-debt-tracker.md) · [Knowledge ownership](docs/BUSINESS-REPO.zh-CN.md)
 - Run `python init` from the root for the [offline CLI smoke check](init).
   Use Python 3.11+ with the dev extra installed. Expect `MADK smoke passed`.
@@ -33,6 +33,10 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 6. Do not claim GitHub integration, Web functionality, quota reading, or session wake-up is implemented unless working code and tests exist.
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
 8. Run `python -m pytest -q` and `python -m compileall -q src tests` before delivery.
+   Use `python scripts/check_delivery.py full` for these checks on a clean checkpoint.
+   Reuse a local pass for at most 24 hours on the same tree and runtime fingerprint.
+   Force `--fresh` for uncertain inputs. CI and merge checks remain independent.
+   Run local desktop performance checks via the same launcher (`desktop` or `scales`).
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
 
 For MADK development the V1 baseline is #19 (#20–30). Track #51 extensions separately.
@@ -42,6 +46,9 @@ Group implementation, tests and docs by user outcome. No separate assignments fo
 Reuse unchanged evidence. Do not repeat identical searches or reopen settled analysis
 without a missing fact, changed input or safety requirement. After three unproductive
 reads, change approach or report the actual blocker. Always recheck mutable authority.
-Only merge after explicit user approval for the reviewed version.
+Track foreground phases in GSD as described in the outcome workflow.
+Send ready PRs for review promptly, at most three per batch. Only merge after
+explicit user approval for the reviewed version. Check the latest merge tree
+before each merge and verify main after it before marking delivery complete.
 
 The project follows: **GitHub stores facts; the Leader decides; Workers execute.**

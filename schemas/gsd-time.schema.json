@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local GSD foreground timing report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task", "active", "elapsed_ms", "intervals", "rework_ms", "discarded"],
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "phases": {
+      "type": "object",
+      "required": ["research", "code", "test", "rework", "approval"],
+      "maxProperties": 5
+    }
+  },
+  "properties": {
+    "task": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"},
+    "active": {
+      "type": ["null", "object"],
+      "required": ["phase", "reason", "started_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "phase": {"enum": ["research", "code", "test", "rework", "approval"]},
+        "reason": {"enum": [null, "defect", "integration", "test", "environment", "scope"]},
+        "started_ms": {"$ref": "#/$defs/count"}
+      },
+      "if": {"properties": {"phase": {"const": "rework"}}},
+      "then": {"properties": {"reason": {"type": "string"}}},
+      "else": {"properties": {"reason": {"type": "null"}}}
+    },
+    "elapsed_ms": {
+      "$ref": "#/$defs/phases",
+      "additionalProperties": {"type": ["null", "integer"], "minimum": 0}
+    },
+    "intervals": {"$ref": "#/$defs/phases", "additionalProperties": {"$ref": "#/$defs/count"}},
+    "rework_ms": {
+      "type": "object",
+      "propertyNames": {"enum": ["defect", "integration", "test", "environment", "scope"]},
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "discarded": {"$ref": "#/$defs/count"}
+  }
+}
