@@ -1,6 +1,6 @@
 """In-memory reference state machine for core MADK execution rules.
 
-This engine is intentionally adapter-free. GitHub, Web, and platform-specific
+This engine is intentionally adapter-free. GitHub, administration, and platform-specific
 Session adapters should call these transitions rather than inventing their own.
 """
 
@@ -47,6 +47,9 @@ from .policy import (
     ensure_single_active_per_account_in_project,
     ensure_single_active_per_worker,
 )
+
+# Persisted audit identity from earlier versions. It grants no permission.
+_ADMIN_ACTOR = "web-admin"
 
 
 class ProtocolEngine:
@@ -131,7 +134,7 @@ class ProtocolEngine:
         )
 
     def register_project(
-        self, project: ProjectRuntime, *, actor_id: str = "web-admin"
+        self, project: ProjectRuntime, *, actor_id: str = _ADMIN_ACTOR
     ) -> None:
         if project.project_id in self.projects:
             raise PolicyViolation(f"Project {project.project_id} already exists")
@@ -167,7 +170,7 @@ class ProtocolEngine:
     def change_leader(
         self, project_id: str, *, new_leader_agent_id: str, actor_id: str
     ) -> None:
-        """Record a Leader replacement; the calling Web adapter must authorize the admin."""
+        """Record a Leader replacement; the calling adapter must authorize the admin."""
         project = self._get_project(project_id)
         old_leader = project.leader_agent_id
         project.leader_agent_id = new_leader_agent_id
@@ -183,7 +186,7 @@ class ProtocolEngine:
             payload={"previous_leader_agent_id": old_leader, "new_leader_agent_id": new_leader_agent_id},
         )
 
-    def add_account(self, account: Account, *, actor_id: str = "web-admin") -> None:
+    def add_account(self, account: Account, *, actor_id: str = _ADMIN_ACTOR) -> None:
         if account.account_id in self.accounts:
             raise PolicyViolation(f"Account {account.account_id} already exists")
         self.accounts[account.account_id] = account
@@ -196,7 +199,7 @@ class ProtocolEngine:
             payload={"platform": account.platform, "username": account.username},
         )
 
-    def add_member(self, member: ProjectAgent, *, actor_id: str = "web-admin") -> None:
+    def add_member(self, member: ProjectAgent, *, actor_id: str = _ADMIN_ACTOR) -> None:
         if member.account_id not in self.accounts:
             raise NotFoundError(f"Account {member.account_id} does not exist")
         if self.accounts[member.account_id].status is not AccountStatus.ACTIVE:
@@ -745,7 +748,7 @@ class ProtocolEngine:
             actor_id=actor_id,
         )
 
-    def request_account_suspension(self, account_id: str, *, actor_id: str = "web-admin") -> None:
+    def request_account_suspension(self, account_id: str, *, actor_id: str = _ADMIN_ACTOR) -> None:
         account = self._get_account(account_id)
         if account.status not in {AccountStatus.ACTIVE, AccountStatus.SUSPENDING}:
             raise InvalidTransition(f"Cannot suspend account in state {account.status}")
@@ -771,7 +774,7 @@ class ProtocolEngine:
             actor_id=actor_id,
         )
 
-    def finalize_account_suspension(self, account_id: str, *, actor_id: str = "web-admin") -> None:
+    def finalize_account_suspension(self, account_id: str, *, actor_id: str = _ADMIN_ACTOR) -> None:
         account = self._get_account(account_id)
         if account.status is not AccountStatus.SUSPENDING:
             raise InvalidTransition("Account must be suspending before final suspension")
@@ -791,7 +794,7 @@ class ProtocolEngine:
             actor_id=actor_id,
         )
 
-    def restore_account(self, account_id: str, *, actor_id: str = "web-admin") -> None:
+    def restore_account(self, account_id: str, *, actor_id: str = _ADMIN_ACTOR) -> None:
         account = self._get_account(account_id)
         if account.status is not AccountStatus.SUSPENDED:
             raise InvalidTransition("Only a fully suspended account can be restored")
@@ -804,7 +807,7 @@ class ProtocolEngine:
             actor_id=actor_id,
         )
 
-    def remove_account(self, account_id: str, *, actor_id: str = "web-admin") -> None:
+    def remove_account(self, account_id: str, *, actor_id: str = _ADMIN_ACTOR) -> None:
         account = self._get_account(account_id)
         if account.status is not AccountStatus.SUSPENDED:
             raise PolicyViolation("Account must be fully suspended before global removal")

@@ -258,7 +258,7 @@ def test_bad_link_time_keeps_workbench_readable_and_recovers(tmp_path, stamp):
         ("2026-12-01T00:00:00Z", "running"),
     ],
 )
-def test_link_clock_uses_the_instant_and_exposes_web_time(tmp_path, stamp, expected):
+def test_link_clock_uses_the_instant_and_exposes_projection_time(tmp_path, stamp, expected):
     data, doc = sample()
     doc["links"][-1]["observed_at"] = stamp
     result = project(tmp_path / "links", data, doc)

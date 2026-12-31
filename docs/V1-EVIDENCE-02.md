@@ -15,7 +15,7 @@
 | #24 Broker | [#162][162] 基础实现和[签名、拒绝、撤销测试](../tests/token_broker/test_server.py)在本版可用 | 试用保留 PAT 与协作者方式。不能据此宣称真实安装或生产 Broker 验收通过 |
 | #25 登记 | [#164][164] 已合并。[双项目重放](../tests/test_v1_evidence.py)与[暂停测试](../tests/test_protocol_engine.py#L282-L333)可复验 | 真实多项目连续同步、过期告警、全项目暂停审计仍缺 |
 | #26 Windows | [#156][156] 已合并，后台心跳、断点与 SQLite 重建有测试和[实机回执][win] | 缺真实远端断网增量追赶，详见下文 |
-| #27 API | [#165][165] 已合并，[五个 GET 接口](web-read-api/status.md)支持宿主授权及撤权 | 无独立生产登录、管理员专属写入和撤权审计 |
+| #27 API | [#165][165] 已合并，[五个 GET 接口](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/docs/web-read-api/status.md)支持宿主授权及撤权 | 无独立生产登录、管理员专属写入和撤权审计 |
 | #28 总览 | [#166][166] 已合并，[原浏览器证据][ui]及[HTTP 与总览对照](../tests/test_v1_readback.py) | 合成快照可复核，页面未直接消费 HTTP 接口，真实管理操作闭环仍缺 |
 | #29 Skills | [Mac 与云端两个 Codex 环境](SKILL-PLATFORM-VALIDATION.md)有任务记录 | [所有者将第二产品验证移至 V2][owner]，不能宣称已验证两种产品 |
 | #30 放行 | [#167][167]、[#169][169] 已合并。下文逐项核对 | [所有者明确暂不发布][owner]，试用反馈和修复后重新核验 |
@@ -44,7 +44,7 @@
 - [同一快照对照测试](../tests/test_v1_readback.py)在两个合成项目放置相同派单 ID，
   用一个 Leader 的授权分别读取回环 HTTP 和进程内 ReadAPI 渲染的 HTML。
   从 active 改为 blocked 后，汇总、详情和重生成页面一致。跨项目与撤权后
-  HTTP 均为 403，未触发数据加载，HTML 拒绝渲染。页面仍是[独立快照](overview/README.md)，
+  HTTP 均为 403，未触发数据加载，HTML 拒绝渲染。页面仍是[独立快照](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/docs/overview/README.md)，
   无自动刷新。此项不能代替独立登录、真实双项目授权和管理员操作后回读。
 
 ## 安全复核笔记
@@ -52,7 +52,7 @@
 | 边界 | 已查的控制 | 仍需安全负责人签核 |
 | --- | --- | --- |
 | 凭据与 Broker | [安全基线](SECURITY.md)、[ADR-0010](decisions/ADR-0010-token-broker.md)及测试核对路由分权、拒绝未授权操作、签名、撤销和脱敏 | PAT 权限可能跨项目，客户端角色检查不能限制直接仓库写入。试用限受信协作者，需核实最小权限、轮换与泄漏响应 |
-| 隔离与登录 | [授权测试](../tests/web_access/test_web_access_policy.py#L74-L203)及[HTTP 测试](../tests/web_read_api/test_project_status_http.py)覆盖作用域、过期、伪造输入和失败隐藏 | 宿主提供身份。缺登录提供方决策、会话保护、滥用防护、恢复与管理员独占成员及 Leader 变更 |
+| 隔离与登录 | [授权测试](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/tests/web_access/test_web_access_policy.py#L74-L203)及[HTTP 测试](https://github.com/weiyuzzz/multi-agent-development-kit/blob/a85546d89f4a28a50b978043689295c755f12de1/tests/web_read_api/test_project_status_http.py)覆盖作用域、过期、伪造输入和失败隐藏 | 宿主提供身份。缺登录提供方决策、会话保护、滥用防护、恢复与管理员独占成员及 Leader 变更 |
 | 审计与恢复 | [交付测试](../tests/test_delivery.py)和[事件日志约束](GITHUB-ADAPTER.md)可关联操作者与派单 | 缺独立持久审计、跨进程撤销及端到端拒绝记录。正式复验须记录角色、时间、操作、结果和关联 ID，排除凭据及响应正文 |
 
 ## 协议 15 项

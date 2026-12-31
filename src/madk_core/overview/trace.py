@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _ISSUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[1-9][0-9]*")
 # fromisoformat also accepts compact dates and normalizes invalid offset minutes.
-# Every verified timestamp is consumed by Date.parse in the workbench.
+# Every verified timestamp is consumed by the timeline consumer.
 _OBSERVED_AT = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
     re.ASCII | re.IGNORECASE,

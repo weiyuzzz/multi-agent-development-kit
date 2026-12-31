@@ -8,7 +8,6 @@ macOS：
 cache=$(mktemp -d)
 python -m madk_core.progress_watch --cache-dir "$cache" --live --cycles 2 --interval 120
 python -m madk_core.progress_watch --cache-dir "$cache"
-python -m madk_core.web_read_api --cache-dir "$cache"
 ~~~
 
 PowerShell：
@@ -17,10 +16,9 @@ PowerShell：
 $cache = Join-Path ([System.IO.Path]::GetTempPath()) ("madk watch " + [guid]::NewGuid())
 python -m madk_core.progress_watch --cache-dir $cache --live --cycles 2 --interval 120
 python -m madk_core.progress_watch --cache-dir $cache
-python -m madk_core.web_read_api --cache-dir $cache
 ~~~
 
-在 #83 的控制台键入 `operator`，再输入 `get /v1/projects/madk/progress` 和 `quit`。对照观测与尝试时间、Issue/PR 计数、状态及错误码。HEAD 对照可用 #81 的离线完整快照 `python -m madk_core.public_progress --cache-dir <目录>` 和 #83 输出按 PR 编号比较。watch 的 JSON 行仅含轮次、时间、数量、状态和错误码，未知数量为 null。
+用 `python -m madk_core.public_progress --cache-dir <目录>` 离线核对缓存的 PR 编号和 HEAD。watch 仅输出轮次、时间、数量、状态和错误码。未知数量为 null。
 
 同一目录的 watcher 通过本机 SQLite 排他锁互斥，退出后可重启。#81 自有每轮写锁与原子替换保护原缓存格式。限流立即停止，普通错误受三轮上限约束。失败保留上次完整数据并标旧。Ctrl+C 返回 130。刷新中断由 #81 保留 unconfirmed 状态，等待期间中断保留最近已提交轮次。最终轮失败、限流或锁冲突返回 1。离线输出及退出码需结合 status 判断新鲜度。
 

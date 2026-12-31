@@ -2,6 +2,23 @@
 
 Start with the [Issue workflow](docs/ISSUE-MANAGEMENT.zh-CN.md). Search before filing, link the parent, and record acceptance evidence on the child Issue.
 
+## MADK product scope
+
+For this kit, Electron desktop is the graphical client. CLI, Leader, Worker and
+shared adapters remain supported. The standalone Web product is retired.
+Do not recreate a browser dashboard, independent login, administration server,
+pairing launcher, or their CI, release gates or Issues without explicit new
+owner approval. This applies before planning, dispatch, rework and review.
+Historical Issues, plans, tests and documentation confer no such approval.
+Preserve desktop React, local IPC, authenticated integrations, project isolation,
+revocation, audit, synchronization and lease checks. Keep this policy local
+to MADK development. It does not limit applications built using MADK.
+
+Use #19 for current scope, #30 and #265 for supervised V1, #25 for trusted
+administration and sync, and #283 for desktop. Prefer an existing outcome.
+Aim for about ten open Issues and at most three active outcomes. Never close
+unreconciled work to meet a count. Track extensions separately in the roadmap.
+
 ## Repository map
 
 - [Project goal and prerequisites](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/decisions/)
@@ -30,7 +47,7 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 3. Keep the core package platform-neutral; platform-specific integrations belong in adapters.
 4. Add tests for state transitions, concurrency rules, and recovery behavior.
 5. Update JSON Schemas and documentation whenever persisted data changes.
-6. Do not claim GitHub integration, Web functionality, quota reading, or session wake-up is implemented unless working code and tests exist.
+6. Do not claim GitHub integration, quota reading, or session wake-up is implemented unless working code and tests exist.
 7. Never add credentials, tokens, cookies, or secrets to source files, examples, or Git history.
 8. Follow [DEV and RELEASE checks](docs/CI.zh-CN.md). For ordinary delivery run
    affected checks locally, including required Packet commands and risk-specific
@@ -40,7 +57,7 @@ This repository implements the Multi-Agent Development Kit itself. Before making
    `--fresh` for uncertain inputs, and the same launcher for desktop or scales.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.
 
-For MADK development the V1 baseline is #19 (#20–30). Track #51 extensions separately.
+Use the [roadmap](docs/ROADMAP.md) for historical scope and deferred extensions.
 A user pause blocks new assignments and reservations. Never infer reactivation from quota.
 Use [the outcome workflow](docs/OUTCOME-WORKFLOW.md) before dispatch or review.
 Group implementation, tests and docs by user outcome. No separate assignments for internal steps.

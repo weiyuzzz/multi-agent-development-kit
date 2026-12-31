@@ -1,6 +1,6 @@
 # MADK V1 发布说明草稿
 
-**未发布，暂缓放行。** 本草稿描述 [主线核查基线 cc6d1bc](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6)，尚未冻结候选提交。
+**未发布，暂缓放行。** 本草稿在范围调整前的 [主线核查基线 cc6d1bc](https://github.com/weiyuzzz/multi-agent-development-kit/commit/cc6d1bc34b1bfe4adbc84ed38e45dd51a75a56d6)上更新，尚未冻结候选提交。
 版本号、发布日期和最终提交待所有者确认。请先查看[合并后回读](V1-EVIDENCE-02.md)、[原始验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
 
 ## 适用场景
@@ -15,7 +15,7 @@
 - **交付复核**：Leader 可验证持久化报告和对应 PR。推荐先验证、确认原会话停工、显式释放并回读，再按审批合并。PR 创建或会话失联均不能代替释放。
 - **权限与同步试点**：[服务端 Broker](token-broker/README.md)已有离线测试，[本地同步](registry-sync/README.md)可重放导出事件。两者均未在本轮作为托管服务验收。
 - **原生子议题**：适配器可读取关系。[写入演示](SUB-ISSUE-LIVE-VALIDATION.md)由协作者直接调用 GraphQL，在同一个可丢弃仓库中完成。
-- **React 工作台**　[构建并在本机配对](overview/README.md)后，正式界面通过同源 `GET /v1/workbench` 读取项目数据，可核对派单、心跳、交接与释放证据。未连接时不展示样例。页面轮询间隔为 30 秒，真实跨设备延迟仍待[两机验收](V1-DEVICE-ACCEPTANCE.md)。
+- **操作入口**　使用 [CLI](INSTALL-GUIDE.md) 核对授权项目。独立 Web 已停止交付，升级前请阅读[迁移说明](decisions/ADR-0011-desktop-cli.md)。[桌面端](v3-desktop/D01.zh-CN.md)和[两机验收](V1-DEVICE-ACCEPTANCE.md)另行验证。
 - **额度**　V1 派单依赖手动登记的剩余额度。[V3 桌面端](v3-desktop/D02.zh-CN.md)可只读核对选定实例的可见窗口，缺测保持未知。本地估算仅供参考。有效读数 ≤15% 时 `leader-status` 建议暂停。缺少重置时间、到达重置时间、观测时间冲突或读数未知时需人工核实，不自动暂停、恢复或改派。
 - **Windows 宿主**：[后台启动与重建](sync-host/README.md)已有合成数据验证，仍需真实远端断网恢复。
 
@@ -35,6 +35,6 @@
 
 ## 尚未承诺的能力
 
-所有者将 [App 安装令牌验证与迁移](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682315924)及[第二产品 Skills 验证](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682254524)移至 V2。当前 PAT 与协作者方案限所有者试用。跨仓子议题写入、在线全局暂停、Windows 真实远端恢复和 Web 管理权限闭环仍需证据或范围裁决。正式工作台默认只读。独立登录、全局管理操作和第二种 Agent 产品验证归 V2。
+所有者将 [App 安装令牌验证与迁移](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682315924)及[第二产品 Skills 验证](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682254524)移至 V2。当前 PAT 与协作者方案限所有者试用。跨仓子议题写入、在线全局暂停、Windows 真实远端恢复仍需证据或范围裁决。全局管理操作归 V2。第二种 Agent 产品待选定。
 
 V1 不承诺通用远程唤醒。V2 的授权[单次拉取](registry-sync/README.md)仍需独立验证持续同步和告警。V3 桌面端的额度观测不授权派单或自动恢复。最终发布前应按候选提交更新这些限制、测试结果和审批记录。

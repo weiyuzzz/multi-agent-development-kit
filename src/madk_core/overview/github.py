@@ -10,7 +10,7 @@ from ..decisions import check_lease_sources, verify_handoff_release
 from ..enums import EventType, SessionStatus
 from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet, _validate_id
 from ..github_client import GitHubClient
-from ..web_access import Authority, Grant, ReadAPI
+from ..read_access import Authority, Grant, ReadAPI
 from . import project_data
 from .evidence import attach_evidence, checkpoint
 
@@ -260,7 +260,7 @@ def github_snapshot(client, repository, previous=None, handoffs=None):
         data = project_data(ReadAPI(authority, snapshot), session, [project])[project]
         reports = attach_evidence(adapter, config, packets, events, data)
         if handoffs is not None:
-            # Kept outside the browser projection, cached with this revision only.
+            # Kept outside the shared projection, cached with this revision only.
             handoffs.clear()
             handoffs.update(reports)
         if "outcome_control" in config.get("policies", {}):

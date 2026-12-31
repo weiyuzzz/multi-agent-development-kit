@@ -1,4 +1,4 @@
-"""Authorized, atomic data projection for the React workbench."""
+"""Authorized, atomic data projection for project monitoring."""
 
 
 def project_data(api, session, projects):

@@ -32,11 +32,11 @@ The latest observation is selected by `observed_at`, not arrival order. Keep all
 
 Workers write quota reports to the Project MADK Repository. When Windows is offline, the reports remain queued in GitHub. When Windows returns, it imports observations idempotently into the Global Registry and refreshes project-scoped snapshots.
 
-The dashboard must show the last observation time and last successful synchronization time separately.
+The monitoring client must show the last observation time and last successful synchronization time separately.
 
 ## 4. Account suspension
 
-Web admin sets the account to `suspending`, which blocks new Active/Reserved work globally and revokes unstarted Reserved authorizations. Each project Leader independently finishes or hands off its Active task. Web cannot force-release project execution leases. The account becomes `suspended` only after all project leases are released.
+The authorized administrator sets the account to `suspending`, which blocks new Active/Reserved work globally and revokes unstarted Reserved authorizations. Each project Leader independently finishes or hands off its Active task. An administrator cannot force-release project execution leases. The account becomes `suspended` only after all project leases are released.
 
 ## 5. Global account usage index
 
@@ -57,7 +57,7 @@ Rules:
 
 - The same account MAY hold multiple Active leases in different projects.
 - A project repository is authoritative for its own lease lifecycle; the Global Registry entry is a rebuildable projection.
-- The Web administrator can inspect all account usage and coordinate account suspension/removal.
+- The authorized administrator can inspect all account usage and coordinate account suspension/removal.
 - A project Leader cannot inspect other projects' usage details.
 - A global suspension blocks new work in every project and remains `suspending` until every project confirms that its leases are released.
 - A stale or missing Global Registry projection MUST NOT be treated as proof that a project lease was released. Reconcile against the relevant Project MADK Repository.

@@ -1,22 +1,24 @@
 # 在 MADK 提交和验收任务
 
-[总览](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen) · [V1 发布](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20milestone%3A%22V1.0%20%E2%80%94%20Supervised%20Release%22) · [Web 工作台](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22area%3Aweb%22) · [Worker 运维](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22type%3Aops%22) · [等待处理](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22needs%3Adevice%22%2C%22needs%3Aowner%22%2C%22needs%3Acredentials%22%2C%22needs%3Areview%22%2C%22stage%3Ablocked%22)
+[总览](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen) · [V1 发布](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20milestone%3A%22V1.0%20%E2%80%94%20Supervised%20Release%22) · [桌面工作台](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22area%3Adesktop%22) · [Worker 运维](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22type%3Aops%22) · [等待处理](https://github.com/weiyuzzz/multi-agent-development-kit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22needs%3Adevice%22%2C%22needs%3Aowner%22%2C%22needs%3Acredentials%22%2C%22needs%3Areview%22%2C%22stage%3Ablocked%22)
+
+本仓只维护桌面端、CLI 和共享能力。独立 Web 已退出，未经所有者明确重新批准不得恢复。目标约十条开放产品单，同时推进不超过三项。先复用现有单，旧执行待对账单单列，不为凑数关单。见[路线图](ROADMAP.md)。
 
 ## 第一次参与
 
 1. 搜索开放和已关闭任务。相同问题在原单补充版本、复现步骤和脱敏结果。新需求从 [New issue](https://github.com/weiyuzzz/multi-agent-development-kit/issues/new/choose) 填表。无法加标签时在正文写出建议分类即可。
-2. 一单写一个可独立演示的结果，列明已有能力、变更范围、排除项、父任务、依赖、验收标准和剩余问题。例见 [#246 两机验收](https://github.com/weiyuzzz/multi-agent-development-kit/issues/246)。未知写未知，禁止上传秘密、私有快照和原始会话数据。
+2. 一单写一个可独立演示的结果，列明已有能力、变更范围、排除项、父任务、依赖、验收标准和剩余问题。例见 [#288 跨设备与交接](https://github.com/weiyuzzz/multi-agent-development-kit/issues/288)。未知写未知，禁止上传秘密、私有快照和原始会话数据。
 3. 维护者核对查重结果，在父任务的 **Sub-issues → Add existing issue** 关联已有子任务。每项只设一个直接父任务，跨模块依赖另写链接。父任务维护进度摘要，在子任务讨论实施。实现、测试和说明随同一成果交付。
-4. 参与者确认授权和分工后从最新 main 建立独立分支，例如 `test/246-device-sync`。每个代码任务一个 PR，用 `Refs #246` 关联，跨仓写完整仓库名。先推送检查点，再交接。未授权不得操作真实设备、派单或账户。
+4. 参与者确认授权和分工后从最新 main 建立独立分支，例如 `test/288-device-sync`。每个代码任务一个 PR，用 `Refs #288` 关联，跨仓写完整仓库名。先推送检查点，再交接。未授权不得操作真实设备、派单或账户。
 5. 评审人在子任务列出每条标准的结论、PR、完整 SHA、CI、环境、观测时间和缺口。实机与模拟分开记录。纯运维任务可直接附脱敏回执。验收通过且执行状态已对账后关闭为 Completed。未通过写明原因和下一步。
 
 ## 维护者分流
 
 | 字段 | 选择规则 |
 | --- | --- |
-| Milestone | 有人监督版及放行证据用 V1.0，完整管理及第二产品验证用 V2.0，智能调度用 V3.0，设备启用用 Operations。跨版本路线图可留空。按子任务实际交付版本归类。 |
+| Milestone | 有人监督版及放行证据用 V1.0，共享授权和同步验证用 V2.0，智能调度用 V3.0，设备启用用 Operations。跨版本路线图可留空。按子任务实际交付版本归类。 |
 | type | 选一个 `type:epic`、`type:feature`、`type:bug`、`type:test`、`type:ops` 或 `type:docs`。 |
-| area | 按需选 `area:web`、`area:worker`、`area:leader`、`area:registry`、`area:security`、`area:protocol`。 |
+| area | 按需选 `area:desktop`、`area:worker`、`area:leader`、`area:registry`、`area:security`、`area:protocol`。 |
 | priority | 只有所有者确认后才设 `priority:P0` 至 `priority:P3`。保留已有明确值。建议及 Fibonacci 点数另写正文。 |
 | 等待条件 | 可多选 `needs:device`、`needs:owner`、`needs:credentials`、`needs:review`。授权环境仅记录需求，切勿提供秘密。解除后移除对应标签。 |
 | 特例 | `release-blocker` 标发版阻塞，`deferred` 注明延期原因，`superseded` 链接替代方案并停止重复规划。 |
@@ -49,7 +51,7 @@
 | Worker | 建议分类和点数，仅执行正式授权任务，交付、停工并报告，不自行重派、确认释放或批准合并。 |
 | Reviewer | 查验他人 PR、CI 和验收证据，记录通过或退回。不能代替所有者批准合并。 |
 | 普通贡献者 | 搜索、建单、补证据、提 PR 或评审意见。分类与关闭由获授权维护者操作。 |
-| Web Admin | 在所有者明确授权和实际权限内执行成员调整并留审计记录，不能凭后台身份改变派单、租约或批准合并。 |
+| 授权管理员 | 在所有者明确授权和实际权限内执行成员调整并留审计记录，不能凭后台身份改变派单、租约或批准合并。 |
 
 P0 紧急、P1 高、P2 中、P3 低。缺值时在正文写建议、影响与理由，保留所有者的正式标签。按范围、依赖、不确定性、验证成本与同类交付比较，1 为局部文字，2 为单处规则，3 为单模块行为及回归，5 为跨模块接口，8 为多环境联调，13 为多系统或高不确定性验证，21 为多个独立成果。13 起评估拆分，21 优先拆分后复估。点数不折算时间、额度或完成率。
 
@@ -69,7 +71,7 @@ P0 紧急、P1 高、P2 中、P3 低。缺值时在正文写建议、影响与�
 | --- | --- | --- |
 | 总览 | Board，全部开放 | Status 列、标签、里程碑、负责人 |
 | V1 发布 | Table，V1 里程碑 | 发布阻塞、子项、证据 |
-| Web 工作台 | Board，area:web | API 与前端依赖 |
+| 桌面工作台 | Board，area:desktop | 本机观测与跨设备验收 |
 | Worker 运维 | Table，type:ops | 区分设备启用与被替代项 |
 | 等待处理 | Table，任一 needs 或 blocked | 解除条件与责任人 |
 | 当前开发 | Board，assigned 或 doing | 按派单和启动回执复核 |
@@ -94,7 +96,7 @@ python scripts/issue_project.py verify
 
 默认 audit 仅查分类，report 增加列表。dry-run 读可见项目并列出差异，init 补项目、关联、估算字段和视图再同步，sync 仅补卡与空状态。两者省略 --apply 时只读。verify 回读，0 表示检查通过，1 表示分类、配置、卡片或个别写入仍有问题，2 表示调用或权限异常。脚本不检查真实租约。
 
-单人串行执行。重名、公开、关闭、模板或不完整响应时停止核对。新项目依赖 GitHub 默认私有并立即回读，已有归档卡不自动恢复。限流等额度恢复，网络中断先 verify 再重跑，禁止盲目重试创建。若视图创建后筛选写入中断，按报告人工补筛选，避免覆盖同名自定义配置。原生选项与预期不同则在项目设置核对。历史补录另用 python scripts/issue_reconcile.py 预览，确认后加 --apply，仅补 #19、#246 正文及 #236～#245 声明的依赖。正文写前复读、写后比对，API 无原子锁，避免同时编辑。
+单人串行执行。重名、公开、关闭、模板或不完整响应时停止核对。新项目依赖 GitHub 默认私有并立即回读，已有归档卡不自动恢复。限流等额度恢复，网络中断先 verify 再重跑，禁止盲目重试创建。若视图创建后筛选写入中断，按报告人工补筛选，避免覆盖同名自定义配置。原生选项与预期不同则在项目设置核对。历史补录脚本 `scripts/issue_reconcile.py` 仅适用于原始规划快照，当前已归档的范围不得重放。正文写前复读、写后比对，API 无原子锁，避免同时编辑。
 
 ### Roadmap 验收
 

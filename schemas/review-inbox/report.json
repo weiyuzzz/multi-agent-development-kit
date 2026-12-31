@@ -188,6 +188,20 @@
                   "test (windows-latest, 3.12)",
                   "test (macos-latest, 3.11)",
                   "test (macos-latest, 3.12)",
+                  "desktop",
+                  "required (release)"
+                ],
+                "maxProperties": 9
+              },
+              {
+                "required": [
+                  "scope",
+                  "test (ubuntu-latest, 3.11)",
+                  "test (ubuntu-latest, 3.12)",
+                  "test (windows-latest, 3.11)",
+                  "test (windows-latest, 3.12)",
+                  "test (macos-latest, 3.11)",
+                  "test (macos-latest, 3.12)",
                   "browser",
                   "desktop",
                   "required (full)"

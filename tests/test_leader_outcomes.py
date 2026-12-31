@@ -443,7 +443,7 @@ def test_device_requires_device_receipt():
     assert validate_project_config(cfg)
 
 
-def test_cli_and_web_share_the_same_acceptance_snapshot(tmp_path, capsys):
+def test_cli_and_overview_share_the_same_acceptance_snapshot(tmp_path, capsys):
     from test_overview_github import Reads
 
     from madk_core.overview.github import github_snapshot
@@ -465,7 +465,7 @@ def test_cli_and_web_share_the_same_acceptance_snapshot(tmp_path, capsys):
     assert report["release_missing"] == ["AC-1"] and not report["execution_authorized"]
 
 
-def test_web_projection_has_no_secrets_or_worker_allowlist():
+def test_overview_projection_has_no_secrets_or_worker_allowlist():
     from test_overview_github import Reads
 
     from madk_core.overview.github import github_snapshot

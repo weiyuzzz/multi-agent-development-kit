@@ -32,7 +32,7 @@ Usernames, model labels, display names, Issue titles, and branch names MUST NOT 
 - `suspended`: all project execution leases have been released.
 - `removed`: removed from the active global account registry; historical references remain resolvable.
 
-Web admin initiates account lifecycle changes. Project Leaders release work in their own project. Web MUST NOT forcibly release a project's lease.
+The authorized administrator initiates account lifecycle changes. Project Leaders release work in their own project. Administrators MUST NOT forcibly release a project's lease.
 
 ### 3.2 Project Membership
 
@@ -43,7 +43,7 @@ Web admin initiates account lifecycle changes. Project Leaders release work in t
 - `retiring`: no new Active or Reserved work; Reserved authorizations are revoked; current Active work must finish or hand off.
 - `removed`: membership relationship is ended; historical records remain.
 
-Web admin exclusively adds/removes project membership. A Leader may manage project-local operational state and request/mark retirement according to configured permissions, but cannot create or delete the membership relationship.
+The authorized administrator exclusively adds/removes project membership. A Leader may manage project-local operational state and request/mark retirement according to configured permissions, but cannot create or delete the membership relationship.
 
 ### 3.3 Session
 

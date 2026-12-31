@@ -7,7 +7,7 @@ from madk_core import public_progress
 from madk_core.progress_watch import watch
 from madk_core.progress_watch.__main__ import main
 from madk_core.public_progress.github import Failed
-from madk_core.web_read_api.progress import read_snapshot
+from madk_core.public_progress.snapshot import read_snapshot
 
 STAMP = "2026-02-01T00:00:00Z"
 

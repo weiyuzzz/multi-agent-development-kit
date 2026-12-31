@@ -4,8 +4,8 @@ from collections import Counter
 from datetime import UTC, datetime
 
 from ..public_progress.github import REPO
-from ..web_read_api.progress import read_snapshot
-from ..web_read_api.reviews import read_reviews
+from ..public_progress.snapshot import read_snapshot
+from ..review_watch.reviews import read_reviews
 
 LABELS = {
     "same": "一致",

@@ -48,7 +48,7 @@ REQUIRED_GITHUB = (
 def add_self_check(commands: Any) -> None:
     parser = commands.add_parser(
         "self-check",
-        help="Offline check that install, Leader, Worker and Dashboard pieces exist",
+        help="Offline check that install, Leader, Worker and project monitoring exist",
     )
     parser.add_argument("--json", action="store_true", help="Emit bounded JSON instead of text")
 
@@ -97,7 +97,7 @@ def collect_checks() -> list[dict[str, Any]]:
     record(
         "module:madk_core.overview",
         importlib.util.find_spec("madk_core.overview") is not None,
-        "Reinstall MADK; the Dashboard overview module is missing.",
+        "Reinstall MADK; the project overview module is missing.",
     )
     record(
         "optional:yaml",

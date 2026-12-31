@@ -38,7 +38,7 @@ def _collection(client, repository, kind):
 
 
 def business_status(client, repository, allowed):
-    # Never derive the target from a browser request or follow arbitrary config URLs.
+    # Never derive the target from a consumer request or follow arbitrary config URLs.
     if not repository or not _REPO.fullmatch(repository) or repository not in allowed:
         return None
     return {

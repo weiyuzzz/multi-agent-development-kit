@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, build_opener
 
 from madk_core.public_progress.github import REPO
-from madk_core.web_read_api.progress import read_snapshot
+from madk_core.public_progress.snapshot import read_snapshot
 
 from .matrix import LEGACY as CELLS
 from .matrix import expected

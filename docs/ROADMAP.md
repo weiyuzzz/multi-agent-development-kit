@@ -1,6 +1,14 @@
 # MADK Roadmap
 
-> [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30) still requires one approved candidate, the [full CI matrix](CI.zh-CN.md), end-to-end evidence, [two-device checks](V1-DEVICE-ACCEPTANCE.md) and sign-off. The [Windows drill](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253) used two private repositories on one machine. Track [opt-in automation](AUTO-DELIVERY.zh-CN.md) separately under #51.
+Use #19 for the active roadmap. Supervised V1 (#30, #265) requires a frozen candidate, [full CI](CI.zh-CN.md), manual dual-repository evidence, interruption recovery and independent sign-off. [Two-device checks](V1-DEVICE-ACCEPTANCE.md) moved to #288. V1 makes no two-device claim.
+
+## Scope decision · 2026-12-31
+
+The owner retired the standalone Web product. Maintain Electron, CLI, Leader, Worker and shared integrations. Do not reinstate a browser service through old plans, fixtures, reviews or release checklists. See [the decision](decisions/ADR-0011-desktop-cli.md).
+
+- #51 is the historical extension record. Keep [opt-in automation](AUTO-DELIVERY.zh-CN.md) separate from supervised delivery. Notifications, polling, claims, launch and delivery never imply merge approval. Windows resident checks move to #265. Cloud activation remains withdrawn.
+- #29 is deferred until the owner selects a second independent product. Reuse the original same-version conformance scenarios, actual commands, outcomes, reviewed Skill changes, limitations and linked report. Multiple Codex environments cannot establish second-product support.
+- Desktop groups under #283 are #284 (D01–03), #288 (D04, D05, D09 and separate two-device evidence), #289 (D06–08, D11) and #295 (D10, D12). Keep #471 independent. Recheck each original dependency and criterion regardless of archival status.
 
 ## Original delivery order for #19 (historical)
 
@@ -12,7 +20,7 @@
    publication, recovery from partial writes, exclusive execution and a reviewed
    PR. A successful local check alone cannot close #22.
 3. Keep GitHub as the source of record during this pilot. Evaluate a Linux-hosted
-   coordination service and Web UI before committing to an OS-specific host
+   coordination service before committing to an OS-specific host
    (#26). Moving authoritative leases to a database needs a separate migration
    and recovery decision. No always-on personal computer is required for the pilot.
 4. Defer unattended execution and custom OS sandboxes to separately verified
@@ -43,27 +51,12 @@
 
 ## Supervised V1 release scope
 
-Use the [release gates](RELEASE-PREP.md) for the current milestone. The paired React workbench supports evidence review. Independent login, administrator writes, hosted Broker and Registry acceptance, GitHub App migration and validation on a second Agent product belong to V2.
+Use the [release gates](RELEASE-PREP.md) for the current milestone. Preserve supervised manual confirmation, a pushed checkpoint, independent review and verifiable release. The original #20–30 plan is available in #19 for historical reference.
 
-## Original V1 plan (historical scope)
+## V2 — Shared administration and automation assistance
 
-- GitHub App integration and installation permissions for authorized repositories; the current-adapter least-privilege matrix is documented, with live disposable-installation validation pending.
-- Trusted token broker that mints repository-scoped, permission-narrowed installation tokens; keep the App private key/JWT capability server-side.
-- Global Registry and Project MADK Repository adapters with a documented sync/reconciliation workflow.
-- Optional administration host with rebuildable SQLite read cache (Windows proposal in #26, Linux deployment under evaluation).
-- Tailscale + independent Web login.
-- Global account lifecycle and project membership administration.
-- Project/Agent/Issue/PR dashboard.
-- Leader and Worker Skills tested on at least two agent platforms.
-- Manual Worker wake/resume remains supported and explicit.
-- Live end-to-end validation of the manual adapter against disposable Project MADK and Business repositories, including real Leader/Worker publication, handoff, and reconciliation.
-- Optional hosted single-writer/GitHub App queue if strict exactly-once Issue comment serialization becomes a requirement.
-
-## V2 — Administration and automation assistance
-
-- Follow #235–#240 for independent authentication, role boundaries, administrative APIs and revocation evidence. Track UI outcomes in #241–#245 under #28.
-- Validate GitHub App deployment (#24), Registry synchronization (#25) and a second Agent product (#29).
-
+- Validate trusted GitHub App installation, permission narrowing, rotation, revocation and audit from #24 under #25. Only the trusted broker may hold the signing key.
+- Validate Registry reconciliation, project isolation, authorized membership and Leader changes, and role revocation without a browser service.
 - GitHub webhooks and reliable synchronization.
 - Idempotent quota ingestion and project-scoped snapshots.
 - Status and handoff reminders.

@@ -15,13 +15,14 @@ INTEL_JOB = "test (macos-26-intel, 3.12)"
 OLD_DAILY = (*CORE, INTEL_JOB)
 PROFILES = {
     "docs": ("quick",),
-    "web": ("browser",),
     "dev-python": (LEGACY[1],),
-    "dev-python-web": (LEGACY[1], "browser"),
     "dev-desktop": (LEGACY[1], "desktop"),
+    "release": (*LEGACY, "desktop"),
+    # Read-only historical profiles. A missing browser job must still fail old reports.
+    "web": ("browser",),
+    "dev-python-web": (LEGACY[1], "browser"),
     "dev-all": (LEGACY[1], "browser", "desktop"),
     "full": (*LEGACY, "browser", "desktop"),
-    # Historical PR reports retain their original job requirements.
     "python": CORE,
     "python-web": (*CORE, "browser"),
     "platform-intel": OLD_DAILY,
@@ -56,9 +57,9 @@ def successful(cells):
 
 
 def profile(paths):
-    py = web = desktop = False
+    py = desktop = False
     if not paths:
-        return "dev-all"
+        return "dev-desktop"
     for original in paths:
         path = original.lower()
         if (
@@ -78,29 +79,18 @@ def profile(paths):
             )
         ):
             continue
-        if path.startswith("web/"):
-            web = True
-        elif path.startswith("desktop/"):
-            desktop = py = True
-        elif path.startswith("schemas/"):
-            # Contracts are consumed by both the CLI and the Web importer.
-            py = web = True
-            if path.startswith(("schemas/desktop-", "schemas/quota-summary")):
-                desktop = True
-        elif path.startswith(("src/", "tests/", "scripts/")):
+        if path.startswith(("desktop/", "schemas/desktop-", "schemas/quota-summary")):
+            desktop = True
+        elif path.startswith(("src/", "tests/", "scripts/", "schemas/")):
             py = True
-            if any(word in path for word in ("web_", "review_", "dashboard", "browser")):
-                web = True
             if path.endswith("/review_inbox/matrix.py"):
-                return "dev-all"
+                return "dev-desktop"
         else:
             # Includes workflows, shared dependencies and unfamiliar paths.
-            return "dev-all"
+            return "dev-desktop"
     if desktop:
-        return "dev-all" if web else "dev-desktop"
-    if py:
-        return "dev-python-web" if web else "dev-python"
-    return "web" if web else "docs"
+        return "dev-desktop"
+    return "dev-python" if py else "docs"
 
 
 def select(event, *, suite="", sha="", expected_sha=""):
@@ -110,7 +100,7 @@ def select(event, *, suite="", sha="", expected_sha=""):
         raise ValueError("unknown CI request")
     if not sha or sha != expected_sha:
         raise ValueError("selected ref does not match the requested commit")
-    return suite
+    return "release" if suite == "full" else suite
 
 
 def changed_files():

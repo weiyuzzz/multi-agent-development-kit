@@ -103,13 +103,13 @@ def test_every_guide_command_exists_in_cli():
 
 def test_guide_covers_full_flow_and_required_commands():
     text = GUIDE.read_text(encoding="utf-8")
-    for section in ("Install and self-check", "Leader", "Enroll", "auto-claim", "Dashboard"):
+    for section in ("Install and self-check", "Leader", "Enroll", "auto-claim", "Desktop"):
         assert section in text
     for name in REQUIRED_TOP_LEVEL:
         assert f"madk {name}" in text, f"guide missing madk {name}"
     for name in REQUIRED_GITHUB:
         assert f"madk github {name}" in text, f"guide missing madk github {name}"
-    assert "python -m madk_core.local_launcher" in text
+    assert "v3-desktop/D01.zh-CN.md" in text
 
 
 def test_self_check_passes_offline(capsys):

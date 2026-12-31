@@ -39,8 +39,8 @@ def test_release_prep_names_key_limitations() -> None:
         "GitHub App 安装令牌未验证",
         "第二产品 Skill 未验证",
         "无自动合并",
-        "V1 工作台仅本地回环",
-        "V2 独立登录",
+        "独立 Web 已退出",
+        "跨项目隔离",
         "V3 桌面端",
         "RUN 和 DELIVER",
         "auto_delivery",
@@ -58,9 +58,9 @@ def test_release_gate_distinguishes_daily_and_full_ci() -> None:
     assert "macos-latest ARM" in text
     assert "push 与 PR 全跑" not in text
     row = next(line for line in text.splitlines() if line.startswith("| 2 | 完整 CI |"))
-    assert f"共 {len(PROFILES['full'])} 项" in row
+    assert f"共 {len(PROFILES['release'])} 项" in row
     assert all(
-        name in row for name in (required("full")[-1], "scope", "Web 浏览器", "Windows 桌面")
+        name in row for name in (required("release")[-1], "scope", "Windows 桌面")
     )
 
 

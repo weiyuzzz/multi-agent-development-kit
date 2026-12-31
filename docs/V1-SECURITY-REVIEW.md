@@ -27,10 +27,9 @@ credential was disclosed or that unauthorized work was performed.
   revocation. The adapter checks the bound router identity. The manual CLI
   remains a separate user-token path. See tests/token_broker and
   [ADR-0010](decisions/ADR-0010-token-broker.md).
-- Web read routes use loopback, scoped sessions, fixed response headers and
-  project-specific reads. Browser pairing and logout are local session
-  operations. They grant no project writes or dispatch authority.
-  See tests/web_read_api, especially test_loopback_reads.py.
+- The former browser surface is retired. For the current candidate recheck
+  in-process project grants, revocation and snapshot isolation with
+  tests/read_access, tests/overview and tests/test_v1_readback.py.
 - The dispatch guard continues to enforce configured pauses, scope, acceptance
   and budget on event retries. A previously recorded event or packet may
   survive an interruption. Reconcile the same assignment and verify authority
@@ -43,7 +42,7 @@ to include broker signing tests. Run from the repository root with src on
 PYTHONPATH.
 
 ~~~sh
-python -m pytest -q -rs tests/test_identity.py tests/test_device.py tests/test_github_client.py tests/test_github_adapter.py tests/token_broker tests/test_outcome_context.py tests/web_read_api
+python -m pytest -q -rs tests/test_identity.py tests/test_device.py tests/test_github_client.py tests/test_github_adapter.py tests/token_broker tests/test_outcome_context.py tests/read_access tests/overview tests/test_v1_readback.py
 python -m pytest -q -m "not live" -rs
 ~~~
 
@@ -51,8 +50,7 @@ No critical finding was confirmed in this scope. The high-priority changes
 reduce risk within the client. GitHub writes span separate resources and are
 not atomic. The CLI cannot enforce server-side separation of a user token's
 permissions. A trusted operator still selects the HTTPS endpoint and controls
-host access. Production App installation, proxy behavior and remote Web
-deployment require independent deployment validation.
+host access. Production App installation and proxy behavior require independent deployment validation.
 
 References include the [Python redirect handler contract](https://docs.python.org/3.12/library/urllib.request.html#urllib.request.HTTPRedirectHandler.redirect_request)
 and [GitHub installation token scope guidance](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).

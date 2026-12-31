@@ -12,7 +12,7 @@ import pytest
 
 from madk_core import public_progress, review_inbox, review_summary, review_watch
 from madk_core.review_summary.__main__ import main
-from madk_core.web_read_api import reviews
+from madk_core.review_watch import reviews
 
 A = "a" * 40
 B = "b" * 40

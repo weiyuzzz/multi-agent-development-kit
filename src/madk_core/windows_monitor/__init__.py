@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ..progress_watch import watch
-from ..web_read_api.progress import read_snapshot
+from ..public_progress.snapshot import read_snapshot
 
 LOCK = "monitor-lock.db"
 CONTROL = "monitor-control.db"

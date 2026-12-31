@@ -30,7 +30,6 @@
           "scope": [
             "src/madk_core/",
             "tests/",
-            "web/",
             "docs/",
             "schemas/"
           ],
@@ -41,7 +40,7 @@
             "Detect drift and restore the interrupted outcome.",
             "Map GSD roadmap and requirements to approved work.",
             "Prepare bounded Codex Goals for Leader and Worker.",
-            "Show progress, blockers and decision reasons on paired Web."
+            "Show progress, blockers and decision reasons in the Leader CLI."
           ],
           "state": "ready",
           "budget": 13,
@@ -111,7 +110,7 @@
             },
             {
               "id": "MADK-07",
-              "title": "Show progress, blockers and decision reasons on paired Web.",
+              "title": "Show progress, blockers and decision reasons in the Leader CLI.",
               "weight": null,
               "proof": "product"
             }

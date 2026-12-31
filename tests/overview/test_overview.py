@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from madk_core.overview import project_data
-from madk_core.web_access import Authority, Grant, ReadAPI
+from madk_core.read_access import Authority, Grant, ReadAPI
 
 
 def test_scope_revocation_and_conflict():
