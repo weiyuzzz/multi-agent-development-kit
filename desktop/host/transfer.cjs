@@ -3,7 +3,8 @@
 const { execFile } = require('node:child_process')
 const { isAbsolute, basename } = require('node:path')
 const { randomUUID } = require('node:crypto')
-const { promisify } = require('node:util')
+const { isDeepStrictEqual, promisify } = require('node:util')
+const { parseUniqueJson } = require('./unique-json.cjs')
 const execute = promisify(execFile)
 const keys = ['--project-repository', '--device', '--baseline', '--state-dir', '--planning',
     '--heartbeat-dir', '--quota-snapshot', '--handoff-id', '--to-worker']
@@ -45,7 +46,7 @@ async function invoke(file, args) {
         shell: false, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024,
         env: { ...process.env, PYTHONUTF8: '1' },
     })
-    return JSON.parse(stdout)
+    return parseUniqueJson(stdout)
 }
 function evidence(data, config, expires) {
     const { status, issue, previous, assignment_id, worker, branch, checkpoint, revision,
@@ -75,8 +76,14 @@ function evidence(data, config, expires) {
         requireValid(valid(command) && valid(result))
         return command + ' · ' + result
     })
-    return { status, issue, previous, assignment_id, worker, branch, checkpoint, revision,
-        from_session, remaining, blockers, completed, tests, items, expires, handoff: config.id, project: config.project }
+    // Publication may advance the management revision. Compare the reviewed
+    // evidence before formatting tests, since distinct pairs can render alike.
+    const fixed = { issue, previous, assignment_id, worker, branch, checkpoint, from_session,
+        remaining, blockers, completed, items, expires, handoff: config.id, project: config.project }
+    return {
+        view: { ...fixed, status, revision, tests },
+        binding: { ...fixed, tests_run },
+    }
 }
 function reviewer(config, confirm, run = invoke, now = () => Math.floor(Date.now() / 1000)) {
     let pending, busy = false, generation = 0
@@ -103,15 +110,14 @@ function reviewer(config, confirm, run = invoke, now = () => Math.floor(Date.now
             }
             const result = await run(config.cli, args)
             requireValid(current === generation)
-            const view = evidence(result, config, expires)
+            const { view, binding } = evidence(result, config, expires)
             if (apply) {
-                requireValid(view.status === 'published' && view.assignment_id === prior.view.assignment_id &&
-                    view.previous === prior.view.previous && view.checkpoint === prior.view.checkpoint)
+                requireValid(view.status === 'published' && isDeepStrictEqual(binding, prior.binding))
             }
             if (['preview', 'repair'].includes(view.status)) {
                 requireValid(expires > now())
                 const ticket = randomUUID()
-                pending = { ticket, view, approval: result.approval }
+                pending = { ticket, view, binding, approval: result.approval }
                 return { ...view, ticket }
             }
             return view
