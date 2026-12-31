@@ -1,6 +1,6 @@
 # MADK Assignment Packet
 
-- Protocol version: `1.0-draft`
+- Protocol version: `2.0-draft`
 - Assignment ID: `asg_...`
 - Project ID: `...`
 - Issue: `owner/repository#123`

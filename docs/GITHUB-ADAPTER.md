@@ -89,7 +89,7 @@ The minimum repository permission matrix is:
 
 The exact endpoint inventory, token narrowing strategy, future-scope exclusions, disposable-repository test plan, and trusted installation-identity boundary are documented in [GitHub App Permission Matrix](GITHUB-APP-PERMISSIONS.md). Do not grant repository Administration, Pull requests, Webhooks, Workflows, Actions, or Members permissions to the current adapter.
 
-The current CLI uses one GITHUB_TOKEN for both repository classes, so that token carries the combined permission set. A future trusted broker should mint separate tokens: Project-state (Project MADK repository only, Contents write) and Business-operation (Business repositories only, Contents read and Issues write). The adapter needs separate clients before this narrower runtime boundary is enforced.
+The manual CLI uses one user-bound GITHUB_TOKEN with combined permissions. The [server broker](token-broker/README.md) routes project and business operations through separately scoped installation tokens. The trusted host must return only filtered operation results to Workers. Live validation is pending.
 
 Never paste a real token or Agent credential into an Issue, PR, Skill file, or shared command history. Do not distribute one Agent's MADK credential to another Agent.
 
@@ -414,7 +414,7 @@ These commands are read-only and do not require a MADK Agent write credential.
 
 ## 12. Safe test strategy
 
-All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. CI runs on Ubuntu and Windows with Python 3.11 and 3.12.
+All adapter tests use a fake in-memory GitHub API. They do not require a token and do not mutate any real repository. The [CI matrix](../src/madk_core/review_inbox/matrix.py) selects jobs by change scope. The full Python matrix covers Ubuntu, Windows and macOS with Python 3.11 and 3.12.
 
 Before connecting a real project, use a disposable Project MADK Repository and disposable Business Repositories. Do not test write operations against a production/customer repository until repository permissions and branch protection have been reviewed.
 

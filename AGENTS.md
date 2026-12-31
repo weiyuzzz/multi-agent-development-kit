@@ -6,7 +6,7 @@ Start with the [Issue workflow](docs/ISSUE-MANAGEMENT.zh-CN.md). Search before f
 
 - [Project goal and prerequisites](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/decisions/)
 - [Core Protocol](docs/CORE-PROTOCOL.md) · [Leader](skills/leader/SKILL.md) · [Worker](skills/worker/SKILL.md)
-- [Current pilot and acceptance](docs/exec-plans/active/277-pilot.md) · [Accepted plans](docs/exec-plans/completed/)
+- [Active plans](docs/exec-plans/active/) · [Accepted plans](docs/exec-plans/completed/)
 - [Known pitfalls and technical debt](docs/exec-plans/tech-debt-tracker.md) · [Knowledge ownership](docs/BUSINESS-REPO.zh-CN.md)
 - Run `python init` from the root for the [offline CLI smoke check](init).
   Use Python 3.11+ with the dev extra installed. Expect `MADK smoke passed`.
