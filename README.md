@@ -216,7 +216,7 @@ See [GitHub Adapter Guide](docs/GITHUB-ADAPTER.md) for permissions, full usage, 
 - [Implementation Roadmap](docs/ROADMAP.md)
 - [Protocol Conformance Checklist](docs/PROTOCOL-CONFORMANCE.md)
 - [GitHub Repository Layout](docs/GITHUB-REPOSITORY-LAYOUT.md)
-- [Open Questions Before V1 Freeze](docs/OPEN-QUESTIONS.md)
+- [Open Questions by Release Scope](docs/OPEN-QUESTIONS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Important limitations

@@ -197,4 +197,6 @@ The runner never deletes repositories, branches, commits, or Project MADK event 
 
 ## 7. Normal CI behavior
 
-The existing Ubuntu/Windows/macOS and Python 3.11/3.12 CI matrix remains secret-free. The live test is marked live and skips when no live token variables are set. No live credentials are stored in GitHub Actions, and operators with live variables set should use python -m pytest -q -m "not live" for offline runs.
+[CI](CI.zh-CN.md) selects checks by changed paths and impact. Platform-sensitive PRs add Intel macOS on Python 3.12. The full matrix runs on milestone closure, candidate PRs, matching tags and manual full checks. It includes Ubuntu, Windows and ARM macOS on Python 3.11 and 3.12, Web browser tests and a Windows desktop build.
+
+CI uses no live fixture credentials. The GitHub test is marked `live` and skips without the required environment variables. For offline runs in a shell that already has live credentials, use `python -m pytest -q -m "not live"`.
