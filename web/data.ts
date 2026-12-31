@@ -13,7 +13,7 @@ export const agents = [
 export const projects = ["星云商城", "数据中台", "协作空间", "智能客服"];
 export const held = (s: string) => !["已终止", "已交付", "已预留"].includes(s);
 export const clock = () => new Date().toTimeString().slice(0, 8);
-export function demo() {
+function demo() {
     const tasks = [
         "重构订单结算流程",
         "优化实时指标查询",

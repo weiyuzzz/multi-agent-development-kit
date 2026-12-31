@@ -2171,11 +2171,6 @@ def _validate_id(value: str, field: str) -> None:
         )
 
 
-def _require_actor(actor_id: str) -> None:
-    if not isinstance(actor_id, str) or not actor_id.strip():
-        raise PolicyViolation("actor_id must identify the Leader or Worker")
-
-
 def _validate_repository_name(repository: str) -> str:
     if not isinstance(repository, str):
         raise ValueError("Project MADK Repository must use owner/name format")
