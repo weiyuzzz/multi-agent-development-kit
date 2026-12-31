@@ -1,15 +1,24 @@
 name: Verify main after merge
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Merged PR number to recheck on main
+        type: string
+        required: true
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   verify:
-    if: github.event.pull_request.merged == true
+    if: >-
+      github.event.pull_request.merged == true ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -18,7 +27,18 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Compare main ancestry, parents and resulting content
+      - name: Read merged PR for a manual recheck
+        if: github.event_name == 'workflow_dispatch'
         env:
-          REPOSITORY: ${{ github.repository }}
-        run: python3 scripts/verify_main.py "$GITHUB_EVENT_PATH" --repository "$REPOSITORY" --fetch-head
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+      - name: Compare main ancestry, parents and resulting content
+        run: |
+          payload="$GITHUB_EVENT_PATH"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            payload="$RUNNER_TEMP/pr.json"
+          fi
+          python3 scripts/verify_main.py "$payload" --repository "$GITHUB_REPOSITORY" --fetch-head

@@ -142,4 +142,4 @@ python -m madk_core.gsd_time 475 report
 2. 同一个 Git 公共目录下用该入口串行运行 full、desktop 和 scales。后两项先在 desktop 安装锁定依赖，使用副屏。锁忙就延后，勿绕过锁直接并发压测。其他仓、外部负载与直接运行的进程不受锁控制。Windows CI 将桌面启动验证已构建的同一份产物交给打包步骤，单独打包仍用 npm run package:win。
 3. [随到随审](batch-review/README.md)，每批 1 到 3 项。先核对依赖，再按完整 SHA 申请明确批准。逐项回读最新 main、PR 头、门禁和合并预览双亲，比较 git merge-tree --write-tree 的完整树。基线变化必须重算，文件树变化须重新验证受影响范围，提交变更须重新批准。
 4. 合入后等 [Verify main after merge](../.github/workflows/verify-main.yml) 成功再登记完成。该工作流只读，核对 PR 的目标仓库、main、可达性、父提交与当次合入文件树。即使随后 main 前进仍按该次合入点核对，后续撤销另行追踪。合到其他分支、缺少对象、冲突或无法重建的变基均需人工排查。它不能回滚合并或批准 PR。
-5. 工作流首次启用或事件缺失时，执行 `git fetch origin main`，保存 GitHub REST 返回的该 PR JSON，再运行 `python scripts/verify_main.py PR.json --repository OWNER/REPO --fetch-head`。只在本项目可信副本上执行。失败时保留问题单，不继续下一笔合并。回写核对到的 head、merge 与 tree。
+5. 公开仓使用 pull_request 的 closed 事件和 merged 条件。事件缺失或分支未包含该工作流时，选择 main 并从 Actions 手动运行 Verify main after merge，填已合并的 PR 编号。手动核对不会重跑构建或执行 PR 代码。也可在本地执行 `git fetch origin main`，保存 GitHub REST 返回的该 PR JSON，再运行 `python scripts/verify_main.py PR.json --repository OWNER/REPO --fetch-head`。只在本项目可信副本上执行。失败时保留问题单，不继续下一笔合并。回写核对到的 head、merge 与 tree。
