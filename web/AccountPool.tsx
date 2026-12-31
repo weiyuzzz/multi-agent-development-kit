@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useModalDialog } from "./useModalDialog";
+import { useEffect, useState } from "react";
 
 type Location = "local" | "cloud";
 type Binding = { location: Location; device: string; identity?: string };
@@ -96,7 +97,7 @@ export function PoolEditor({
     close: () => void;
     submit: (change: Change) => void;
 }) {
-    const ref = useRef<HTMLDialogElement>(null);
+    const ref = useModalDialog();
     const [draft, setDraft] = useState<Change>();
     const binding = profile?.binding;
     const [sources, setSources] = useState<
@@ -135,9 +136,6 @@ export function PoolEditor({
             });
         return () => c.abort();
     }, [active, id]);
-    useEffect(() => {
-        ref.current?.showModal();
-    }, []);
     return (
         <dialog
             className="pool-dialog"

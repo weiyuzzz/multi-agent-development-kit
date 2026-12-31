@@ -1,3 +1,4 @@
+import { useModalDialog } from "./useModalDialog";
 import { Intake } from "./Intake";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -356,12 +357,9 @@ function Editor({
     close: () => void;
     submit: (c: Command) => void;
 }) {
-    const ref = useRef<HTMLDialogElement>(null);
+    const ref = useModalDialog();
     const [draft, setDraft] = useState<Exclude<Command, MemberCommand>>();
     const [error, setError] = useState("");
-    useEffect(() => {
-        ref.current?.showModal();
-    }, []);
     return (
         <dialog ref={ref} onCancel={close} aria-labelledby="pr-edit">
             <h2 id="pr-edit">

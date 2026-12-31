@@ -324,3 +324,35 @@ test("管理员读取指定 GitHub App 仓库后预览，无需手工登记", as
     await expect(page.getByRole("button", { name: "预览清单" })).toBeVisible();
     expect(reads).toBe(1);
 });
+
+test("键盘取消创建和修改配置后回到原按钮，不保存草稿", async ({ page }) => {
+    let writes = 0;
+    await page.route("**/api/registry", (route) => {
+        if (route.request().method() !== "GET") writes++;
+        return route.fulfill({ json: base });
+    });
+    await start(page);
+    const dialog = page.getByRole("dialog");
+    for (const name of ["创建项目", "修改配置"]) {
+        const trigger = page.getByRole("button", { name, exact: true });
+        await expect(trigger).toBeEnabled();
+        await trigger.press("Enter");
+        await expect(dialog).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(dialog).toBeVisible();
+        if (name === "创建项目") {
+            await page.getByLabel("项目 ID").fill("draft");
+            await page.getByLabel("项目名称").fill("待核对");
+            await page.getByLabel("业务仓库").fill("org/web");
+        }
+        await dialog.getByRole("button", { name: "核对配置" }).press("Enter");
+        await expect(dialog).toHaveAccessibleName("确认变更");
+        await dialog.getByRole("button", { name: "取消" }).press("Enter");
+        await expect(dialog).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+    }
+    expect(writes).toBe(0);
+});

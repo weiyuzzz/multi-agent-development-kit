@@ -221,3 +221,41 @@ test("设备绑定需要核对，回读版本、角色和手工额度", async ({
     await expect(page.locator(".ac-row")).toContainText("本地 · pc-1");
     expect(writes).toBe(1);
 });
+
+test("窄屏取消后键盘焦点回到登记入口或对应账号的设备按钮", async ({ page }) => {
+    await setup(page);
+    await page.setViewportSize({ width: 320, height: 800 });
+    let writes = 0;
+    await page.route("**/api/usage", (route) => route.fulfill({ json: {} }));
+    await page.route("**/api/accounts", (route) => {
+        if (route.request().method() !== "GET") writes++;
+        return route.fulfill({
+            json: {
+                ...base,
+                accounts: [account, { ...account, account_id: "second" }],
+                pool: { version: 0, profiles: {}, audit: [] },
+            },
+        });
+    });
+    await page.goto("/login/");
+    const dialog = page.getByRole("dialog");
+    const register = page.getByRole("button", { name: "登记账号" });
+    const device = page.getByRole("button", { name: "设备与额度" }).nth(1);
+    for (const trigger of [register, device]) {
+        for (const exit of trigger === register
+            ? ["Escape", "关闭", "取消"]
+            : ["Escape", "取消"]) {
+            await trigger.press("Enter");
+            await expect(dialog).toBeVisible();
+            if (exit === "Escape") await page.keyboard.press("Escape");
+            else
+                await dialog
+                    .getByRole("button", { name: exit, exact: true })
+                    .last()
+                    .press("Enter");
+            await expect(dialog).toHaveCount(0);
+            await expect(trigger).toBeFocused();
+        }
+    }
+    expect(writes).toBe(0);
+});
