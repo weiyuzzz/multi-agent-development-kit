@@ -14,6 +14,8 @@
 
 派单要求 `pytest -q` 或 `python -m pytest -q` 时，Worker 用运行 MADK 的 Python 检查能否找到 pytest。确认新执行后先检查，再启动工作区和模型。确认交付后再查一次。配对与自动模式沿用同一检查。检查不导入业务代码，不使用工作目录或 PYTHONPATH 里的同名文件，也不安装依赖。它只确认模块存在，交付仍须实际运行测试。
 
+交付时以工作区为 pytest 根目录，限制 conftest 的向上查找，并用 `-c` 明确选择配置。只在项目根目录依次查找 `pytest.toml`、`.pytest.toml`、`pytest.ini`、`.pytest.ini`、含 pytest 配置的 `pyproject.toml`、`tox.ini` 和 `setup.cfg`。pytest 8 跳过仅新版支持的两个独立 TOML 文件和原生 `[tool.pytest]` 配置，仍识别 `[tool.pytest.ini_options]`。没有项目配置时使用系统空设备，Windows 为 `nul`，其他系统为 `/dev/null`。不继承上层目录的筛选条件或夹具。依赖外部配置的项目需将必要设置纳入项目或走手动验收。交付报告记录实际参数和通过数，原命令的历史报告仍可核对。可信项目自身的筛选条件和插件仍然有效。
+
 收到 `Missing pytest` 时，在运行 Worker 的虚拟环境中，从 MADK 仓库根目录运行 `python -m pip install ".[device,dev]"`，再用 `python -m pytest --version` 核对。若提示 `Cannot check pytest`，先检查该解释器能否启动并在 10 秒内响应。沿用原认领重试受阻阶段。已有执行回执时只重试交付，不重发任务或重新运行开发。每次重试仍须通过原有授权检查。
 
 只读预览、仅用 unittest 的派单、既有 Goal 重连和补回执行回执都不启动此检查。重连后需要交付时仍检查。

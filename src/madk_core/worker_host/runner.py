@@ -1,5 +1,6 @@
 """Local subprocess boundary for trusted projects. Never evaluate packet shell text."""
 
+import configparser
 import json
 import os
 import re
@@ -8,8 +9,11 @@ import signal
 import subprocess
 import sys
 import tempfile
+import tomllib
+from importlib import metadata
 from pathlib import Path
 
+from ..delivery import PYTEST_ARGS, PYTEST_CONFIGS
 from ..errors import PolicyViolation
 
 
@@ -227,6 +231,42 @@ def profile(packet, base):
     return list(dict.fromkeys(tests))
 
 
+def _pytest9():
+    try:
+        return int(metadata.version("pytest").split(".", 1)[0]) >= 9
+    except (metadata.PackageNotFoundError, ValueError):
+        raise Blocked("Cannot determine pytest configuration support") from None
+
+
+def _pytest_config(root):
+    # --rootdir and --confcutdir alone still let pytest read an ancestor's addopts.
+    # Ignore unrelated tool configuration. Dedicated TOML files require pytest 9.
+    for name in PYTEST_CONFIGS:
+        path = root / name
+        if not path.is_file():
+            continue
+        try:
+            if name == "pyproject.toml":
+                with path.open("rb") as stream:
+                    tool = tomllib.load(stream).get("tool", {})
+                options = tool.get("pytest") if isinstance(tool, dict) else None
+                if not isinstance(options, dict) or not ("ini_options" in options or _pytest9()):
+                    continue
+            elif name.endswith(".toml") and not _pytest9():
+                continue
+            elif name in {"tox.ini", "setup.cfg"} or (name == ".pytest.ini" and not _pytest9()):
+                cfg = configparser.RawConfigParser(strict=False)
+                cfg.read_string(path.read_text(encoding="utf-8-sig"))
+                if not cfg.has_section("pytest") and not (
+                    name == "setup.cfg" and cfg.has_section("tool:pytest")
+                ):
+                    continue
+        except (ValueError, OSError, configparser.Error):
+            raise Blocked("Cannot read project pytest configuration") from None
+        return name
+    return os.devnull
+
+
 def verify(root, tests, timeout):
     evidence = []
     logs = root.parent
@@ -234,8 +274,11 @@ def verify(root, tests, timeout):
     if any(os.path.lexists(logs / f"{name}.{ext}") for name in tests for ext in ("log", "stderr")):
         logs = Path(tempfile.mkdtemp(prefix="verify-", dir=logs))
     for name in tests:
-        argv = ["-B", "-m", name] + (
-            ["-v"] if name == "unittest" else ["-q", "-p", "no:cacheprovider"]
+        require(name in {"pytest", "unittest"}, "Unsupported test suite")
+        argv = (
+            ["-B", "-m", "unittest", "-v"]
+            if name == "unittest"
+            else [*PYTEST_ARGS, _pytest_config(root)]
         )
         output = logs / (name + ".log")
         _process([sys.executable, *argv], root, output, timeout)
