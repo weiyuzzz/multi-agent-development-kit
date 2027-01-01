@@ -138,6 +138,8 @@ python -m madk_core.registry_sync --state-dir ./registry-demo audit-suspension s
 | `assignment_review` | 项目内有受管派单缺少一致的停工释放证据。核对派单、会话、交付或交接与独立释放后补录。受管派单未必有明示的启动租约，不能用 `known_held` 为零推断停工。仅凭本地历史无法确认账号归属时，在该项目内保留阻塞，报告不列出 Worker 或派单编号。 |
 | `lease_held` | 由对应项目 Leader 核实停工和正常释放，再同步并复查。 |
 
+即使历史中没有受管派单的创建事件，受管回执也不能清除显式启动的租约。若释放事件使用对应派单的保留幂等键 `lease.released:<assignment>`，或使用 `delivery-<assignment>`、`handoff-<assignment>` 作为租约 ID，须回查项目历史。未匹配的回执会产生 `unmatched_release`，暂停复核保持阻塞。
+
 有未恢复批次或输入不合法时，命令不返回报告。缺少必需参数时退出 2。正常报告符合 [Schema](../../schemas/registry-sync/suspension-audit.schema.json)。没有本地阻塞时的 `review_required` 和退出码 0 仅表示可以交给管理员复核。管理员仍须查验所有权威项目、账号状态和证据时效。输出不能用于自动暂停、清退或释放。该报告不写回同步数据库，无需迁移。受管派单核对按项目进行，任何未核实的受管派单都会使涉及该项目的暂停复核保持阻塞。拉取结果中的 `review_assignments` 仍表示必须回查权威项目，不能用本地核对替代管理员确认。
 
 ## 范围

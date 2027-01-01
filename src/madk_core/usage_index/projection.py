@@ -64,11 +64,8 @@ def project_usage(project, events, snapshots):
                 # No supervised receipt may release a separately started lease.
                 continue
             assignment = payload.get("assignment_id")
-            supervised = (
-                text(assignment)
-                and assignment in pending
-                and supervised_receipt(event, assignment)
-            )
+            # Reserved receipts cannot release explicit starts, even without a creation event.
+            supervised = text(assignment) and supervised_receipt(event, assignment)
             start = starts.get(key) if aggregate == "execution_lease" else None
             if (
                 not supervised

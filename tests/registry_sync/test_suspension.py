@@ -6,6 +6,7 @@ from test_sync import ROOT, STAMP, event, fixture, push, view
 
 from madk_core.registry_sync import PendingSyncError, RegistrySync
 from madk_core.registry_sync.__main__ import main
+from madk_core.usage_index import UsageIndex
 
 SHARED = "shared-account"
 HEADS = [("alpha", 7, "alpha-evt-7"), ("beta", 7, "beta-evt-7")]
@@ -37,6 +38,30 @@ def release(project, revision):
         assignment_id=f"{project}-task",
         stopped_session=f"{project}-worker-session",
     )
+
+
+@pytest.mark.parametrize("marker", ["reserved_key", "delivery", "handoff"])
+def test_managed_receipt_cannot_clear_explicit_lease_without_created(tmp_path, marker):
+    sync = RegistrySync(tmp_path)
+    data = fixture("alpha")[:3]
+    receipt = release("alpha", 4)
+    if marker == "reserved_key":
+        receipt[1]["idempotency_key"] = "lease.released:alpha-task"
+    else:
+        lease = f"{marker}-alpha-task"
+        data[2][1]["payload"]["lease_id"] = lease
+        receipt[1]["aggregate_id"] = lease
+    push(sync, "alpha", data, 3)
+    push(sync, "alpha", [receipt], 4)
+
+    reopened = RegistrySync(tmp_path)
+    result = audit(reopened, [("alpha", 4, "alpha-evt-4")])
+    assert result["status"] == "blocked"
+    project = result["projects"][0]
+    assert project["known_held"] == 1
+    assert set(project["reasons"]) == {"index_finding", "lease_held"}
+    findings = UsageIndex(tmp_path / "usage.sqlite3").report()["findings"]
+    assert [item["code"] for item in findings] == ["unmatched_release"]
 
 
 def test_removed_member_held_in_two_projects_then_separate_releases(tmp_path):
