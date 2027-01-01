@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from madk_core.engine import ProtocolEngine
-from madk_core.enums import SessionStatus
+from madk_core.enums import LeaseStatus, SessionStatus
 from madk_core.errors import PolicyViolation
+from madk_core.event_store import JsonlEventStore
 from madk_core.models import Account, OwnershipEvent, ProjectAgent, ProjectRuntime, Session, utc_now
 from madk_core.registry_sync import RegistrySync
 from madk_core.worker_host.adapters import Offer
@@ -89,6 +90,101 @@ def test_concurrency_and_unknown_session(engine, tmp_path):
         (usage,) = views[lease.project_id]["usage"]["active_usage"]
         assert usage["lease_id"] == lease.lease_id
         assert usage["session_id"] == lease.session_id
+
+
+@pytest.mark.parametrize("source", ["start", "active", "history"])
+def test_returned_lease_cannot_release_account(engine, source):
+    task = assign(engine, "alpha")
+    lease = engine.start_assignment(task.assignment_id, actor_id="first")
+    if source == "active":
+        (lease,) = engine.get_active_leases_for_account("shared")
+    elif source == "history":
+        (lease,) = engine.get_leases_for_account("shared")
+    engine.request_account_suspension("shared")
+    lease.status = LeaseStatus.RELEASED
+    with pytest.raises(PolicyViolation, match="still holds"):
+        engine.finalize_account_suspension("shared")
+    assert engine.accounts["shared"].status == "suspending"
+    assert not any(e.event_type == "lease.released" for e in engine.events)
+
+
+def test_suspension_with_independent_project_histories(engine, tmp_path):
+    root = tmp_path / "sync"
+    projects = ("alpha", "beta")
+
+    def reconcile(offline=None):
+        heads = []
+        inbox = RegistrySync(root)
+        for project in projects:
+            store = JsonlEventStore(tmp_path / project / "events.jsonl")
+            events = [e.to_dict() for e in engine.events if e.project_id == project]
+            cursor = store.revision
+            for revision, row in enumerate(events[cursor:], cursor):
+                store.append(row, expected_revision=revision)
+            rows = store.read_all()
+            assert rows == events
+            heads.append((project, len(rows), rows[-1]["event_id"]))
+            if project == offline:
+                inbox.enqueue_unavailable(project)
+            else:
+                inbox.enqueue(
+                    project, enumerate(rows, 1), through_revision=len(rows), synced_at=utc_now()
+                )
+        reopened = RegistrySync(root)
+        reopened.recover()
+        report = reopened.suspension_audit("shared", heads)
+        assert report["advisory_only"] is True
+        return report
+
+    tasks = [assign(engine, p) for p in projects]
+    leases = [engine.start_assignment(t.assignment_id, actor_id="first") for t in tasks]
+    reserved = assign(engine, "alpha", number=2)
+    engine.reserve_assignment(reserved.assignment_id, actor_id="lead-alpha")
+    engine.request_account_suspension("shared")
+    assert reserved.status == "cancelled"
+    for project in projects:
+        with pytest.raises(PolicyViolation, match="suspending"):
+            assign(engine, project, number=3)
+
+    for task, counts in zip(tasks, ([1, 1], [0, 1]), strict=True):
+        handoff = engine.handoff(
+            task.assignment_id, actor_id="first", checkpoint_commit="a" * 40,
+            checkpoint_pushed=True, completed=["partial"], remaining=["finish"],
+            changed_files=["demo.txt"], tests_run=[{"command": "test", "result": "passed"}],
+        )
+        report = reconcile()
+        assert report["status"] == "blocked"
+        assert [p["known_held"] for p in report["projects"]] == counts
+        with pytest.raises(PolicyViolation, match="still holds"):
+            engine.finalize_account_suspension("shared")
+        assert engine.accounts["shared"].status == "suspending"
+        engine.confirm_handoff(
+            handoff.handoff_id, actor_id=f"lead-{task.project_id}",
+            stopped_session=task.session_id, checkpoint=handoff.checkpoint_commit,
+        )
+
+    lagging = reconcile(offline="beta")
+    assert lagging["status"] == "blocked"
+    assert "offline" in lagging["projects"][1]["reasons"]
+    assert lagging["projects"][1]["known_held"] == 1
+    assert reconcile()["status"] == "review_required"
+    assert engine.accounts["shared"].status == "suspending"
+    # Confirm each project's own release separately before the admin transition.
+    for lease in leases:
+        rows = JsonlEventStore(tmp_path / lease.project_id / "events.jsonl").read_all()
+        (release,) = [row for row in rows if row["event_type"] == "lease.released"]
+        assert release["actor_id"] == f"lead-{lease.project_id}"
+        assert release["aggregate_id"] == lease.lease_id
+        assert release["payload"]["assignment_id"] == lease.assignment_id
+        assert lease.status is LeaseStatus.HELD
+    history = engine.get_leases_for_account("shared")
+    assert {row.lease_id for row in history} == {lease.lease_id for lease in leases}
+    assert all(row.status is LeaseStatus.RELEASED for row in history)
+    engine.finalize_account_suspension("shared")
+    assert engine.accounts["shared"].status == "suspended"
+    assert [e.event_type for e in engine.events if e.aggregate_id == "shared"] == [
+        "account.created", "account.suspension_requested", "account.suspended",
+    ]
 
 
 def prompt(view):

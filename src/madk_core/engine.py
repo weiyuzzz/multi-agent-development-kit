@@ -400,7 +400,8 @@ class ProtocolEngine:
             actor_id=actor_id,
             payload={"session_id": assignment.session_id, "lease_id": lease.lease_id},
         )
-        return lease
+        # A caller editing the returned snapshot must not release the engine's lease.
+        return deepcopy(lease)
 
     def create_pr(self, assignment_id: str, *, pr_url: str, actor_id: str) -> None:
         assignment = self._get_assignment(assignment_id)
@@ -855,13 +856,13 @@ class ProtocolEngine:
         return self._get_assignment(assignment_id)
 
     def get_leases_for_account(self, account_id: str) -> list[ExecutionLease]:
-        """Return the complete usage history for an account across all projects."""
-        return [lease for lease in self.leases.values() if lease.account_id == account_id]
+        """Return detached snapshots of the account's complete lease history."""
+        return [deepcopy(lease) for lease in self.leases.values() if lease.account_id == account_id]
 
     def get_active_leases_for_account(self, account_id: str) -> list[ExecutionLease]:
-        """Return current account usage; concurrent leases across projects are allowed."""
+        """Return detached snapshots of concurrent leases across projects."""
         return [
-            lease
+            deepcopy(lease)
             for lease in self.leases.values()
             if lease.account_id == account_id
             and lease.status in {LeaseStatus.HELD, LeaseStatus.RELEASE_REQUESTED}
