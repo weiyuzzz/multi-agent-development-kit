@@ -141,5 +141,7 @@ def test_windows_scope_decision_is_consistent_with_release_notes() -> None:
         if name == "V1-RELEASE-NOTES.md":
             text = text.split("## 已知限制与尚未承诺的能力", 1)[1]
         (entry,) = (line for line in text.splitlines() if decision in line)
-        for phrase in ("整机离线期间新增真实事件", "已裁减", "未验证", "不计通过", "重启登录", "暂停"):
+        assert "issues/265#issuecomment-8290666735" in entry, name
+        assert "暂停" not in entry, name
+        for phrase in ("整机离线期间新增真实事件", "整机重启登录", "已裁减", "未验证", "不计通过"):
             assert phrase in entry, name

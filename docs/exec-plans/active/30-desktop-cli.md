@@ -34,4 +34,4 @@
 
 - [历史停工和释放对账](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-8283036581)已完成。#223、#225 按取消归档。#471 采集进程专项已关闭，主进程长尾仍由 #295 跟踪。
 - #483、#482 已合入。基于主线 c887904172bc90d6e6c548f1f4e18949cc547770 按[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)执行三组独立复核，记录在 [V1 安全评审](../../V1-SECURITY-REVIEW.md)。补充客户端错误路径脱敏及回归，保留实际请求和冲突处理语义。
-- Windows 10 实际重启登录暂停。整机离线期间新增真实事件的组合验收已裁减。更新限制、说明和核对表。所有者保留安全签核与发布批准。
+- [Windows 10 整机重启登录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8290666735)与整机离线期间新增真实事件均已裁减。#265 已按原版本关闭，最终候选的同版验收保留在 #30。所有者保留安全签核与发布批准。

@@ -42,7 +42,7 @@
 
 ## 已知限制与尚未承诺的能力
 
-**Windows 10 断网与恢复**　[整机断网测试](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)期间远端没有新增事件。[有新增事件的对照](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)只隔离了监听进程。依据[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)，整机离线期间新增真实事件的补读与去重已裁减，未验证，不计通过。Windows 10 实际重启登录仍暂停。重连后应核对事件区间、游标和重复通知。
+**Windows 10 断网与恢复**　[整机断网测试](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)期间远端没有新增事件。[有新增事件的对照](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)只隔离了监听进程。依据[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)，整机离线期间新增真实事件的补读与去重已裁减，未验证，不计通过。[Windows 10 整机重启登录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8290666735)同样已裁减，未验证，不计通过。重连后应核对事件区间、游标和重复通知。
 
 本轮 Windows 现场仅覆盖 Windows 10。Windows 11 及专属透明材质未验证。Windows 桌面主进程曾出现退出等待超过 15 秒的情况，详见 [#471](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471)。
 安装升级、长时间运行与双机稳定性仍待桌面专项验收。
