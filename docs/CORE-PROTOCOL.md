@@ -87,6 +87,12 @@ A lease is acquired when an assignment becomes Active. It is released only after
 
 Unknown Session state, inactivity, or a timeout MUST NOT release a lease.
 
+For [legacy owner cancellation](HISTORICAL-CANCELLATION.zh-CN.md), an
+authenticated personal owner may retire a superseded, stopped handoff after
+explicit cleanup confirmation. A single `lease.released` with reason
+`owner_cancelled` terminates the assignment without accepting it or allowing
+takeover. The original issuer, Session and handoff remain immutable.
+
 ## 4. Worker capacity and account usage
 
 - One Worker has at most one Active Assignment and one Reserved Assignment per project.

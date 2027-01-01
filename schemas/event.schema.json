@@ -46,6 +46,43 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": { "const": "lease.released" },
+          "payload": { "required": ["reason"], "properties": { "reason": { "const": "owner_cancelled" } } }
+        }
+      },
+      "then": {
+        "required": ["expected_revision"],
+        "properties": {
+          "expected_revision": { "type": "integer", "minimum": 3 },
+          "aggregate_type": { "const": "execution_lease" },
+          "aggregate_id": { "pattern": "^cancel-.+" },
+          "actor_id": { "pattern": "^github-owner\\.[a-zA-Z0-9-]+$" },
+          "idempotency_key": { "pattern": "^lease\\.released:.+" },
+          "payload": {
+            "required": ["assignment_id", "issue_ref", "handoff_id", "checkpoint_commit", "stopped_session", "pull_number", "evidence_comment_id", "cleanup_confirmed", "owner_id", "source_revision", "source_events", "reason", "evidence_sha256"],
+            "properties": {
+              "assignment_id": { "type": "string", "minLength": 1 },
+              "issue_ref": { "type": "string", "pattern": "^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$" },
+              "handoff_id": { "type": "string", "minLength": 1 },
+              "checkpoint_commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+              "stopped_session": { "type": "string", "minLength": 1 },
+              "pull_number": { "type": "integer", "minimum": 1 },
+              "evidence_comment_id": { "type": "integer", "minimum": 1 },
+              "cleanup_confirmed": { "const": true },
+              "owner_id": { "type": "integer", "minimum": 1 },
+              "source_revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+              "source_events": { "type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+              "reason": { "const": "owner_cancelled" },
+              "evidence_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
     }
   ],
   "additionalProperties": false

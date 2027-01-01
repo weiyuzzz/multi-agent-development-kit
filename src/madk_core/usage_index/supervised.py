@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 
 from ..decisions import _closed
+from ..historical import cancelled
 from ..errors import PolicyViolation
 
 
@@ -95,10 +96,11 @@ def supervised_reviews(events):
             continue
         if _text(key) and key in managed:
             histories[key].append((position, event))
+    terminal = cancelled(events)
     pending, matched = set(), set()
     for key in managed:
         history = histories[key]
-        if _matched(history, sessions):
+        if key in terminal or _matched(history, sessions):
             matched.add(history[-1][1]["event_id"])
         else:
             pending.add(key)

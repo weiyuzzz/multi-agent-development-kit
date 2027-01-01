@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 from .control import project_state
 from .errors import PolicyViolation
+from .historical import cancelled
 from .planning import check_dispatch, require
 from .quota_scheduling import suggest_schedule
 
@@ -98,6 +99,7 @@ def check_lease_sources(events):
 def _closed(events, leader):
     """Delivery alone leaves the slot occupied until a matching Leader release."""
     check_lease_sources(events)
+    terminal = cancelled(events)
     closed = set()
     delivered = {}
     handoffs = {}
@@ -107,6 +109,9 @@ def _closed(events, leader):
         if kind == "lease.released":
             assignment = data["assignment_id"]
             require(assignment not in closed, "duplicate release")
+            if assignment in terminal:
+                closed.add(assignment)
+                continue
             if assignment in handoffs:
                 original = created.get(assignment)
                 handoff = handoffs[assignment]
@@ -220,6 +225,11 @@ def gate(project, packet, events, registry=None, *, starting=False, _projection=
     )
     control = policies.get("outcome_control")
     closed = _closed(events, project["leader"]["agent_id"])
+    terminal = cancelled(events)
+    require(not any(e["aggregate_id"] in terminal
+                    for e in events if e["event_type"] == "assignment.created"
+                    and e["payload"].get("issue_ref", "").casefold() == packet["issue_ref"].casefold()),
+            "cancelled outcome")
     if starting:
         require(
             old

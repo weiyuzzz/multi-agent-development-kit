@@ -122,6 +122,7 @@ def _pending(adapter, config, events, args, latest):
         return None, {"status": "paused_or_reviewing"}, []
     pending, stopping, transfers = [], [], []
     closed = decisions._closed(events, config["leader"]["agent_id"])
+    terminal = decisions.cancelled(events)
     transitioned = {
         e["aggregate_id"]: e["event_type"]
         for e in events
@@ -129,7 +130,7 @@ def _pending(adapter, config, events, args, latest):
     }
     for issue, event in latest.items():
         key = event["aggregate_id"]
-        if issue not in spec["tasks"] or review_for(config, key):
+        if key in terminal or issue not in spec["tasks"] or review_for(config, key):
             continue
         if transitioned.get(key) == "assignment.handed_off":
             # Stop confirmation frees capacity, never the right to take over.

@@ -51,6 +51,7 @@ def verify_review_packet(config, events, packet):
         and history[-1]["aggregate_id"] == packet["assignment_id"]
         and history[-1]["event_type"] == "assignment.created"
         and history[-2]["event_type"] == "assignment.handed_off"
+        and history[-2]["aggregate_id"] not in decisions.cancelled(events)
         and history[-2]["aggregate_id"] in decisions._closed(events, config["leader"]["agent_id"])
         and packet == _replacement(config, history[-2], worker),
         "review packet changed",
@@ -124,6 +125,7 @@ def _preview(adapter, credential, args):
     report = evidence.get_handoff_report(args.handoff_id)
     issue = report["issue_ref"]
     original = report["assignment_id"]
+    require(original not in decisions.cancelled(events), "cancelled handoff")
     old = evidence.get_assignment_packet(issue, original)
     require_clean(report, old, transfer=True)
     require(
