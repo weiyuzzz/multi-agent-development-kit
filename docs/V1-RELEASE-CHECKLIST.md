@@ -8,9 +8,9 @@
 
 | 核验项 | 已有证据 | 放行前仍须核对 |
 | --- | --- | --- |
-| 构建与安装 | [相同文件树的安装记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262057746)涵盖分发包、版本、暂停初始化与冒烟预检。[完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560)的六项 Python、Windows 桌面、范围和汇总作业均通过。 | 本轮复用已登记设备。新环境从零登记、授权回读和启用仍需单独验证。 |
+| 构建与安装 | [相同文件树的安装记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262057746)涵盖分发包、版本、暂停初始化与冒烟预检。[完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560)的六项 Python、Windows 桌面、范围和汇总作业均通过。[新环境复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8275357833)覆盖暂停初始化、原生设备登记、权限回读和隔离认领预演。 | 同一 Windows 登录及私有双仓，未重装系统或更换物理设备。 |
 | 同机双仓 | [派单与认领](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262408443)、[原线程中断恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262895377)、[交付与通知去重](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263273010)、[独立检出评审与停工确认](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263512869)、[释放回读和合并验收](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)已完成。 | 此次单项验收通过，计划累计 2/2。保留独立安全签核和其余协议项。 |
-| Windows | [隔离重连](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)先验证已有交付的补读。[再次断网](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)期间管理仓新增一条真实释放事件，恢复和重启后均追平，未重复通知。 | 仅阻断测试进程。独立 Windows 常驻、登录重启及整机断网追赶仍待实测或明确裁减。双机转 #288，V1 不声明支持。 |
+| Windows | [隔离重连](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)先验证已有交付的补读。[再次断网](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)期间管理仓新增一条真实释放事件，恢复和重启后均追平，未重复通知。 | [后台轮询](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275419852)和[整机断网恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)已实测。仍需登录重启回读和整机离线期间的新增事件对照。双机转 #288。 |
 
 [协议逐条复核](#协议逐条复核)保留 15 项证据要求。独立安全签核、限制裁决及所有者最终批准仍待完成。
 

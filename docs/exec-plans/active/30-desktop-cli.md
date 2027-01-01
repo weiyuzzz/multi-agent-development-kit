@@ -27,5 +27,5 @@
 ## RC1 冻结后的证据核对
 
 - [#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)和同版完整 CI 已回读。三份发布文档引用同一记录，保持暂缓发布。
-- 2027-01-01 UTC，[同一派单的释放、回读和合并](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)完成。受监督计划累计验收 2/2。常驻与新设备登记、安全签核和范围裁决继续跟踪。
+- 2027-01-01 UTC，[同一派单的释放、回读和合并](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)完成。受监督计划累计验收 2/2。[新设备登记](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8275357833)与[常驻恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)已核对，登录重启、整机断网期间增量、安全签核和范围裁决仍待完成。
 - 本次文档提交不改变冻结版本。若要并入后续候选，按新 SHA 重跑放行检查。
