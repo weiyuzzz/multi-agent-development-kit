@@ -4,7 +4,11 @@ import unittest
 
 from madk_core.errors import PolicyViolation
 from madk_core.models import QuotaObservation
-from madk_core.quota import project_scoped_quota_snapshot, resolve_latest_quota, validate_quota_observation
+from madk_core.quota import (
+    project_scoped_quota_snapshot,
+    resolve_latest_quota,
+    validate_quota_observation,
+)
 
 
 def observation(oid: str, project: str, observed: str, received: str, value: float, confidence: str = "measured"):
@@ -39,6 +43,15 @@ class QuotaTests(unittest.TestCase):
         result = resolve_latest_quota([first, second])
         self.assertIsNone(result.latest)
         self.assertTrue(result.conflicting_same_time_values)
+
+    def test_unordered_quota_clock_is_not_usable(self) -> None:
+        for stamp, error in (
+            ("2026-12-10T10:00:00.0000001Z", ValueError),
+            ("2026-12-10T10:00:00.000001Z", PolicyViolation),
+        ):
+            item = observation("q1", "project-a", stamp, "2026-12-10T10:00:00Z", 60)
+            with self.subTest(stamp=stamp), self.assertRaises(error):
+                resolve_latest_quota([item])
 
     def test_unknown_observation_cannot_claim_percentage(self) -> None:
         item = observation("q1", "project-a", "2026-12-10T10:05:00Z", "2026-12-10T10:06:00Z", 10, "unknown")

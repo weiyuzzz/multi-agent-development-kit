@@ -1,11 +1,10 @@
 """Replay local membership events and resolve account-level quota observations."""
 
-import re
 from collections import defaultdict
 from math import isfinite
 
 from ..enums import EventType, MembershipStatus
-from ..quota import VALID_CONFIDENCE
+from ..quota import VALID_CONFIDENCE, UnsupportedQuotaTime, quota_time
 from ..usage_index import utc_time
 
 MEMBERSHIP_STATUS = {
@@ -50,22 +49,31 @@ def quota_observation(event, accepted_at, *, replay=False):
             raise ValueError("Quota value must be a finite non-negative number")
         if confidence == "unknown" or (unit == "percent" and value > 100):
             raise ValueError("Quota value conflicts with its confidence or unit")
-    observed = utc_time(data.get("observed_at"))
+    observation_time = data.get("observed_at")
+    receipt_time = data.get("received_at", accepted_at)
+    try:
+        observed = quota_time(observation_time)
+        received = quota_time(receipt_time)
+    except UnsupportedQuotaTime:
+        if not replay:
+            raise
+        # Older inboxes retained the original payload. Use the old sort bucket
+        # only to locate the affected reading, never as publishable evidence.
+        observed = utc_time(observation_time)
+        received = utc_time(receipt_time)
+        observation["invalid_time"] = True
     if "reset_at" in data:
         stamp = data["reset_at"]
         try:
-            if not isinstance(stamp, str) or not re.fullmatch(
-                r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:[0-5]\d)",
-                stamp,
-            ):
-                raise ValueError
-            reset = utc_time(stamp)
+            reset = quota_time(stamp)
             if reset <= observed:
                 raise ValueError
             observation["reset_at"] = reset
         except ValueError:
             if not replay:
-                raise ValueError("Invalid reset_at or reset does not follow observation") from None
+                raise UnsupportedQuotaTime(
+                    "Invalid reset_at or reset does not follow observation"
+                ) from None
             # Older inboxes accepted this field unchecked. Keep the lease and
             # flag the affected reading instead of falling back to an older one.
             observation["invalid_reset"] = True
@@ -75,7 +83,7 @@ def quota_observation(event, accepted_at, *, replay=False):
         unit=unit,
         value=value,
         observed_at=observed,
-        received_at=utc_time(data.get("received_at", accepted_at)),
+        received_at=received,
     )
 
 
@@ -157,7 +165,9 @@ def quota_view(observations, accounts):
         compatible = {
             (row["value"], row["confidence"], row.get("reset_at")) for row, _ in latest
         }
-        if len(compatible) > 1 or any(conflict for _, conflict in latest):
+        if any(row.get("invalid_time") for row, _ in latest):
+            result.append(_quota_row(account, unit, state="conflict"))
+        elif len(compatible) > 1 or any(conflict for _, conflict in latest):
             result.append(_quota_row(account, unit, state="conflict", observed_at=newest))
         else:
             selected = max(

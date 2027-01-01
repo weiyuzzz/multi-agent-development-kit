@@ -54,7 +54,11 @@ registry latest codex-example-001
 The repeat returns `{"created": false}`. A different payload for the same ID
 fails without overwriting the first record. For observation retries the first
 receipt time wins. Timestamps require an explicit offset and at most six fractional
-digits. Observations normalize to UTC. Legacy `remaining_percent` maps to percent.
+digits. Observations normalize to UTC. The same limit applies to summary
+timestamps on read and write. A timestamp outside this contract stops summary
+processing before the affected file is replaced. See [replaying project
+history](registry-sync/README.md) for legacy sync data. Legacy `remaining_percent`
+maps to percent.
 Use a null value for unknown quota. The latest view groups by unit and orders by
 observation time. Conflicting latest readings or a future observation relative to
 receipt yield `conflict`. History remains available through the admin-only list
@@ -125,8 +129,9 @@ ID must match the filename. It reads through the initial file size and retains
 only counters, timestamps and the identity needed to deduplicate observations.
 It does not open authentication files, query a platform or estimate tokens from
 conversation text. Invalid candidate records and lines larger than 1 MiB are
-skipped and counted. Missing usable totals, decreasing counters or backwards
-timestamps stop the operation. Retry a partial read when the file is stable.
+skipped and counted, including timestamps finer than microseconds. Missing
+usable totals, decreasing counters or backwards timestamps stop the operation.
+Retry a partial read when the file is stable.
 
 The observation uses the last cumulative `total_token_usage.total_tokens`
 from a Codex `event_msg` of type `token_count`. Repeated totals retain the

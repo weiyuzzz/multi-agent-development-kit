@@ -9,6 +9,7 @@ from pathlib import Path
 from ..enums import EventType
 from ..errors import ConflictError
 from ..models import utc_now
+from ..quota import UnsupportedQuotaTime
 from ..usage_index import UsageIndex
 from . import suspension
 from .projection import nonempty, quota_observation, quota_view, replay_project, utc_time
@@ -104,7 +105,8 @@ class RegistrySync:
         _require_project(project)
         sync_time = utc_time(synced_at)
         positioned = list(events)
-        for _, event in positioned:
+        legacy = []
+        for revision, event in positioned:
             if not isinstance(event, dict) or event.get("project_id") != project:
                 raise ValueError("Event must belong to the queued project")
             payload = event.get("payload")
@@ -117,7 +119,12 @@ class RegistrySync:
             ):
                 raise ValueError("Membership must identify its Project Agent and account")
             if kind == EventType.QUOTA_OBSERVED:
-                quota_observation(event, sync_time)
+                try:
+                    quota_observation(event, synced_at)
+                except UnsupportedQuotaTime as exc:
+                    if type(revision) is not int or not 0 < revision < 2**63:
+                        raise
+                    legacy.append((revision, _json(event), str(exc)))
         return self._queue(
             project,
             "ingest",
@@ -128,17 +135,27 @@ class RegistrySync:
                 "snapshot": snapshot,
             },
             repository_id=repository_id,
+            legacy=legacy,
         )
 
     def enqueue_unavailable(self, project: str) -> int:
         _require_project(project)
         return self._queue(project, "unavailable", None)
 
-    def _queue(self, project, action, content, *, repository_id=None):
+    def _queue(self, project, action, content, *, repository_id=None, legacy=()):
         data = _json(content) if content is not None else None
         with self._transaction() as db:
             # Never let a newly submitted batch explain a pre-existing mismatch.
             self._check_history(db, self._first_pending(db))
+            # Full-history pulls can repeat old observations. Only identical
+            # committed events may bypass the stricter time check.
+            for revision, body, reason in legacy:
+                prior = db.execute(
+                    "SELECT body FROM applied_events WHERE project_id=? AND revision=?",
+                    (project, revision),
+                ).fetchone()
+                if prior != (body,):
+                    raise UnsupportedQuotaTime(reason)
             if action == "ingest":
                 bind_source(db, project, repository_id)
             return db.execute(

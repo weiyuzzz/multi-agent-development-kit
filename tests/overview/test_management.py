@@ -188,6 +188,7 @@ def test_quota_visible_without_account_identity(ops, registered):
         {"remaining": False},
         {"agent": "other"},
         {"reset_at": "invalid"},
+        {"reset_at": "2099-01-01T00:00:00.1234567Z"},
     ):
         assert not ops.propose(SNAP, body | change, lambda: True)
     assert ops.propose(SNAP, body, lambda: True)

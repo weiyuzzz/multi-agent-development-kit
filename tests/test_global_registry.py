@@ -127,6 +127,9 @@ def test_unknown_and_clock_conflict(registry):
         ("quota", dict(QUOTA, confidence="unknown")),
         ("quota", dict(QUOTA, remaining_percent=12)),
         ("quota", dict(QUOTA, observed_at="2026-01-01T10:00:00")),
+        ("quota", dict(QUOTA, observed_at="2026-01-01T10:00:00.1234567Z")),
+        ("quota", dict(QUOTA, received_at="2026-01-01T11:00:00.1234567+01:00")),
+        ("quota", dict(QUOTA, reset_at="2026-01-01T10:05:00.1234567Z")),
     ],
 )
 def test_invalid_records(registry, kind, row):

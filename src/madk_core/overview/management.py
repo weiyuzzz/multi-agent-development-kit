@@ -12,7 +12,7 @@ from ..codex_session.control import ACTIONS
 from ..github_adapter import GitHubProjectAdapter
 from ..global_registry import GlobalRegistry
 from ..leader_status import _attach_quota
-from ..registry_sync.projection import utc_time
+from ..quota import quota_time
 
 _CONFIG = ".madk/project.json"
 _MUTATION = """
@@ -33,7 +33,7 @@ def _expired(request, authorized, deadline):
         or monotonic() >= deadline
         or (
             request["action"] == "quota"
-            and request["reset_at"] <= utc_time(datetime.now(UTC).isoformat())
+            and request["reset_at"] <= quota_time(datetime.now(UTC).isoformat())
         )
     )
 
@@ -142,8 +142,8 @@ class Management:
             if type(body["remaining"]) is not int or not 0 <= body["remaining"] <= 100:
                 return None
             try:
-                body["reset_at"] = utc_time(body["reset_at"])
-                if body["reset_at"] <= utc_time(datetime.now(UTC).isoformat()):
+                body["reset_at"] = quota_time(body["reset_at"])
+                if body["reset_at"] <= quota_time(datetime.now(UTC).isoformat()):
                     return None
             except (TypeError, ValueError, OverflowError):
                 return None

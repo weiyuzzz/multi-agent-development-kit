@@ -139,18 +139,42 @@ def test_inconsistent_reset_at_same_time_is_a_conflict(tmp_path, other):
         "2026-02-01T10:10:00Z",
         "2026-02-01T11:00:00+01:00",
         "2026-02-01T11:00:00+00:60",
+        "2026-02-01T11:00:00.1234567Z",
     ],
 )
 def test_invalid_reset_is_not_queued_and_legacy_input_does_not_hide_leases(tmp_path, reset):
-    import sqlite3
-
     sync = RegistrySync(tmp_path)
     bad = quota(4, 80, reset_at=reset)
     with pytest.raises(ValueError, match="reset"):
         sync.enqueue("alpha", [bad], through_revision=4, synced_at=STAMP)
     assert sync.recover() == []
+    install_legacy_row(sync, tmp_path, bad)
+    report = view(RegistrySync(tmp_path))
+    assert percent(report)["state"] == "conflict" and percent(report)["value"] is None
+    assert len(report["usage"]["active_usage"]) == 1
+    validate_report(report)
+    with pytest.raises(ValueError, match="reset"):
+        sync.enqueue("alpha", [quota(4, 81, reset_at=reset)], through_revision=4, synced_at=STAMP)
+    good = quota(5, 58, observed_at="2026-02-01T10:11:00Z")
+    for _ in range(2):
+        push(sync, "alpha", [*fixture("alpha")[:3], bad, good], 5)
+        after = view(RegistrySync(tmp_path))
+        assert after["sync"]["cursor"] == 5
+        assert percent(after)["value"] == 58
+        assert after["usage"]["active_usage"] == [
+            dict(
+                report["usage"]["active_usage"][0],
+                project_revision=5,
+                last_project_event_id="alpha-evt-5",
+            )
+        ]
+
+
+def install_legacy_row(sync, tmp_path, bad):
+    import sqlite3
+
     push(sync, "alpha", [*fixture("alpha")[:3], quota(4, 80)], 4)
-    # Older versions accepted arbitrary reset_at values and stored the original JSON.
+    # Older versions stored the original JSON before stricter timestamp checks.
     db = sqlite3.connect(sync.path)
     try:
         with db:
@@ -161,10 +185,49 @@ def test_invalid_reset_is_not_queued_and_legacy_input_does_not_hide_leases(tmp_p
             db.execute("UPDATE usage.events SET body=? WHERE revision=4", (body,))
     finally:
         db.close()
-    report = view(RegistrySync(tmp_path))
-    assert percent(report)["state"] == "conflict" and percent(report)["value"] is None
-    assert len(report["usage"]["active_usage"]) == 1
-    validate_report(report)
+
+
+@pytest.mark.parametrize("field", ["observed_at", "received_at"])
+def test_inexact_quota_rejected_and_legacy_retry_can_advance(tmp_path, field):
+    sync = RegistrySync(tmp_path)
+    clock = {"observed_at": "2026-02-01T10:10:00.123456Z", "received_at": STAMP}
+    clock[field] = "2026-02-01T10:10:00.1234569Z"
+    bad = quota(4, 45, **clock)
+    with pytest.raises(ValueError, match="microsecond"):
+        sync.enqueue("alpha", [*fixture("alpha")[:3], bad], through_revision=4, synced_at=STAMP)
+    assert not sync.has_pending()
+    install_legacy_row(sync, tmp_path, bad)
+    sync = RegistrySync(tmp_path)
+    for _ in range(2):
+        push(sync, "alpha", [*fixture("alpha")[:3], bad], 4)
+        report = view(sync)
+        row = percent(report)
+        assert row["state"] == "conflict"
+        assert all(row[k] is None for k in ("source", "value", "observed_at", "received_at"))
+        assert len(report["usage"]["active_usage"]) == 1
+        validate_report(report)
+    with pytest.raises(ValueError, match="microsecond"):
+        sync.enqueue("alpha", [quota(4, 44, **clock)], through_revision=4, synced_at=STAMP)
+    # A complete retry may bring an exact, strictly later reading.
+    newer = quota(5, 44, observed_at="2026-02-01T18:10:00.123457+08:00")
+    push(sync, "alpha", [*fixture("alpha")[:3], bad, newer], 5)
+    latest = percent(view(RegistrySync(tmp_path)))
+    assert (latest["state"], latest["value"]) == ("known", 44)
+    assert latest["observed_at"] == "2026-02-01T10:10:00.123457Z"
+
+
+def test_submicrosecond_clock_inversion_is_not_normalized_to_equality(tmp_path):
+    sync = RegistrySync(tmp_path)
+    observed = "2026-02-01T10:10:00.1234569Z"
+    received = "2026-02-01T10:10:00.1234561Z"
+    bad = quota(4, 45, observed_at=observed, received_at=received)
+    with pytest.raises(ValueError, match="microsecond"):
+        sync.enqueue("alpha", [bad], through_revision=4, synced_at=STAMP)
+    with pytest.raises(ValueError, match="microsecond"):
+        sync.enqueue("alpha", [quota(4, 45)], through_revision=4, synced_at=received)
+    assert sync.recover() == []
+    install_legacy_row(sync, tmp_path, bad)
+    assert percent(view(sync))["state"] == "conflict"
 
 
 def test_queue_gap_restart_duplicate_and_unknown_retains_usage(tmp_path):
