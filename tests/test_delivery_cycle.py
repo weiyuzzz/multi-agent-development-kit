@@ -3,6 +3,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import jsonschema
 import pytest
@@ -130,15 +131,29 @@ def test_verify_local_reuse_and_invalidation(tmp_path, monkeypatch):
     monkeypatch.setattr(checks, "identity", lambda: ("tree", version[0]))
     monkeypatch.setattr(checks.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
     checks.full(tmp_path, False)
+    # The filesystem and wall clock can disagree immediately after a write.
+    now = (tmp_path / "a.passed").stat().st_mtime
+    monkeypatch.setattr(checks, "time", SimpleNamespace(time=lambda: now))
     checks.full(tmp_path, False)
     assert len(calls) == 2 and calls[1] == checks.COMPILE
     version[0] = "b"
     checks.full(tmp_path, False)
     assert len(calls) == 4
-    old = checks.time.time()
-    monkeypatch.setattr(checks.time, "time", lambda: old + checks.MAX_AGE + 10)
+    marker = tmp_path / "b.passed"
+    now = marker.stat().st_mtime + checks.MAX_AGE - 1
+    checks.full(tmp_path, False)
+    assert len(calls) == 4
+    now += 1
     checks.full(tmp_path, False)
     assert len(calls) == 6
+    now = marker.stat().st_mtime - 1
+    checks.full(tmp_path, False)
+    assert len(calls) == 8
+
+    # A forced failure must invalidate a receipt that would otherwise be reused.
+    now = marker.stat().st_mtime
+    checks.full(tmp_path, False)
+    assert len(calls) == 8
 
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(1, args[0])
