@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from ..historical import cancelled
 from ..decisions import check_lease_sources, verify_handoff_release
 from ..enums import EventType, SessionStatus
 from ..github_adapter import GitHubProjectAdapter, _validate_assignment_packet, _validate_id
@@ -63,6 +64,7 @@ def _packets(adapter, config):
 
 def _project(config, registry, packets, events):
     check_lease_sources(events)
+    terminal = cancelled(events)
     project = config["project_id"]
     agents = {a["agent_id"]: a["status"] for a in registry["agents"]}
     _check(len(agents) == len(registry["agents"]) and config["leader"]["agent_id"] in agents)
@@ -98,6 +100,10 @@ def _project(config, registry, packets, events):
             _check(event["aggregate_type"] == "execution_lease")
             key = data["assignment_id"]
             row = tasks[key]
+            if key in terminal:
+                _check(row["status"] == "handed_off")
+                row.update(status="cancelled", lease_status="released")
+                continue
             if row["status"] == "handed_off":
                 _check(row["lease_status"] != "released")
                 verify_handoff_release(event, pending_handoffs[key], config["leader"]["agent_id"])

@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from datetime import UTC, datetime
 
+from .historical import cancelled
 from .decisions import check_lease_sources, verify_handoff_release
 from .errors import MadkError, PolicyViolation
 from .github_adapter import GitHubProjectAdapter, _validate_id
@@ -168,6 +169,7 @@ def _open_work(client, repos, limit):
 
 def _ownership(events, project, leader, registry, limit):
     check_lease_sources(events)
+    terminal = cancelled(events)
     tasks = {}
     reviews = {}
     deliveries = {}
@@ -206,6 +208,11 @@ def _ownership(events, project, leader, registry, limit):
         elif kind == "lease.released":
             assignment = payload["assignment_id"]
             task = tasks[assignment]
+            if assignment in terminal:
+                _require(task["state"] == "handed_off")
+                task["state"] = "cancelled"
+                reviews.pop(assignment)
+                continue
             _require(event["aggregate_type"] == "execution_lease" and event["actor_id"] == leader)
             if task["state"] == "delivered":
                 _require(
