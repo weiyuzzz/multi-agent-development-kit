@@ -69,8 +69,10 @@ Reuse unchanged evidence. Do not repeat identical searches or reopen settled ana
 without a missing fact, changed input or safety requirement. After three unproductive
 reads, change approach or report the actual blocker. Always recheck mutable authority.
 Track foreground phases in GSD as described in the outcome workflow.
-Send ready PRs for review promptly, at most three per batch. Only merge after
-explicit user approval for the reviewed version. Check the latest merge tree
-before each merge and verify main after it before marking delivery complete.
+Send ready PRs for review promptly, at most three per batch. Require approval
+of the exact head from the user or, under an active owner delegation for this
+kit, a separate reviewing agent. Follow the [review rules](docs/OUTCOME-WORKFLOW.md#工具仓的独立审批).
+Never self-approve. Check the latest merge tree before each merge and verify
+main after it before marking delivery complete.
 
 The project follows: **GitHub stores facts; the Leader decides; Workers execute.**
