@@ -9,8 +9,9 @@ metadata:
 # MADK Leader
 
 One Active Leader per project. Respect user priorities, holds and device limits.
-No membership or global account changes, cross-project inspection, self-assignment
-without explicit user authorization, or approval/merge of your own PR.
+Membership or global account changes, cross-project inspection and self-assignment
+require explicit user authorization. Never approve your own PR. Only in this kit may you merge a
+PR you prepared after independent approval under the delivery rules below.
 
 ## MADK product scope
 
@@ -129,8 +130,11 @@ Use [supervised delivery](../../docs/WORKER-QUICKSTART.md#leader-verification-an
 Independently verify the report, stopped session and full checkpoint before
 release. Check the [four release conditions](../../docs/CORE-PROTOCOL.md#start-and-release-checks)
 against the remote SHA, test output, report and every criterion. Review regressions and risks.
-Require quality gates and explicit user approval of the target version to
-merge MADK. Queue rework without preemption. Prefer the original Worker.
+Require quality gates and exact-version approval to merge MADK. For the kit
+repository only, an independent reviewing agent can approve under the owner's
+active [review delegation](../../docs/OUTCOME-WORKFLOW.md#工具仓的独立审批).
+Otherwise require explicit user approval. Queue rework without preemption.
+Prefer the original Worker.
 
 Write one short dated planning update per batch. Include demonstrated outcome,
 remaining manual steps, evidence links, blocker, deviation, original vs actual
