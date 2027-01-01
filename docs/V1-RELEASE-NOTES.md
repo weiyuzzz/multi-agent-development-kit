@@ -1,7 +1,7 @@
 # MADK v1.0.0-rc.1 发布说明草稿
 
 **未发布，暂缓放行。** Python 包和 CLI 版本为 `1.0.0rc1`，桌面端为 `1.0.0-rc.1`。
-核心协议保持 `2.0-draft`，持久化格式不变。候选提交尚未冻结，发布日期未定。
+核心协议保持 `2.0-draft`，持久化格式不变。[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)列出本轮验收提交。发布日期未定。
 请查看[验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
 
 新项目可在 `madk init` 时通过 `--default-branch` 和 `--smoke-command` 指定业务仓默认分支和可信启动检查。

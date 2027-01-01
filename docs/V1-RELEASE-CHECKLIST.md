@@ -4,14 +4,15 @@
 
 ## 当前复核范围
 
-以 [#480 合并后的主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/185929c596b3f86bf5b25e831199c70bb4704441) 为准备起点。`v1.0.0-rc.1` 尚未冻结，以下证据只适用于各自提交。
+2026-12-31，[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)指定 `v1.0.0-rc.1` 的验收提交为 `60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a`。以下按该提交汇总。若要纳入后续更改，须重新确定候选并按[完整 CI 规则](CI.zh-CN.md)复验。
 
-- 在干净环境核对 `madk --version` 输出 `madk 1.0.0rc1`、桌面清单及锁文件版本 `1.0.0-rc.1`。从安装指南初始化项目，确认派单暂停、默认分支与冒烟命令已配置，并用 `--require-smoke` 预检。
+| 核验项 | 已有证据 | 放行前仍须核对 |
+| --- | --- | --- |
+| 构建与安装 | [相同文件树的安装记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262057746)涵盖分发包、版本、暂停初始化与冒烟预检。[完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560)的六项 Python、Windows 桌面、范围和汇总作业均通过。[新环境复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8275357833)覆盖暂停初始化、原生设备登记、权限回读和隔离认领预演。 | 同一 Windows 登录及私有双仓，未重装系统或更换物理设备。 |
+| 同机双仓 | [派单与认领](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262408443)、[原线程中断恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262895377)、[交付与通知去重](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263273010)、[独立检出评审与停工确认](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263512869)、[释放回读和合并验收](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)已完成。 | 此次单项验收通过，计划累计 2/2。保留独立安全签核和其余协议项。 |
+| Windows | [隔离重连](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)先验证已有交付的补读。[再次断网](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)期间管理仓新增一条真实释放事件，恢复和重启后均追平，未重复通知。 | [后台轮询](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275419852)和[整机断网恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)已实测。仍需登录重启回读和整机离线期间的新增事件对照。双机转 #288。 |
 
-- [#265 同机实测](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)在 #334 合并版验证私有双仓交接、推送前恢复、交付及释放。原 #246 双机转 #288，不作为 V1 放行项，保留真实断网与设备隔离检查。
-- [#357 安装复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/357)分开记录本地初始化、构建和联网步骤。真实登记、认领预演与 CLI 身份仍需候选版复验。
-- [完整 CI](CI.zh-CN.md)需同一候选提交的六项 Python、Windows 桌面及选择、汇总作业。下方旧版六项记录只作存档。
-- 下列协议 15 条继续按组核对。候选版证据、安全签核、范围裁决、版本和所有者批准未齐，保持暂缓。
+[协议逐条复核](#协议逐条复核)保留 15 项证据要求。独立安全签核、限制裁决及所有者最终批准仍待完成。
 
 ## 原始核验快照
 
