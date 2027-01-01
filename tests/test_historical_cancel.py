@@ -42,6 +42,11 @@ class Fixture:
         self.packets = {}
         self.docs = {}
         self.responses = {}
+        for ref in (BEFORE, AFTER):
+            self.responses[f"/repos/{REPO}/git/trees/{ref}"] = dict(truncated=False, tree=[
+                dict(path=f".madk/{name}.json", type="blob", mode="100644")
+                for name in ("project", "agents")
+            ])
         self.files = {}
         self.writes = 0
         self.manifest = dict(project_id="demo", partition_size_limit_bytes=256000)
@@ -123,7 +128,9 @@ class Fixture:
         assert repo == REPO and ref == BEFORE
         return SimpleNamespace(content=json.dumps(self.files[path]))
 
-    def get_json(self, path):
+    def get_json(self, path, *, params=None):
+        if "/git/trees/" in path:
+            assert params == {"recursive": "1"}
         if path == f"/repos/{REPO}/commits/main":
             return {"sha": self.head}
         return self.responses[path]
@@ -148,7 +155,7 @@ class Fixture:
 @pytest.fixture
 def repo(monkeypatch):
     r = Fixture()
-    monkeypatch.setattr(recovery, "_read", r.read)
+    monkeypatch.setattr(recovery, "_read_documents", r.read)
     return r
 
 
@@ -156,6 +163,39 @@ def apply(repo):
     preview = recovery.cancel(repo, repo.plan)
     assert preview["status"] == "preview" and repo.writes == 0
     return recovery.cancel(repo, repo.plan, preview["confirm"])
+
+
+@pytest.mark.parametrize("name", ["agents", "project"])
+@pytest.mark.parametrize("suffix", ["yml", "yaml"])
+def test_shadowed_json_cannot_authorize_or_verify(repo, name, suffix):
+    digest = recovery.cancel(repo, repo.plan)["confirm"]
+    before = repo.responses[f"/repos/{REPO}/git/trees/{BEFORE}"]["tree"]
+    before.append({"path": f".madk/{name}.{suffix}"})
+    for confirm in (None, digest):
+        with pytest.raises(PolicyViolation, match="regular JSON"):
+            recovery.cancel(repo, repo.plan, confirm)
+    assert repo.writes == 0
+    shadow = before.pop()
+    apply(repo)
+    repo.responses[f"/repos/{REPO}/git/trees/{AFTER}"]["tree"].append(shadow)
+    with pytest.raises(PolicyViolation, match="regular JSON"):
+        recovery.cancel(repo, repo.plan, verify=True)
+    assert repo.writes == 1
+
+
+def test_incomplete_or_indirect_configuration_blocks_cancellation(repo):
+    tree = repo.responses[f"/repos/{REPO}/git/trees/{BEFORE}"]
+    tree["truncated"] = True
+    with pytest.raises(PolicyViolation, match="incomplete"):
+        recovery.cancel(repo, repo.plan)
+    tree["truncated"] = False
+    tree["tree"][0]["mode"] = "120000"
+    with pytest.raises(PolicyViolation, match="regular JSON"):
+        recovery.cancel(repo, repo.plan)
+    tree["tree"].pop(0)
+    with pytest.raises(PolicyViolation, match="regular JSON"):
+        recovery.cancel(repo, repo.plan)
+    assert repo.writes == 0
 
 
 def test_atomic_and_terminal(repo):

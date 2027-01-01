@@ -108,6 +108,21 @@ def _head(client, repo):
 
 
 def _read(client, repo, revision):
+    # The ordinary adapter prefers YAML. Never change a shadowed JSON plan or
+    # authorize a cancellation using a shadowed registry, even at readback.
+    tree = client.get_json(f"/repos/{repo}/git/trees/{revision}", params={"recursive": "1"})
+    require(tree.get("truncated") is False, "incomplete control tree")
+    files = {item["path"]: item for item in tree["tree"]}
+    for name in ("project", "agents"):
+        base = f".madk/{name}"
+        row = files.get(base + ".json", {})
+        require(base + ".yml" not in files and base + ".yaml" not in files
+                and row.get("type") == "blob" and row.get("mode") in ("100644", "100755"),
+                "unambiguous regular JSON configuration required")
+    return _read_documents(client, repo, revision)
+
+
+def _read_documents(client, repo, revision):
     adapter = GitHubProjectAdapter(client, repo, project_branch=revision,
                                    config_path=CONFIG, agents_path=".madk/agents.json")
     cfg, registry = adapter.load_project_config(), adapter.load_agents_registry()
