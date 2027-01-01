@@ -138,8 +138,9 @@ python -m madk_core.gsd_time 475 report
 
 1. 日常交付由 Worker 运行受影响的专项和 Packet 必需命令。推送后异步收集 PR 检查，Leader 可先看差异，合并前核实当前版本的结果。子任务只汇总一次成果、完整 SHA、已跑与复用的检查、CI 链接和缺口。未结束写待验证，原有结构化报告、停工和释放要求照常执行。无需双方重复全量回归。
 
-   需要本机全量回归时，干净提交上运行 `python scripts/check_delivery.py full`，执行 pytest 和 compileall。只有干净工作树、相同 Git 文件树、解释器、依赖版本、平台和选定环境变量在 24 小时内才复用本机成功记录。中断或失败不发新记录。强制重测会先清除对应记录。忽略文件、外部服务、同版本依赖内容等未被指纹覆盖的输入有变化或来源不可信时加 `--fresh`。不要跨机器复制记录。发布时按 [RELEASE](CI.zh-CN.md) 单独核验。
+   需要本机全量回归时，干净提交上运行 `python scripts/check_delivery.py full`，执行 pytest 和 compileall。只有干净工作树、相同 Git 文件树、解释器、依赖版本、平台和选定环境变量在 24 小时内才复用本机成功记录。中断或失败不发新记录。强制重测会先清除对应记录。忽略文件、外部服务、同版本依赖内容等未被指纹覆盖的输入有变化或来源不可信时加 `--fresh`。不要跨机器复制记录。本机全量命令不触发发布矩阵。
 2. 同一个 Git 公共目录下用该入口串行运行 full、desktop 和 scales。后两项先在 desktop 安装锁定依赖，使用副屏。锁忙就延后，勿绕过锁直接并发压测。其他仓、外部负载与直接运行的进程不受锁控制。Windows CI 将桌面启动验证已构建的同一份产物交给打包步骤，单独打包仍用 npm run package:win。
 3. [随到随审](batch-review/README.md)，每批 1 到 3 项。先核对依赖，再按完整 SHA 申请明确批准。逐项回读最新 main、PR 头、门禁和合并预览双亲，比较 git merge-tree --write-tree 的完整树。基线变化必须重算，文件树变化须重新验证受影响范围，提交变更须重新批准。
 4. 合入后等 [Verify main after merge](../.github/workflows/verify-main.yml) 成功再登记完成。该工作流只读，核对 PR 的目标仓库、main、可达性、父提交与当次合入文件树。即使随后 main 前进仍按该次合入点核对，后续撤销另行追踪。合到其他分支、缺少对象、冲突或无法重建的变基均需人工排查。它不能回滚合并或批准 PR。
 5. 公开仓使用 pull_request 的 closed 事件和 merged 条件。事件缺失或分支未包含该工作流时，选择 main 并从 Actions 手动运行 Verify main after merge，填已合并的 PR 编号。手动核对不会重跑构建或执行 PR 代码。也可在本地执行 `git fetch origin main`，保存 GitHub REST 返回的该 PR JSON，再运行 `python scripts/verify_main.py PR.json --repository OWNER/REPO --fetch-head`。只在本项目可信副本上执行。失败时保留问题单，不继续下一笔合并。回写核对到的 head、merge 与 tree。
+6. 日常合并到此为止。仅当所有者明确进入最终发布准备，才按 [RELEASE](CI.zh-CN.md) 集中冻结一次最新 main，在 #30 与 #265 核对同一提交。若 main 再变更，旧结论失效，不自动重新冻结或重跑。遇到运行器容量不足，待恢复后只重试同一次运行的失败作业。冻结与验收均不授予发布权限。

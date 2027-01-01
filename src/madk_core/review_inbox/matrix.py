@@ -2,7 +2,11 @@
 
 import json
 import os
+import re
 import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
 
 LEGACY = tuple(
     f"test ({system}-latest, {version})"
@@ -15,6 +19,8 @@ INTEL_JOB = "test (macos-26-intel, 3.12)"
 OLD_DAILY = (*CORE, INTEL_JOB)
 PROFILES = {
     "docs": ("quick",),
+    "dev-tests": ("changed tests",),
+    "dev-ui": ("desktop contracts", "desktop"),
     "dev-python": (LEGACY[1],),
     "dev-desktop": (LEGACY[1], "desktop"),
     "release": (*LEGACY, "desktop"),
@@ -56,10 +62,42 @@ def successful(cells):
     return bool(keys) and cells == dict.fromkeys(keys, "success")
 
 
+def independent_tests(paths):
+    """Limit narrowing to ordinary test modules without other test consumers."""
+    if not paths or not all(
+        re.fullmatch(r"tests/(?:[A-Za-z0-9_]+/)*test_[A-Za-z0-9_]+\.py", name) for name in paths
+    ):
+        return False
+    modules = [Path(name) for name in paths]
+    # A removed/renamed file, symlink or unusual path needs the broader suite.
+    if any(not p.is_file() or p.resolve() != p.absolute() for p in modules):
+        return False
+    # Collecting a new file alone can hide a duplicate pytest module name.
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "tests"])
+    names = Counter(Path(os.fsdecode(p)).name.casefold() for p in tracked.split(b"\0") if p)
+    if any(names[p.name.casefold()] != 1 for p in modules):
+        return False
+    # Tests sometimes import fixtures from another test module. Search the
+    # tracked tree for references, including imports from conftest and helpers.
+    refs = subprocess.run(
+        ["git", "grep", "--cached", "-l", "-z", "-F", "-f", "-", "--", "tests"],
+        input="".join(p.stem + "\n" for p in modules).encode(),
+        stdout=subprocess.PIPE,
+        check=False,
+    )
+    if refs.returncode not in (0, 1):
+        raise RuntimeError("could not determine test dependencies")
+    return not {os.fsdecode(p) for p in refs.stdout.split(b"\0") if p}.difference(paths)
+
+
 def profile(paths):
     py = desktop = False
     if not paths:
         return "dev-desktop"
+    if independent_tests(paths):
+        return "dev-tests"
+    if all(path.startswith("desktop/ui/") or path == "desktop/index.html" for path in paths):
+        return "dev-ui"
     for original in paths:
         path = original.lower()
         if (
@@ -93,14 +131,18 @@ def profile(paths):
     return "dev-python" if py else "docs"
 
 
-def select(event, *, suite="", sha="", expected_sha=""):
+def select(event, *, suite="", sha="", expected_sha="", ref="", final_candidate=False):
     if event == "pull_request":
         return profile(changed_files())
     if event != "workflow_dispatch" or suite not in ("full", *PLATFORM_CHECKS):
         raise ValueError("unknown CI request")
-    if not sha or sha != expected_sha:
+    if not re.fullmatch("[0-9a-f]{40}", sha) or sha != expected_sha:
         raise ValueError("selected ref does not match the requested commit")
-    return "release" if suite == "full" else suite
+    if suite == "full":
+        if ref != "refs/heads/main" or final_candidate is not True:
+            raise ValueError("full requires an explicitly confirmed final candidate on main")
+        return "release"
+    return suite
 
 
 def changed_files():
@@ -115,6 +157,8 @@ def job(name):
     if name in LEGACY or name == INTEL_JOB:
         runner, version = name.removeprefix("test (").removesuffix(")").split(", ")
         return {"name": name, "runner": runner, "suite": "python", "version": version}
+    if name in ("changed tests", "desktop contracts"):
+        return {"name": name, "runner": "ubuntu-latest", "suite": "focused", "version": "3.12"}
     runner = "windows-latest" if name == "desktop" else "ubuntu-latest"
     return {"name": name, "runner": runner, "suite": name, "version": "3.12"}
 
@@ -126,19 +170,44 @@ def jobs_for(profile):
         # Windows already exercises the CLI in the desktop suite.
         item["headless"] = (
             "desktop" in suites
-            and item["suite"] == "python"
+            and item["suite"] in ("python", "focused")
             and item["version"] == "3.12"
             and item["runner"] != "windows-latest"
         )
     return jobs
 
 
+def test_targets(choice):
+    if choice == "dev-tests":
+        paths = changed_files()
+        if not independent_tests(paths):
+            raise ValueError("changed test selection no longer matches the merge")
+        return paths
+    docs = [
+        "tests/test_product_scope.py",
+        "tests/test_install_guide.py",
+        "tests/test_release_prep.py",
+        "tests/live_recovery/test_runbook.py",
+    ]
+    if choice == "docs":
+        return docs
+    if choice == "dev-ui":
+        return [*docs, "tests/test_delivery_cycle.py", "tests/review_inbox/test_ci_matrix.py"]
+    raise ValueError("not a focused CI profile")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--pytest"]:
+        # Never interpolate filenames from a PR into a workflow or shell script.
+        targets = test_targets(os.environ["CHECK_PROFILE"])
+        sys.exit(subprocess.call([sys.executable, "-m", "pytest", "-q", "--", *targets]))
     choice = select(
         os.environ["GITHUB_EVENT_NAME"],
         suite=os.getenv("REQUESTED_SUITE", ""),
         sha=os.environ["GITHUB_SHA"],
         expected_sha=os.getenv("EXPECTED_SHA", ""),
+        ref=os.environ["GITHUB_REF"],
+        final_candidate=os.getenv("FINAL_CANDIDATE") == "true",
     )
     jobs = jobs_for(choice)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as stream:
