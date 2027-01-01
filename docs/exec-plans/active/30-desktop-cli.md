@@ -27,5 +27,11 @@
 ## RC1 冻结后的证据核对
 
 - [#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)和同版完整 CI 已回读。三份发布文档引用同一记录，保持暂缓发布。
-- 2027-01-01 UTC，[同一派单的释放、回读和合并](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)完成。受监督计划累计验收 2/2。[新设备登记](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8275357833)与[常驻恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)已核对，登录重启、整机断网期间增量、安全签核和范围裁决仍待完成。
+- 2027-01-01 UTC，[同一派单的释放、回读和合并](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)完成。受监督计划累计验收 2/2。[新设备登记](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8275357833)与[常驻恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)已核对，后续范围决定见下文。
 - 本次文档提交不改变冻结版本。若要并入后续候选，按新 SHA 重跑放行检查。
+
+## 2027-01-01 · 安全复核与范围更新
+
+- [历史停工和释放对账](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-8283036581)已完成。#223、#225 按取消归档。#471 采集进程专项已关闭，主进程长尾仍由 #295 跟踪。
+- #483、#482 已合入。基于主线 c887904172bc90d6e6c548f1f4e18949cc547770 按[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)执行三组独立复核，记录在 [V1 安全评审](../../V1-SECURITY-REVIEW.md)。补充客户端错误路径脱敏及回归，保留实际请求和冲突处理语义。
+- Windows 10 实际重启登录暂停。整机离线期间新增真实事件的组合验收已裁减。更新限制、说明和核对表。所有者保留安全签核与发布批准。

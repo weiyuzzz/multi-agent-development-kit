@@ -101,13 +101,13 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
    不等于生产授权；真实多项目连续同步、过期告警、全项目暂停审计
    仍缺证据。
 8. **Windows 真实远端恢复未验收完毕。** [进程级断网复验](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)期间远端新增一条释放事件。重连后游标从 11 前进到 12，重启后仍为 12，事件摘要与正常监听一致。
-   [Windows 常驻任务](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)在 Wi-Fi 断开时保留上次成功时间，恢复后同一进程自动读回原版本。该次断网期间无新事件。仍需核实登录重启及整机断网期间的增量，或由所有者明确裁减范围。
+   [Windows 常驻任务](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)在 Wi-Fi 断开时保留上次成功时间，恢复后同一进程自动读回原版本。该次断网期间无新事件。依据[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)，整机离线期间新增真实事件的补读与去重已裁减，未验证，不计通过。Windows 10 实际重启登录仍暂停。
 9. **跨仓/跨组织 Sub-issue 写入无证明。** 仅同仓协作者写入实测。
 10. **并发恰好一次不保证。** GitHub 写入跨资源非原子；并发评论与
     部分写入后须先对账再重试，不补写历史、不凭合并状态释放租约。
 11. **Worker 实时内部状态不可见。** Leader 只能看心跳与事件流，
     看不到会话内部进度。V1 派单额度来源见第 1 条。
-12. **桌面退出延迟仍待复验。** [#471 的 Windows 记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471#issuecomment-8256911325)
+12. **桌面主进程高负载退出延迟仍待复验。** [#471 的 Windows 记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471#issuecomment-8256911325)
     中，30 次退出有 3 次主进程等待超过 15 秒。桌面稳定性和长测保留在 #295。
 
 ## 候选版本对照
@@ -133,16 +133,16 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 | 3 | 离线全量测试 | `python -m pytest -q -m 'not live'` 与 `python -m compileall -q src tests` 在候选 SHA 通过；已知基线失败逐项说明或修复 | 是 |
 | 4 | 端到端演练 | 同一候选版完成派单→认领→确认→拉起→交付→通知→评审→释放全链，关联同一派单、Session、完整 SHA 与释放回读 | 是 |
 | 4a | [#288 两机验收（原 #246）](V1-DEVICE-ACCEPTANCE.md) | 同一 SHA 下实测延迟、断网追赶、时钟与心跳、项目隔离、撤权及租约保持，逐项附证据 | 移至桌面验收，V1 不声明双机能力 |
-| 5 | 安全签核 | 安全负责人对 [V1 安全评审](V1-SECURITY-REVIEW.md) 结论与剩余边界签核；PAT 最小权限、轮换与泄漏响应核实 | 是 |
+| 5 | 安全签核 | 多代理独立核对 [V1 安全评审](V1-SECURITY-REVIEW.md)，由所有者核实 PAT 最小权限、轮换与泄漏响应并最终签核 | 是 |
 | 6 | 已知限制裁决 | 上节 12 条逐条由所有者确认：接受、裁减范围或推迟到 V2，并写入发布说明 | 是 |
 | 7 | 文档对齐 | README、CHANGELOG、[路线图](ROADMAP.md)、发布说明与候选版功能一致，分发包及桌面清单符合版本对照表 | 是 |
 | 8 | 安装与启用验证 | 新环境按[安装指南](INSTALL-GUIDE.md)从零跑通 Leader 初始化、Worker 登记、自动认领 dry-run、CLI 自检及授权状态回读 | 是 |
-| 9 | Windows 恢复证据 | 真实远端断网追赶对照（事件区间、游标、重复数、最终报告），或所有者明确裁减 | 否* |
+| 9 | Windows 恢复证据 | 保留整机断网恢复和进程级增量的分项记录。整机离线期间新增真实事件的组合场景已裁减，登录重启暂停 | 否* |
 | 10 | 额度口径 | 发布说明区分 V1 手动登记和 V3 授权观测，暂停建议阈值与过期口径与实现一致 | 是 |
 | 11 | 回滚与恢复说明 | 旧事件 ID 与顺序保留、暂停派单默认值、未知会话停工对账步骤写入升级说明 | 是 |
 | 12 | 所有者批准 | 所有者对候选 SHA、版本号与发布说明明确批准，附链接 | 是 |
 
-\* 第 9 项若所有者裁减，须在发布说明已知限制中明示，不得默认视为通过。第 9 项的裁减不自动豁免第 4a 项。
+\* 第 9 项仅裁减已知限制第 8 条中的组合场景，见[发布说明](V1-RELEASE-NOTES.md#已知限制与尚未承诺的能力)。不豁免登录重启或第 4a 项。
 
 ### 核对 Python 分发包
 
