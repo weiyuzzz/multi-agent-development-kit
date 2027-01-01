@@ -285,16 +285,17 @@ def test_test_only_scope_uses_index_and_merge_parent(tmp_path, monkeypatch):
     folder = Path("tests/unit")
     folder.mkdir(parents=True)
     old = folder / "test_one.py"
-    old.write_text("def test_one(): pass")
+    old.write_text("def test_original(): pass")
     git("add", ".")
     git("commit", "-m", "base")
-    old.write_text("def test_one(): assert True")
+    old.write_text("def test_original(): assert True")
     new = folder / "test_two.py"
     new.write_text("def test_two(): pass")
     git("add", ".")
     git("commit", "-m", "tests")
     assert matrix.select("pull_request", suite="full", final_candidate=True) == "dev-tests"
     assert matrix.test_targets("dev-tests") == [old.as_posix(), new.as_posix()]
+    # Neither file mentions its module name, so grep alone cannot detect this collision.
     duplicate = Path("tests") / old.name
     duplicate.write_text("def test_different(): pass")
     git("add", ".")
@@ -303,7 +304,7 @@ def test_test_only_scope_uses_index_and_merge_parent(tmp_path, monkeypatch):
     git("add", "-A")
     assert matrix.profile([old.as_posix()]) == "dev-tests"
     helper = folder / "helper.py"
-    helper.write_text("from .test_one import test_one")
+    helper.write_text("from .test_one import test_original")
     git("add", ".")
     assert matrix.select("pull_request") == "dev-python"
     with pytest.raises(ValueError):
