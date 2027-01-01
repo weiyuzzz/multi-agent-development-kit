@@ -38,6 +38,13 @@ The monitoring client must show the last observation time and last successful sy
 
 The authorized administrator sets the account to `suspending`, which blocks new Active/Reserved work globally and revokes unstarted Reserved authorizations. Each project Leader independently finishes or hands off its Active task. An administrator cannot force-release project execution leases. The account becomes `suspended` only after all project leases are released.
 
+The reference `ProtocolEngine` returns lease snapshots from `start_assignment`,
+`get_active_leases_for_account` and `get_leases_for_account`. Query again to
+observe a Leader's release. Editing a returned snapshot cannot release a lease
+or unblock suspension. The engine trusts its own process and internal state.
+Adapters must still verify each authoritative project history before finalizing
+suspension. A local `review_required` result grants no authority.
+
 ## 5. Global account usage index
 
 The Global Registry maintains a derived index of current account usage across all projects. It is an observation and administrative coordination mechanism, not a cross-project concurrency lock.
