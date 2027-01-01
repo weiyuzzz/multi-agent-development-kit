@@ -7,7 +7,7 @@ import sys
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from .errors import PolicyViolation
 from .github_client import GitHubApiError, GitHubClient, GitHubConflictError, NotFoundError
@@ -81,7 +81,7 @@ class GhClient(GitHubClient):
     def _request(self, method, path, *, params=None, payload=None):
         if not path.startswith("/") or path.startswith("//"):
             raise PolicyViolation("Expected a GitHub API path")
-        endpoint = path.partition("?")[0]
+        endpoint = urlsplit(path).path
         if params:
             path += "?" + urlencode(params)
         command = ["gh", "api", "--hostname", "github.com", "--include", "--method", method, path]
@@ -118,7 +118,7 @@ class GhClient(GitHubClient):
         if status == 404:
             raise NotFoundError("GitHub resource not found or inaccessible")
         if status in (409, 422):
-            raise GitHubConflictError("GitHub rejected update", status_code=status, path=path)
+            raise GitHubConflictError("GitHub rejected update", status_code=status, path=endpoint)
         if result.returncode or not 200 <= status < 300:
             raise GitHubApiError(
                 f"gh api failed (HTTP {status}). Check gh auth status and repository access.",

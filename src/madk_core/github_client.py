@@ -114,6 +114,8 @@ class GitHubClient:
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
 
+        # Keep the outgoing URL intact. Only the route belongs in diagnostics.
+        endpoint = urlsplit(path).path
         request = Request(url, data=data, headers=headers, method=method.upper())
         try:
             with self._opener(request, timeout=self.timeout) as response:
@@ -127,25 +129,25 @@ class GitHubClient:
             raw_body = b""
         except TimeoutError:
             raise GitHubApiError(
-                "GitHub request timed out", method=method.upper(), path=path
+                "GitHub request timed out", method=method.upper(), path=endpoint
             ) from None
         except URLError:
             raise GitHubApiError(
-                "GitHub transport failed", method=method.upper(), path=path
+                "GitHub transport failed", method=method.upper(), path=endpoint
             ) from None
 
         if status < 200 or status >= 300:
-            self._raise_http_error(method=method.upper(), path=path, status=status)
+            self._raise_http_error(method=method.upper(), path=endpoint, status=status)
         if not raw_body:
             return None
         try:
             return json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise GitHubApiError(
-                f"GitHub returned a non-JSON response for {method.upper()} {path}",
+                f"GitHub returned a non-JSON response for {method.upper()} {endpoint}",
                 status_code=status,
                 method=method.upper(),
-                path=path,
+                path=endpoint,
             ) from None
 
     def get_json(self, path: str, *, params: dict[str, str | int] | None = None) -> Any:

@@ -1,7 +1,7 @@
 # MADK v1.0.0-rc.1 发布说明草稿
 
 **未发布，暂缓放行。** Python 包和 CLI 版本为 `1.0.0rc1`，桌面端为 `1.0.0-rc.1`。
-核心协议保持 `2.0-draft`，持久化格式不变。[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)列出本轮验收提交。发布日期未定。
+核心协议保持 `2.0-draft`。[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)列出本轮验收提交。发布日期未定。
 请查看[验收清单](V1-RELEASE-CHECKLIST.md)及[发版准备清单与已知限制](RELEASE-PREP.md)。
 
 新项目可在 `madk init` 时通过 `--default-branch` 和 `--smoke-command` 指定业务仓默认分支和可信启动检查。
@@ -22,15 +22,17 @@
 - **原生子议题**：适配器可读取关系。[写入演示](SUB-ISSUE-LIVE-VALIDATION.md)由协作者直接调用 GraphQL，在同一个可丢弃仓库中完成。
 - **操作入口**　使用 [CLI](INSTALL-GUIDE.md) 核对授权项目。独立 Web 已停止交付，升级前请阅读[迁移说明](decisions/ADR-0011-desktop-cli.md)。[桌面端](v3-desktop/D01.zh-CN.md)和[两机验收](V1-DEVICE-ACCEPTANCE.md)另行验证。
 - **额度**　V1 派单依赖手动登记的剩余额度。[V3 桌面端](v3-desktop/D02.zh-CN.md)可只读核对选定实例的可见窗口，缺测保持未知。本地估算仅供参考。有效读数 ≤15% 时 `leader-status` 建议暂停。缺少重置时间、到达重置时间、观测时间冲突或读数未知时需人工核实，不自动暂停、恢复或改派。
-- **Windows 宿主**：[后台启动与重建](sync-host/README.md)已有合成数据验证，仍需真实远端断网恢复。
+- **Windows 宿主**　[后台启动与重建](sync-host/README.md)已用合成数据验证。常驻 Worker 在实际断网后恢复轮询，现场覆盖范围见下文。
 
 ## 可选扩展与验收范围
 
 受监督的 [Goal 执行](GOAL-LIFECYCLE.zh-CN.md)保留 RUN 和 DELIVER 确认。#51 的[同机自动交付](AUTO-DELIVERY.zh-CN.md)要求单独授权、本机清单、`auto_delivery` 和显式启动。Leader 可依 GSD 派单，Worker 执行 Goal、测试和交付，独立验收发现缺陷后可创建返工单。合并前逐个确认完整 SHA 和停工会话，回读合并、释放及 CI 后再写入验收结果。
 
-[#265 同机记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)覆盖 Windows 私有双仓、交接与推送前恢复。两机断网、执行中断点与候选版全套验收仍需独立记录。
+[#265 同机记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8197769253)覆盖 Windows 私有双仓、交接与推送前恢复。[受监督演练](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262895377)已验证原线程执行中断和恢复。两机与候选版全套验收仍需独立记录。
 
 ## 升级与恢复注意事项
+
+后续主线新增[历史交接取消回执](HISTORICAL-CANCELLATION.zh-CN.md)。管理仓出现 `owner_cancelled` 后，无法识别该原因的旧客户端须停止写入。升级前后保留完整事件历史。原冻结版本的实测不覆盖此变更。
 
 1. 按 [README](../README.md) 准备 Python 3.11 或 3.12 环境。先在独立测试项目复核[协议迁移步骤](OUTCOME-WORKFLOW.md#protocol-migration)，保留旧事件 ID 和顺序。新项目默认暂停派单。按[安装指南](INSTALL-GUIDE.md)为设备登记选择 JSON。已有项目保留原配置与唯一登记表，禁止重新初始化。
 2. 核实当前身份、项目范围及未释放的租约。遇到未知会话、分支漂移或交付证据缺失时停止接续，保留原始记录，交由 Leader 核对。
@@ -40,9 +42,11 @@
 
 ## 已知限制与尚未承诺的能力
 
-Windows 桌面主进程曾出现退出等待超过 15 秒的情况，详见 [#471](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471)。
+**Windows 10 断网与恢复**　[整机断网测试](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275522234)期间远端没有新增事件。[有新增事件的对照](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)只隔离了监听进程。依据[本轮范围决定](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313)，整机离线期间新增真实事件的补读与去重已裁减，未验证，不计通过。Windows 10 实际重启登录仍暂停。重连后应核对事件区间、游标和重复通知。
+
+本轮 Windows 现场仅覆盖 Windows 10。Windows 11 及专属透明材质未验证。Windows 桌面主进程曾出现退出等待超过 15 秒的情况，详见 [#471](https://github.com/weiyuzzz/multi-agent-development-kit/issues/471)。
 安装升级、长时间运行与双机稳定性仍待桌面专项验收。
 
-所有者将 [App 安装令牌验证与迁移](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682315924)及[第二产品 Skills 验证](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682254524)移至 V2。当前 PAT 与协作者方案限所有者试用。跨仓子议题写入、在线全局暂停、Windows 真实远端恢复仍需证据或范围裁决。全局管理操作归 V2。第二种 Agent 产品待选定。
+所有者将 [App 安装令牌验证与迁移](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682315924)及[第二产品 Skills 验证](https://github.com/weiyuzzz/multi-agent-development-kit/issues/19#issuecomment-7682254524)移至 V2。当前 PAT 与协作者方案限所有者试用。跨仓子议题写入和在线全局暂停仍需证据或范围裁决。全局管理操作归 V2。第二种 Agent 产品待选定。
 
 V1 不承诺通用远程唤醒。V2 的授权[单次拉取](registry-sync/README.md)仍需独立验证持续同步和告警。V3 桌面端的额度观测不授权派单或自动恢复。最终发布前应按候选提交更新这些限制、测试结果和审批记录。

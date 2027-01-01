@@ -52,6 +52,26 @@ class GitHubClientTests(unittest.TestCase):
         self.assertEqual(json.loads(request.data.decode("utf-8")), {"body": "hello"})
         self.assertEqual(captured["timeout"], 7)
 
+    def test_diagnostic_path_excludes_inline_query_and_fragment(self) -> None:
+        route = "/user?ref=private#section"
+
+        for status, kind in ((409, GitHubConflictError), (503, GitHubApiError),
+                             (200, GitHubApiError), (None, GitHubApiError)):
+            def opener(request, timeout):
+                self.assertEqual(request.full_url, "https://api.github.com" + route)
+                if status is None:
+                    raise TimeoutError
+                response = FakeResponse({}, status=status)
+                response._body = b"invalid"
+                return response
+
+            with self.subTest(status=status):
+                with self.assertRaises(kind) as error:
+                    GitHubClient("token", opener=opener).get_json(route)
+                self.assertEqual(error.exception.path, "/user")
+                self.assertNotIn("private", str(error.exception))
+                self.assertNotIn("section", str(error.exception))
+
     def test_404_maps_to_not_found(self) -> None:
         def opener(request, timeout):
             raise HTTPError(

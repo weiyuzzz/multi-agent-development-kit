@@ -336,3 +336,21 @@ def test_gh_failure_metadata(monkeypatch, response, status):
         status,
     )
     assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("status", [409, 422])
+@pytest.mark.parametrize("inline", [False, True])
+def test_gh_conflict_omits_query(monkeypatch, status, inline):
+    def run(command, **kwargs):
+        assert "/user?ref=private" in command
+        return SimpleNamespace(stdout=f"HTTP/2 {status}\r\n\r\n".encode(), returncode=1)
+
+    monkeypatch.setattr(device.subprocess, "run", run)
+    with pytest.raises(GitHubConflictError) as error:
+        if inline:
+            device.GhClient().get_json("/user?ref=private")
+        else:
+            device.GhClient().get_json("/user", params={"ref": "private"})
+    assert error.value.path == "/user"
+    assert error.value.status_code == status
+    assert "private" not in str(error.value)

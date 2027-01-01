@@ -132,3 +132,14 @@ def test_release_docs_link_to_release_prep() -> None:
     for name in ("V1-RELEASE-CHECKLIST.md", "V1-RELEASE-NOTES.md"):
         text = (ROOT / "docs" / name).read_text(encoding="utf-8")
         assert "RELEASE-PREP.md" in text, name
+
+
+def test_windows_scope_decision_is_consistent_with_release_notes() -> None:
+    decision = "https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313"
+    for name in ("RELEASE-PREP.md", "V1-RELEASE-CHECKLIST.md", "V1-RELEASE-NOTES.md"):
+        text = (DOC.parent / name).read_text(encoding="utf-8")
+        if name == "V1-RELEASE-NOTES.md":
+            text = text.split("## 已知限制与尚未承诺的能力", 1)[1]
+        (entry,) = (line for line in text.splitlines() if decision in line)
+        for phrase in ("整机离线期间新增真实事件", "已裁减", "未验证", "不计通过", "重启登录", "暂停"):
+            assert phrase in entry, name

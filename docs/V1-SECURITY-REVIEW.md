@@ -54,3 +54,26 @@ host access. Production App installation and proxy behavior require independent 
 
 References include the [Python redirect handler contract](https://docs.python.org/3.12/library/urllib.request.html#urllib.request.HTTPRedirectHandler.redirect_request)
 and [GitHub installation token scope guidance](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
+
+## Independent reviews for #30 · 2027-01-01 UTC
+
+The [owner decision](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8285142313) calls for independent agent reviews followed by owner sign-off. Three agents reviewed `c887904172bc90d6e6c548f1f4e18949cc547770` on Windows 10 with Python 3.11.9 using synthetic inputs and offline tests. This commit follows the original RC1 freeze.
+
+| Review | Controls checked | Baseline result |
+| --- | --- | ---: |
+| Credentials | Manual HTTP client, gh transport, redirects, diagnostic errors, private repositories, device enrollment and credential readback | 47 passed |
+| Isolation | Broker permissions, revocation, session invalidation, audit fields, read access and authorization refresh before writes | 182 passed |
+| Legacy cancellation | Owner and revision binding, shadowed JSON, stopped handoff, conditional commit, uncertain writes and immutable event prefix | 116 passed, 21 subtests |
+
+The credential review found that gh conflict metadata could retain a request query. Five new offline tests reproduced the issue across the gh and manual clients. The follow-up strips queries and fragments from diagnostic paths while preserving the outgoing request. The command above for the security suite, extended with `tests/test_historical_cancel.py`, passed 350 tests and 25 subtests after the change. These totals overlap. Route names may still contain private repository or file names. Do not publish raw error objects.
+
+### Owner sign-off pending
+
+Record the reviewed commit, reviewer, date, evidence and outstanding risks on [#30](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30). Use sanitized summaries only.
+
+- Check the actual PAT repository selection, minimum permissions and expiration in the owner's environment. Account permissions still apply to direct repository writes.
+- Confirm who rotates credentials, how old access is revoked and checked, and who handles suspected disclosure, impact review and audit follow-up.
+- Confirm the intended trusted deployment boundary. Simulated revocation does not validate a hosted App, durable organization audit or continuous cross-project sync. Track these separately in #25.
+- Legacy cancellation requires human confirmation of actual stoppage and cleanup. A control repository commit cannot make business repository reads atomic.
+
+The reviews did not inspect live credentials or change access. Security sign-off and release approval remain separate owner decisions.
