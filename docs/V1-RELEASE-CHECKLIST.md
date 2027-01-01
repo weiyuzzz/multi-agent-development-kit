@@ -9,8 +9,8 @@
 | 核验项 | 已有证据 | 放行前仍须核对 |
 | --- | --- | --- |
 | 构建与安装 | [相同文件树的安装记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262057746)涵盖分发包、版本、暂停初始化与冒烟预检。[完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560)的六项 Python、Windows 桌面、范围和汇总作业均通过。 | 本轮复用已登记设备。新环境从零登记、授权回读和启用仍需单独验证。 |
-| 同机双仓 | [派单与认领](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262408443)、[原线程中断恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262895377)、[交付与通知去重](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263273010)、[独立检出评审与停工确认](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263512869)已留证。 | 评审时租约仍在。获批后须复核同一会话和完整业务 SHA，显式释放并回读。历史演练的释放记录不能补入本轮。 |
-| Windows | 已核对前台受监督流程。[隔离重连](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)补读已有交付，重启后未重复入箱。 | #265 仍缺常驻核验。真实断网追赶需实测或由所有者明确裁减。双机转 #288，V1 不声明支持。 |
+| 同机双仓 | [派单与认领](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262408443)、[原线程中断恢复](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8262895377)、[交付与通知去重](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263273010)、[独立检出评审与停工确认](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263512869)、[释放回读和合并验收](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)已完成。 | 此次单项验收通过，计划累计 2/2。保留独立安全签核和其余协议项。 |
+| Windows | [隔离重连](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8263738170)先验证已有交付的补读。[再次断网](https://github.com/weiyuzzz/multi-agent-development-kit/issues/265#issuecomment-8275041027)期间管理仓新增一条真实释放事件，恢复和重启后均追平，未重复通知。 | 仅阻断测试进程。独立 Windows 常驻、登录重启及整机断网追赶仍待实测或明确裁减。双机转 #288，V1 不声明支持。 |
 
 [协议逐条复核](#协议逐条复核)保留 15 项证据要求。独立安全签核、限制裁决及所有者最终批准仍待完成。
 
