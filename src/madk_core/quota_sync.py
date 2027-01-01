@@ -16,8 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .errors import ConflictError
-from .quota import VALID_CONFIDENCE
-from .registry_sync.projection import quota_view, utc_time
+from .quota import VALID_CONFIDENCE, quota_time
+from .registry_sync.projection import quota_view
 
 _ACCOUNT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
 _FIELDS = {
@@ -31,7 +31,7 @@ def _normalized(row):
     result = dict(row)
     for name in ("observed_at", "reset_at", "received_at", "generated_at"):
         if row.get(name) is not None:
-            result[name] = utc_time(row[name])
+            result[name] = quota_time(row[name])
     # Older automatic Workers wrote "high" for the App Server's reported percentage.
     if result.get("confidence") == "high":
         result["confidence"] = "reported"
@@ -56,7 +56,7 @@ def _at_time(row, now):
 
 def build_quota_summaries(observations, accounts, *, now=None):
     """Build per-account summary documents from local registry observations."""
-    generated = utc_time(now or datetime.now(UTC).isoformat())
+    generated = quota_time(now or datetime.now(UTC).isoformat())
     observations = [_normalized(row) for row in observations]
     counts = {}
     for row in observations:
@@ -184,7 +184,7 @@ def read_quota_summaries(directory, *, now=None, account_id=None):
         raise ValueError("Quota directory cannot be a symlink")
     if not directory.exists():
         return {}
-    current = utc_time(now or datetime.now(UTC).isoformat())
+    current = quota_time(now or datetime.now(UTC).isoformat())
     result = {}
     if account_id is not None and not _ACCOUNT.fullmatch(account_id):
         raise ValueError("Invalid quota account")

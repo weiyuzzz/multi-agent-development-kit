@@ -208,3 +208,27 @@ def test_worker_probe_summary_matches_shared_schema_and_reads_old_confidence(
         args.quota_snapshot, now=row["observed_at"], account_id="acct-1"
     )["acct-1"]
     assert restored == row
+
+
+@pytest.mark.parametrize("field", ["observed_at", "received_at", "reset_at"])
+def test_summary_rejects_inexact_time_before_resolving(field):
+    row = obs() | {field: "2026-12-13T19:00:00.0000001Z"}
+    with pytest.raises(ValueError, match="microsecond"):
+        build_quota_summaries([row], {"acct-1"}, now=NOW)
+
+
+@pytest.mark.parametrize("field", ["generated_at", "observed_at", "reset_at"])
+def test_inexact_summary_not_accepted_by_schema_or_writer(tmp_path, field):
+    write_quota_summaries(tmp_path, [known()])
+    path = tmp_path / "acct-1.json"
+    original = path.read_bytes()
+    bad = known(**{field: "2026-12-13T19:00:00.0000001Z"})
+    schema = Path(__file__).parents[1] / "schemas/quota-summary.schema.json"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, json.loads(schema.read_text()))
+    with pytest.raises(ValueError, match="microsecond"):
+        write_quota_summaries(tmp_path, [bad])
+    assert path.read_bytes() == original
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match="microsecond"):
+        read_quota_summaries(tmp_path, now=NOW)

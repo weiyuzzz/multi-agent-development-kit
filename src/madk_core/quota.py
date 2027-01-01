@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Iterable
+from datetime import UTC, datetime
 
 from .errors import PolicyViolation
 from .models import QuotaObservation
@@ -12,19 +13,35 @@ from .models import QuotaObservation
 VALID_CONFIDENCE = {"measured", "reported", "estimated", "unknown"}
 
 
+class UnsupportedQuotaTime(ValueError):
+    """A quota time cannot be compared at the registry's supported precision."""
+
+
 def _parse_time(value: str) -> datetime:
-    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
-    parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        raise ValueError("Quota timestamps must include a timezone")
-    return parsed
+    # fromisoformat silently drops digits after the sixth fractional place.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+        value,
+    ):
+        raise UnsupportedQuotaTime(
+            "Expected quota timestamp with timezone and at most microsecond precision"
+        )
+    try:
+        return datetime.fromisoformat(value).astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise ValueError("Invalid quota timestamp or outside UTC range") from None
+
+
+def quota_time(value: str) -> str:
+    return _parse_time(value).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def validate_quota_observation(observation: QuotaObservation) -> None:
     if observation.confidence not in VALID_CONFIDENCE:
         raise PolicyViolation(f"Unsupported quota confidence: {observation.confidence}")
-    _parse_time(observation.observed_at)
-    _parse_time(observation.received_at)
+    if _parse_time(observation.observed_at) > _parse_time(observation.received_at):
+        raise PolicyViolation("Quota observation is later than its receipt")
     value = observation.remaining_percent
     if value is not None and not 0 <= value <= 100:
         raise PolicyViolation("remaining_percent must be between 0 and 100")

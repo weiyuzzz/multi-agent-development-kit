@@ -155,3 +155,11 @@ def test_large_line_and_read_only_boundary(rollout, capsys):
     with pytest.raises(SystemExit):
         main([*args(root, rollout), "--record"])
     assert not root.exists()
+
+
+def test_estimate_skips_inexact_source_time(rollout, tmp_path, capsys):
+    write(rollout, META, count(80), dict(count(90), timestamp="2026-01-01T00:00:00.0000001Z"))
+    main(args(tmp_path / "registry", rollout))
+    output = json.loads(capsys.readouterr().out)
+    assert output["skipped"] == 1 and output["samples"] == 1
+    assert output["observation"]["value"] == 80

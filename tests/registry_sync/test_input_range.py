@@ -56,6 +56,7 @@ def test_recover_rejects_whole_bad_batch_and_accepts_correction(tmp_path, field,
         ("recorded_at", EARLY),
         ("observed_at", EARLY),
         ("received_at", LATE),
+        ("observed_at", "2026-02-01T10:10:00.1234567Z"),
         pytest.param("remaining_percent", 10**400, id="oversized-quota"),
     ],
 )

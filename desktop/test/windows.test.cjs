@@ -289,8 +289,12 @@ test('legacy summary tests the actual instant, including offsets and fractional 
     assert.equal(legacySummary(summary(), t - 1).remaining, null)
     assert.equal(legacySummary(summary({ generated_at: new Date(t + 1).toISOString() }), t).remaining, null)
     assert.equal(legacySummary(summary({ generated_at: new Date(t - 1).toISOString() }), t).remaining, null)
-    const reversed = { ...row, generated_at: '2026-12-30T04:00:00.0000005Z' }
+    const reversed = { ...row, observed_at: row.generated_at, generated_at: row.observed_at }
     assert.equal(legacySummary(reversed, start + 10).state, 'conflict')
+    for (const field of ['observed_at', 'generated_at', 'reset_at']) {
+        const invalid = { ...row, [field]: '2026-12-30T04:00:00.0000005Z' }
+        assert.equal(legacySummary(invalid, start + 10), null)
+    }
     const item = legacySummary(summary(), t)
     assert.equal(legacyView(item, t - 1).remaining, null)
     assert.equal(legacyView(item, t + 60_000).remaining, null)

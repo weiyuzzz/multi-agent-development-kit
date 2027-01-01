@@ -8,7 +8,7 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .registry_sync.projection import utc_time
+from .quota import quota_time
 
 _ROLLOUT = re.compile(
     r"rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-"
@@ -77,7 +77,7 @@ def _snapshot(path, session):
                 continue
             try:
                 value = payload["info"]["total_token_usage"]["total_tokens"]
-                timestamp = utc_time(row["timestamp"])
+                timestamp = quota_time(row["timestamp"])
                 if type(value) is not int or not 0 <= value < 2**63:
                     raise ValueError
             except (KeyError, ValueError, TypeError, OverflowError):
@@ -108,7 +108,7 @@ def estimate(registry, args):
         "project_id": args.project_id,
         "session_id": args.session_id,
         "observed_at": observed,
-        "received_at": utc_time(datetime.now(UTC).isoformat()),
+        "received_at": quota_time(datetime.now(UTC).isoformat()),
         "value": total,
         "unit": "tokens",
         "confidence": "estimated",

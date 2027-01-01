@@ -46,9 +46,9 @@
           "account_id": {"type": "string", "minLength": 1},
           "unit": {"type": ["string", "null"], "minLength": 1},
           "state": {"enum": ["known", "unknown", "conflict"]},
-          "observed_at": {"type": ["string", "null"], "format": "date-time"},
-          "received_at": {"type": ["string", "null"], "format": "date-time"},
-          "reset_at": {"type": "string", "format": "date-time"},
+          "observed_at": {"type": ["string", "null"], "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"},
+          "received_at": {"type": ["string", "null"], "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"},
+          "reset_at": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"},
           "source": {"type": ["string", "null"], "minLength": 1},
           "confidence": {"enum": ["measured", "reported", "estimated", "unknown", null]},
           "value": {"type": ["number", "null"], "minimum": 0}
