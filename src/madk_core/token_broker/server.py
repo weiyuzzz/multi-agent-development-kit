@@ -104,6 +104,8 @@ class ServerBroker:
             f"/app/installations/{grant.installation_id}/access_tokens",
             {"repository_ids": sorted(ids), "permissions": permissions.copy()},
         )
+        # GitHub can issue the token seconds after the request started.
+        received = self._now()
         # GitHub normally omits installation_id. The authenticated endpoint binds it.
         identity = result.get("installation_id", grant.installation_id)
         repos = result["repositories"]
@@ -119,7 +121,7 @@ class ServerBroker:
             or any(not _id(r["id"]) for r in repos)
             or {r["id"]: r["full_name"] for r in repos} != expected
             or expires.tzinfo is None
-            or not now + 60 < expires.timestamp() <= now + 3600
+            or not received + 60 < expires.timestamp() <= received + 3600
             or not isinstance(value, str)
             or not value.isascii()
             or not value.isprintable()
