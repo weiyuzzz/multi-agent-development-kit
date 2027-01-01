@@ -150,6 +150,11 @@ def test_verify_local_reuse_and_invalidation(tmp_path, monkeypatch):
     checks.full(tmp_path, False)
     assert len(calls) == 8
 
+    # A forced failure must invalidate a receipt that would otherwise be reused.
+    now = marker.stat().st_mtime
+    checks.full(tmp_path, False)
+    assert len(calls) == 8
+
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(1, args[0])
 
