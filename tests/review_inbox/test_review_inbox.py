@@ -246,7 +246,7 @@ def test_drift_does_not_advance(api, tmp_path, capsys):
 @pytest.mark.parametrize(
     "defect", ["none", "missing", "cancelled", "wrong_plan", "old_gate", "extra"]
 )
-@pytest.mark.parametrize("profile", ["platform", "dev-all", "dev-desktop"])
+@pytest.mark.parametrize("profile", ["platform", "dev-all", "dev-desktop", "dev-tests", "dev-ui"])
 def test_scoped_matrix_with_partial_rerun(api, defect, profile):
     from madk_core.review_inbox.matrix import required
 

@@ -1,16 +1,16 @@
 # MADK 发版准备清单与已知限制
 
 **未发布，不打标签。** 正在准备 `v1.0.0-rc.1`。起点为 [#480 合并后的主线](https://github.com/weiyuzzz/multi-agent-development-kit/commit/185929c596b3f86bf5b25e831199c70bb4704441)。
-[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)将 [`60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a`](https://github.com/weiyuzzz/multi-agent-development-kit/commit/60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a) 指定为 #265 与 #30 的共同验收基线。
+历史验收中，[#30 冻结记录](https://github.com/weiyuzzz/multi-agent-development-kit/issues/30#issuecomment-8262112383)将 [`60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a`](https://github.com/weiyuzzz/multi-agent-development-kit/commit/60c7f7b6a7e6c4d511e0f8d279d2072f65572c9a) 指定为 #265 与 #30 的共同验收基线。
 [完整 CI](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/53016115560) 与[现场证据](V1-RELEASE-CHECKLIST.md#当前复核范围)只适用于该提交。后续合并即使只改文档，也不能沿用原 SHA 的放行结论。
 本文不构成发版批准。正式发布仍须所有者对候选提交明确确认。历史证据基线见
 [V1 合并后证据回读](V1-EVIDENCE-02.md)，原始验收口径见
 [V1 发版验收清单](V1-RELEASE-CHECKLIST.md)，对外措辞草稿见
 [V1 发布说明草稿](V1-RELEASE-NOTES.md)。
 
-口径：下表只计已合并进 main 的实现。开放 PR、本地分支和计划中的扩展
-一律不计入「已完成」；若候选版要纳入它们，须先合并，再在新的候选
-SHA 上重跑本文的发版前检查。
+下表只计已合并进 main 的实现。开放 PR、本地分支和计划中的扩展一律不计入「已完成」。
+日常合并只核对主线。仅在所有者明确进入最终发布准备后，才集中冻结一次最新 main，按同一 SHA 核验本表。
+冻结后 main 变更会使原放行结论失效。保留历史证据，等待所有者再次确认准备发布，不自动重新冻结或重跑。
 
 ## 完整版功能清单（已合并）
 
@@ -75,10 +75,11 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 ### 测试与 CI
 
 - 历史 #247 快照通过 [Python 矩阵](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634544)和 [React 浏览器测试](https://github.com/weiyuzzz/multi-agent-development-kit/actions/runs/49599634472)。仅保留当时结论。
-- [当前 CI](CI.zh-CN.md) 日常 Python 仅跑 Ubuntu 3.12，按需补平台验证。
-  发布前冻结提交，手动选择 `full` 并提供完整 SHA，macOS 使用 macos-latest ARM。
+- [当前 CI](CI.zh-CN.md) 按 PR 范围选测，按需补平台验证。发布矩阵仅接受最新 main 上的最终候选。
+  手动选择 `full`，明确设置 `final_candidate=true` 并提供完整 40 位小写十六进制 SHA，macOS 使用 macos-latest ARM。
   历史 macos-26-intel 和日常结果不能抵扣候选检查。同一候选已有有效完整证据时直接引用。
-- Windows 时钟 flaky 根因已修复并完成审计（#182，PR #184）。
+  运行器容量不足时，等容量恢复后仅补跑同一次运行的失败作业。
+- Windows 时钟的历史修复和审计见 #182、PR #184。#485 调整回执复用测试的时间基准，未确认 CI 环境存在时钟偏差。
 
 ## 已知限制
 
@@ -128,7 +129,7 @@ Worker 执行 Codex Goal、测试和交付。独立验收发现可复验缺陷�
 
 | # | 检查项 | 通过标准 | 阻塞 |
 | --- | --- | --- | --- |
-| 1 | 候选 SHA 冻结 | 记录完整 SHA；此后任何合并都产生新候选并重跑本表 | 是 |
+| 1 | 候选 SHA 冻结 | 记录所有者的最终准备决定与最新 main 的完整 SHA。后续合并使该结论失效，不自动重新冻结或重跑 | 是 |
 | 2 | 完整 CI | 同一候选 SHA 上 Ubuntu/Windows/macOS × Python 3.11/3.12、Windows 桌面共 7 项，另核对 `scope` 与 `required (release)`，附运行链接 | 是 |
 | 3 | 离线全量测试 | `python -m pytest -q -m 'not live'` 与 `python -m compileall -q src tests` 在候选 SHA 通过；已知基线失败逐项说明或修复 | 是 |
 | 4 | 端到端演练 | 同一候选版完成派单→认领→确认→拉起→交付→通知→评审→释放全链，关联同一派单、Session、完整 SHA 与释放回读 | 是 |

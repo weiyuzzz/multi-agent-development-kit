@@ -52,7 +52,11 @@ This repository implements the Multi-Agent Development Kit itself. Before making
 8. Follow [DEV and RELEASE checks](docs/CI.zh-CN.md). For ordinary delivery run
    affected checks locally, including required Packet commands and risk-specific
    tests. Let PR CI run asynchronously. No routine local full rerun by either role.
-   For release candidates use the pinned full matrix and release checklist.
+   Routine merges only verify main. Freeze the latest main once when the owner
+   explicitly starts final release preparation. Run the pinned full matrix and
+   release checklist then. A later change invalidates clearance. Do not refreeze
+   or rerun automatically. For runner capacity failures, retry only failed jobs
+   in the original run once capacity returns.
    Use `python scripts/check_delivery.py full` for requested full local checks,
    `--fresh` for uncertain inputs, and the same launcher for desktop or scales.
 9. Use one branch per Issue and provide a pushed checkpoint Commit before any handoff.

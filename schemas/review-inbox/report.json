@@ -255,6 +255,23 @@
               {
                 "required": [
                   "scope",
+                  "changed tests",
+                  "required (dev-tests)"
+                ],
+                "maxProperties": 3
+              },
+              {
+                "required": [
+                  "scope",
+                  "desktop contracts",
+                  "desktop",
+                  "required (dev-ui)"
+                ],
+                "maxProperties": 4
+              },
+              {
+                "required": [
+                  "scope",
                   "test (ubuntu-latest, 3.12)",
                   "required (dev-python)"
                 ],
