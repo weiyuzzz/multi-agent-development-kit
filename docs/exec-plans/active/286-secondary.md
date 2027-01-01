@@ -12,4 +12,4 @@
 
 - 在 Windows 10 上检查副屏完整边界、窗口复用、权限和隐藏状态。离线回归不使用真实配额。主窗和浮窗各自保持原有来源。
 - 同机测量启动至可操作和展开到显示的分布，区分已准备、立即展开和再次展开。分支实际耗时、内存、版本和 CI 记录在 [#286](https://github.com/weiyuzzz/multi-agent-development-kit/issues/286)。
-- 设备拔插、各档缩放、休眠、全屏、提醒去重和真实常驻仍需授权现场检查。[#295](https://github.com/weiyuzzz/multi-agent-development-kit/issues/295) 保留同版性能门槛。本次不签名、不安装、不发布。
+- 外接显示器和多屏拔插移出本轮。本机各档缩放、休眠、全屏、提醒去重和真实常驻仍需授权现场检查。[#295](https://github.com/weiyuzzz/multi-agent-development-kit/issues/295) 保留同版性能门槛。本次不签名、不安装、不发布。
